@@ -15592,6 +15592,16 @@ function Follow.trailGoal(root, tr, after)
     end
 end
 
+-- Walk with Humanoid.AutoRotate. Ease into a brief greeting only at rest.
+function Follow.greetTurn(root,d,dt)
+    local look=Flat(root.CFrame.LookVector)
+    if look.Magnitude<0.1 or d.Magnitude<1 then return false end
+    local angle=math.acos(math.clamp(look.Unit:Dot(d.Unit),-1,1))
+    if angle<math.rad(7) then return true end
+    local step=math.min(1-math.exp(-5*dt),math.rad(145)*dt/angle)
+    root.CFrame=root.CFrame:Lerp(CFrame.lookAt(root.Position,root.Position+d),step)
+    return false
+end
 function Follow.Main(token, player)
     local function alive()
         return not unloaded
@@ -16307,6 +16317,7 @@ function Follow.Main(token, player)
         end,{maxTime=3.5,windows=true,followPlayer=true})
     end
 
+    local parkedAt
     local function faceSpot(tr)
         local forward = Flat(tr.CFrame.LookVector)
         if forward.Magnitude < 0.1 then return nil end
@@ -16360,14 +16371,52 @@ function Follow.Main(token, player)
             return interrupted(tr) or down() or (survivor and targetDanger()) ~= danger
         end
         local clear = math.abs(tp.Y-rp.Y)<4 and FH.ApproachClear(rp,tp) and Follow.GoalOnFloor(hum,root,tp)
-        local moving = Flat(tr.AssemblyLinearVelocity).Magnitude>2 or still<1.25
-        local pose = not moving and not hacking and not danger and delta.Magnitude<12 and clear and faceSpot(tr)
+        local moving = Flat(tr.AssemblyLinearVelocity).Magnitude>2 or still<2.2
+        -- Don't hover in their face or keep re-approaching an AFK player.
+        if still>=10 and not moving and clear and not danger and not hacking and delta.Magnitude<=8 then
+            setLabel("8 Wait")
+            -- Step out of their forward path once, never orbit a parked avatar.
+            if parkedAt~=stillSince and delta.Magnitude<6 then
+                parkedAt=stillSince
+                local f=Flat(tr.CFrame.LookVector)
+                if f.Magnitude>0.1 and f.Unit:Dot(delta)<0 then
+                    local side=Vector3.new(-f.Unit.Z,0,f.Unit.X)
+                    if side:Dot(delta)>0 then side=-side end
+                    local spot=tp+side*5+f.Unit*1.5
+                    if FH.ApproachClear(rp,spot) and Follow.GoalOnFloor(hum,root,spot) then
+                        Follow.WalkTo(token,function() return spot end,1.3,function()
+                            return changed() or typing() or targetActive() or Flat(tr.AssemblyLinearVelocity).Magnitude>2
+                        end,{maxTime=2,followPlayer=true,stopAtEnd=true})
+                    end
+                end
+            end
+            task.wait(0.14)
+            return
+        end
+        local pose = still<10 and not moving and not hacking and not danger and delta.Magnitude<12 and clear and faceSpot(tr)
         if pose then
             local function stopFace()
-                return changed() or typing() or (tr.Position-tp).Magnitude>1.2 or targetActive()
+                return os.clock()-stillSince>=10 or changed() or typing() or (tr.Position-tp).Magnitude>1.2 or targetActive()
                     or Flat(tr.AssemblyLinearVelocity).Magnitude>2
             end
-            if Flat(pose-rp).Magnitude > 1.8 then
+            -- Route around the shoulder instead of crossing the target's body.
+            local front=Flat(pose-tp).Unit
+            if delta:Dot(front)>0 and delta.Magnitude>1 then
+                local side=Vector3.new(-front.Z,0,front.X)
+                if delta:Dot(side)>0 then side=-side end
+                local around=tp+side*4
+                if not FH.ApproachClear(rp,around) or not Follow.GoalOnFloor(hum,root,around) then
+                    around=tp-side*4
+                end
+                if not FH.ApproachClear(rp,around) or not Follow.GoalOnFloor(hum,root,around) then
+                    task.wait(0.15)
+                    return
+                end
+                Follow.WalkTo(token,function() return around end,1,stopFace,
+                    {maxTime=2,followPlayer=true,stopAtEnd=true})
+                if stopFace() or Flat(root.Position-around).Magnitude>2 then return end
+            end
+            if Flat(pose-root.Position).Magnitude > 1.8 then
                 setLabel("8 Approach")
                 Follow.WalkTo(token,function() return pose end,1.25,stopFace,
                     {maxTime=3,nearOk=1.5,followPlayer=true,stopAtEnd=true})
@@ -16375,12 +16424,19 @@ function Follow.Main(token, player)
             if stopFace() or Flat(root.Position-pose).Magnitude>2.3 then return end
             FH.ReleaseMotion(token,true)
             setLabel("8 Face")
+            local last=os.clock()
+            local facing=false
             while not stopFace() and myRoot()==root and Flat(root.Position-pose).Magnitude<2.5 do
                 local d = Flat(tr.Position-root.Position)
                 if d.Magnitude<1 or not FH.ApproachClear(root.Position,tr.Position) then break end
-                Follow.Beat, Hub.followTilt = os.clock(), token
-                root.CFrame = root.CFrame:Lerp(CFrame.lookAt(root.Position,root.Position+d),0.35)
-                task.wait(0.06)
+                local now=os.clock()
+                Follow.Beat=now
+                if not facing and Flat(root.AssemblyLinearVelocity).Magnitude<1.5 then
+                    facing=Follow.greetTurn(root,d,math.clamp(now-last,0,0.05))
+                end
+                last=now
+                if facing then Hub.followTilt=token end
+                task.wait(facing and 0.1 or 0.016)
             end
             if Hub.followTilt==token then Hub.followTilt=nil end
             return
@@ -25061,6 +25117,188 @@ function CB.conversation(item,t,m,choose,addressed)
     if t=="why" and m.subject=="tease" then return reply("story",{"i panicked lol","bad timing on my part"}) end
     return false
 end
+-- A turn has a subject and a narrower point. Only explicit cues can start a
+-- thread. Short objections borrow that speaker's point for a limited time.
+-- A pipe separates an optional second bubble from a standalone first one.
+CB.scenes = {
+    football = {
+        {"pick","ronaldo or messi;messi or ronaldo;cr7 or messi;messi or cr7;football goat",
+            "messi tbh|are we talking finishing or the whole game tho","i got messi|who u taking?","messi for me, i like watching him set people up"},
+        {"goals","goals win;more goals;goal scorer;better finisher;just goals",
+            "yeah goals win games|who's setting them up tho?","fair, i'd take ronaldo for a header|i still want messi getting the ball there","sure but creating a tap in counts for something too"},
+        {"europe","ucl;champions league;5 trophies;five trophies;knockouts",
+            "ronaldo in the ucl was ridiculous|but is that the only competition we're counting?","i'll give u the ucl run|i still care about what happens every weekend","those knockout games are a good argument for him tbf"},
+        {"pressure","best teams;way harder;more pressure;big games;semis and finals",
+            "true, the pressure's different|one bad night and you're out","fair point about the opposition|that's why i rate his knockout record"},
+        {"leagues","3 leagues;three leagues;comfort zone;different leagues",
+            "switching leagues is impressive tbf|does staying make a pass any easier tho?","yeah he adapted fast|those teams were stacked too"},
+        {"team","xavi;iniesta;stacked team;carried by",
+            "that midfield was unreal|what about argentina in 2022 tho?","true, neither of them was doing it alone"},
+        {"choice","ronaldo clears;cr7 clears;ronaldo still;ronaldo is better;ronaldo better;ronaldo my goat",
+            "what puts him ahead for u, goals or big games?","i get picking him for finishing|i'm still taking messi for everything before the shot"},
+        {"agree","messi clears;messi better;messi is better;messi my goat",
+            "same pick lol|what season would u take?","yeah the passing does it for me"},
+    },
+    obby = {
+        {"start","new obby;play an obby;try an obby;play obby;that obby",
+            "bet|how bad are the jumps?","i'm down, is there a checkpoint after every stage?","sure, what's it called?"},
+        {"jump","first jump;weirdly timed;floor disappeared;moving platform;mad hard",
+            "try going a beat earlier|that last step might be bait","is it the timing or the gap?","watch the platform for a sec before u go"},
+        {"miss","i fell;i missed by;missed the jump;fell twice;fell again",
+            "nahhh how close was it","rip|same jump again?","the checkpoint's getting a lot of visitors today"},
+        {"clear","finally made it;i made it;first try;passed it",
+            "W|what's the next stage like?","ok ok save some skill for us","go on then, no falling next stage"},
+        {"wait","wait for me at checkpoint;wait at checkpoint",
+            "which stage are u on now?","u still on that jump?"},
+    },
+    maps = {
+        {"vote","vote homestead;vote facility;vote airport;vote library;vote prison;vote abandoned;vote mansion;vote for homestead",
+            "bet|who's voting with us?","watch us split the vote again","ok but if we lose i'm blaming the map vote lol"},
+        {"debate","homestead is;facility 0 is;airport is;hate homestead;hate airport;hate facility;arguing about maps",
+            "depends, are u playing beast or survivor?","which map would u pick for a close round?","we spend half the lobby timer on this lmao"},
+        {"result","rigged;of course it won;facility 0 it is",
+            "all that debating for one vote lol","run it back after this one?"},
+    },
+    chase = {
+        {"boast","you guys are cooked;wipe the lobby;wipe the whole lobby;catch all of you;built different;targeting you first",
+            "bet|who's getting caught first then?","saving this for the end of the round lol","big talk for someone with doors to deal with"},
+        {"door","door wont close;door wouldnt close;wrong door;dead end",
+            "oh no|did u get out?","that door picked the worst time","was there a vent nearby?"},
+        {"ping","wifi hit;across the map;lag spike;my ping;hit me through;lagging so bad",
+            "could be ping|was it right as u turned?","how bad's the delay rn?","yeah those late hits feel awful"},
+        {"block","body block;body blocked;blocked me in;blocking the door",
+            "bro became the door","wait was that on purpose?","lmao who needs a hammer when u have teammates"},
+        {"loss","why did we lose;why did we all just lose;we lost;how did we lose",
+            "how many pcs did we have left?","rematch?|less typing this time lol","ok what went wrong first?"},
+        {"win","a win is a win;we won;we escaped;we made it out",
+            "gg|same squad next round?","W, run it back","ok who's beast next?"},
+    },
+    fairplay = {
+        {"odd","hes floating;flying over;flew over;moving so fast;looks mad sus;are you exploiting;using scripts;infinite jump;tiny script",
+            "wait what happened?","could be lag, did it happen twice?","did anyone else see it?"},
+        {"excuse","just for fun;not that deep;just a game;only when im bored",
+            "sure but everyone else queued for a normal round","fun for who tho?|getting flung gets old fast","would u still enjoy it if the beast did it too?"},
+        {"alt","its an alt;on my alt;reports dont",
+            "still the same lobby for everyone else tho","why risk ruining the round over it?"},
+        {"off","turning off;turned it off;playing legit;beat you legit",
+            "bet, clean rematch then","aight let's see that fence jump now"},
+    },
+    squad = {
+        {"stealth","its called stealth;hiding in a corner;crouching in a corner",
+            "stealth or a permanent address?","ok but eventually we do need that pc lol"},
+        {"fit","my avatar is;my fit is;rate my fit;rate my avatar",
+            "what vibe were u going for?","wait is there a theme?"},
+        {"excuses","my keyboard;blame my keyboard;my mouse died",
+            "the keyboard would like a chance to defend itself","rip, did it disconnect?"},
+        {"comeback","fake friends;you snitch;snitching is;you sold me",
+            "lmao who sold who this time?","this squad needs a group meeting"},
+        {"filter","the filter;got tagged;roblox tagged",
+            "roblox said try again lol","all i got was the suspense"},
+        {"challenge","watch me;lemme show you;let me show you",
+            "alright show me","no pressure lol","this better be good"},
+    },
+    lobby = {
+        {"queue","^you on;^you online;^are you on;everyone still alive;anyone staying on;who is staying on;who is actually staying;anyone on;who is online;hop in ftf;everyone on",
+            "yeah i'm here|what are we playing?","yo, u staying for a few rounds?","still here, who's joining?"},
+        {"bored","bored out of my mind;im bored;what we playing;what are we playing",
+            "ftf or are we switching games?","one round then we pick something else?","what's everyone in the mood for?"},
+        {"join","full squad;just hopped on;just got on;loading in;^im in;just joined",
+            "bet, who's left to join?","nice, u ready?","yo, just in time"},
+        {"rematch","run it back;one more round;one normal round;play again;rematch",
+            "bet|same map or switch?","yeah i'm down","one more sounds good"},
+        {"away","mom calling;got to go;gotta go;gtg;brb;back tomorrow;see you tomorrow",
+            "aight catch u later","all good, cya","gg, ttyl"},
+        {"back","im back;back with;did i miss anything",
+            "wb|u playing this one?","yo welcome back","just in time for more chaos lol"},
+    },
+}
+CB.reasons = {
+    pick="he can drop deep and still end up finishing the move",
+    goals="if two defenders chase u and someone gets a free shot, u made that happen",
+    europe="a cup tells u who showed up that night, a league tests it over months",
+    pressure="there's less room to recover if u mess up in a knockout",
+    leagues="changing systems matters, but so does adapting as teammates change",
+    team="different teammates, different system, still creating chances",
+    choice="i like players who can start a move and finish it too",
+    jump="if u jump late the platform's already moving away when u land",
+    vote="if we all pick different maps one random vote can decide it",
+    ping="the hit can show up after u already turned the corner on your screen",
+    excuse="the other players never agreed to play with different rules",
+}
+function CB.social(item,t,m,choose)
+    local now=os.clock()
+    local prev=m.scene
+    if prev and now-prev.at>38 then prev=nil m.scene=nil end
+    local group=CB.groupScene
+    if group and (group.token~=CB.Token or now-group.at>12) then group=nil end
+    local best,scene,score=nil,nil,0
+    t=t:gsub("^yo ",""):gsub("^bro ",""):gsub("^dude ","")
+    -- Keep a short objection with the last active argument. A different
+    -- player can pick up the topic but never inherits private answers.
+    if prev and m.subject~="scene:"..prev.name then prev=nil end
+    local padded=" "..t.." "
+    for name,rows in pairs(CB.scenes) do
+        for index,row in ipairs(rows) do
+            local context=prev and prev.name==name or group and group.name==name
+            local needsContext=(name=="football" and index>1 and index<7)
+                or (name=="fairplay" and index>1) or row[1]=="result" or row[1]=="wait"
+            if context or not needsContext or (name=="football" and Cmd.Has(t,{"ronaldo","messi","cr7"})) then
+                for cue in row[2]:gmatch("[^;]+") do
+                    local rank=#cue+(context and 2 or 0)
+                    if rank>score and (cue:sub(1,1)=="^" and t==cue:sub(2) or padded:find(" "..cue.." ",1,true)) then
+                        best,scene,score=row,name,rank
+                    end
+                end
+            end
+        end
+    end
+    local function answer(point,lines)
+        local key="scene:"..scene
+        local line=choose(key,lines)
+        if not line then return true end
+        m.scene={name=scene,point=point,at=now,token=CB.Token}
+        CB.groupScene=m.scene
+        item.social=true
+        local first,second=line:match("^([^|]+)|(.+)$")
+        item.extra=second
+        return true,first or line
+    end
+    if best then
+        local options={}
+        for i=3,#best do options[#options+1]=best[i] end
+        if best[1]=="clear" and prev and prev.point=="miss" then
+            options={"W|that jump finally let u through","there it is lol|how many tries?"}
+        elseif best[1]=="back" and prev and prev.point=="away" then
+            options={"wb, all good?","that was quick lol|ready?"}
+        end
+        return answer(best[1],options)
+    end
+    if not prev then return false end
+    scene=prev.name
+    local point=prev.point
+    if point=="done" then return false end
+    if t=="why" or t=="how come" or t=="wdym" or t=="ok and" or t=="why tho" then
+        local reason=CB.reasons[point]
+        if reason then return answer(point,{reason}) end
+    elseif point=="odd" and (t=="maybe lag" or t=="maybe you guys are lagging") then
+        return answer("ping",{"could be|does everyone see the same thing?","maybe, is anyone else rubberbanding?"})
+    elseif scene=="obby" and Cmd.Has(t,{"by a pixel","same one","again","twice already"}) then
+        return answer("miss",{"ok that jump's personal now","rematch with the platform lol"})
+    elseif scene=="football" and Cmd.Has(t,{"watch the actual games","stats dont matter","stats lie"}) then
+        return answer("pick",{"fair, forget the numbers|who would u want on the ball with ten mins left?","ok name a game that changed your mind"})
+    elseif scene=="football" and (t=="ronaldo" or t=="cr7" or t=="messi") then
+        return answer("pick",{"what season sold u on him?","fair, favorite goal?"})
+    elseif t=="nah" or t=="nahhh" or t=="your tweaking" or t=="youre tweaking" or t=="i disagree" then
+        if scene=="lobby" then return answer("done",{"all good","aight maybe later"}) end
+        return answer(point,{"what's your take then?","lol hear me out|which part do u disagree with?"})
+    elseif Cmd.Has(t,{"wiki page","bro shut up lol","ok whatever","fine no obby"}) then
+        return answer("done",{"lmao fair|queue up?","ok i'll chill lol"})
+    elseif t=="bet" or t=="aight" or t=="fair" or t=="true" then
+        return answer("done",{"🤝","bet","we good then lol"})
+    end
+    return false
+end
+
 function CB.Ask(item)
     local raw=Cmd.Norm((item.text:gsub("’",""):gsub("'","")))
     local t=CB.normalize(raw)
@@ -25091,6 +25329,8 @@ function CB.Ask(item)
     local addressed=Cmd.Addressed(raw)
     raw=Cmd.stripAddress(raw)
     t=CB.normalize(raw)
+    local social,bubble=CB.social(item,t,memory,choose)
+    if social then return bubble end
     local matched,answer=CB.reference(raw,memory,choose)
     if matched then return answer end
     local conditional=Cmd.Has(t,{"what if","suppose","imagine","lets say","even if"})
@@ -25310,15 +25550,22 @@ function CB.DirectSend(item, text, onSent, sendGuard, state)
         if onSent then pcall(onSent, false) end
         return false
     end
-    -- Prefer one bubble when the complete two-line answer fits without truncation.
-    if #parts == 2 then
+    if item.extra and #parts==1 then
+        parts[2]=item.extra
+    elseif #parts == 2 then
         local joined = parts[1] .. ", " .. parts[2]
         if #CB.Split(joined) == 1 then parts = { joined } end
     end
     item.readyAt = CB.ReplyReadyAt(item, table.concat(parts, "\n"))
     item.deliveryStarted = true
     local sentCount = 0
-    for _, line in ipairs(parts) do
+    local guard=sendGuard
+    for index, line in ipairs(parts) do
+        if index>1 and item.extra and line==item.extra then
+            sendGuard=function()
+                return (not guard or guard()) and (CB.LastHumanAt or 0)<=item.at and #state.queue==0
+            end
+        end
         local typingDelay = CB.ReplyWaitDuration(line)
         local ready = false
         while CB.ReplyAlive(item) and (not sendGuard or sendGuard()) do
@@ -25417,10 +25664,34 @@ function CB.ReplyStart(item)
     local ok, reply = pcall(CB.Ask, item)
     if not ok or not reply then return false end
     local memory = CB.localMemory[item.player and item.player.UserId or 0]
+    -- Let a complete argument stand on its own. Occasionally invite a
+    -- response if this speaker hasn't just received a follow-up question.
+    local discussion=memory.discussion
+    if not item.social and discussion and discussion.topic==memory.subject then
+        local opening=discussion.last=="view" or discussion.last=="debate" or discussion.last=="counter"
+        local profile=CB.views[discussion.topic]
+        if profile and opening and #reply<96 and not reply:find("?",1,true)
+            and item.at>=(memory.promptAfter or 0) and math.random()<0.35 then
+            item.extra=profile[4]
+        end
+    end
+    if item.extra then memory.promptAfter=item.at+22 end
     -- Keep distinct questions in order. An unmatched interjection can't erase an answer.
     memory.pending=memory.pending or {}
     local key=memory.subject or Cmd.Norm(item.text)
     if key~="ping" and key~="hello" and key~="quiet" then key=CB.normalize(Cmd.Norm(item.text)) end
+    if item.social then
+        -- Resolve short bursts ("yo" + question, or a claim split across lines)
+        -- as one turn while retaining independent questions.
+        memory.pending.hello=nil
+        memory.pending.ping=nil
+        key=memory.subject
+        local prior=memory.lastSocial
+        if prior and item.at-prior.at<2.5 and memory.pending[prior.key]==prior.item then
+            memory.pending[prior.key]=nil
+        end
+        memory.lastSocial={at=item.at,key=key,item=item}
+    end
     memory.pending[key]=item
     CB.First=false
     return CB.DirectDeliver(item,reply,function()
@@ -27837,6 +28108,7 @@ function Follow.AutoBeastVoteStep()
     return false
 end
 function Cmd.Vote(text, id)
+    CB.groupScene={name="maps",point="vote",at=os.clock(),token=CB.Token}
     if GetCurrentMap() and FH.InMatchPlayer(LocalPlayer) then
         CB.Say("next vote is in the lobby")
         return
@@ -28891,27 +29163,6 @@ task.spawn(function()
         task.wait(0.25)
     end
 end)
--- Beast follow turns the character only. Camera input stays with the player.
-do
-    local lastChk, isBeast = 0, false
-    RunService:BindToRenderStep("NovaBeastLook", Enum.RenderPriority.Camera.Value + 1, function(dt)
-        if unloaded then
-            pcall(function() RunService:UnbindFromRenderStep("NovaBeastLook") end)
-            return
-        end
-        local t = Follow.Target
-        if EX.Mode == "spectate" or not t or Fly.Active or Ctl.On() or Cmd.AimToken or Cmd.FlipState then return end
-        local now = os.clock()
-        if now - lastChk > 0.3 then
-            lastChk = now
-            isBeast = FH.AmBeast()
-        end
-        if not isBeast then return end
-        local ch = t.Character
-        local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
-        if hrp then Cmd.Face(hrp.Position,dt) end
-    end)
-end
 TrackConnection(LocalPlayer.CharacterAdded:Connect(function()
     task.delay(1.5, function()
         if unloaded then return end
@@ -31967,7 +32218,6 @@ local function UnloadHack()
     pcall(CB.Stop)
     if FH.Nav then pcall(FH.Nav.Stop) end
     pcall(function() RunService:UnbindFromRenderStep("NovaJumpMove") end)
-    pcall(function() RunService:UnbindFromRenderStep("NovaBeastLook") end)
     for _, conn in ipairs(activeConnections) do
         pcall(function() conn:Disconnect() end)
     end

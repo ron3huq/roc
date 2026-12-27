@@ -138,6 +138,51 @@ do
         assert(CB.views[name] and #CB.views[name]>=4,name)
         assert(CB.findSubjects(name)==name,name)
     end
+    local q=node({Name="Jay",UserId=79,Parent=Players})
+    local function scene(line,point,who)
+        local item={text=line,player=who or q}
+        local response=CB.Ask(item)
+        assert(response and item.social and CB.localMemory[item.player.UserId].scene.point==point,line)
+        assert(not response:find("|",1,true))
+        assert(point=="vote" or not Cmd.Intent(line),line.." triggered a command")
+    end
+    scene("ronaldo or messi?", "pick")
+    scene("goals win games bro","goals")
+    scene("wdym","goals")
+    scene("u always forget the ucl","europe",{UserId=78})
+    scene("ucl has the best teams","pressure")
+    scene("ronaldo did it in 3 leagues tho","leagues")
+    scene("messi had xavi and iniesta","team")
+    scene("lets try that new obby","start")
+    scene("i missed by a pixel","miss")
+    scene("YES FINALLY MADE IT","clear")
+    scene("vote homestead pls","vote")
+    scene("yall are cooked","boast")
+    scene("my door won't close","door")
+    scene("bro he literally blocked me in","block")
+    scene("hes floating","odd")
+    scene("it's just for fun","excuse")
+    scene("u on?","queue")
+    scene("brb","away")
+    scene("im back","back")
+    local real,wait,chat,last,out,lastSend,lastBot,thread=os,task.wait,FH.Chat,CB.LastHumanAt,CB.OutAt,CB.LastSend,CB.LastBotAt,CB.PlayerThread
+    local now=real.clock()
+    os={clock=function() return now end}
+    task.wait=function(d) now+=math.max(d,0.001) end
+    for _,interrupt in ipairs({false,true}) do
+        CB.LastHumanAt=now
+        local sent={}
+        FH.Chat=function(line)
+            table.insert(sent,line)
+            if interrupt then CB.LastHumanAt=now end
+            return true
+        end
+        local item={player=q,tok=CB.Token,at=now,mode=CB.Mode,extra="who u taking?"}
+        assert(CB.DirectSend(item,"messi tbh",nil,nil,{queue={}}))
+        assert(sent[1]=="messi tbh" and #sent==(interrupt and 1 or 2))
+        if not interrupt then assert(sent[2]==item.extra) end
+    end
+    os,task.wait,FH.Chat,CB.LastHumanAt,CB.OutAt,CB.LastSend,CB.LastBotAt,CB.PlayerThread=real,wait,chat,last,out,lastSend,lastBot,thread
     print("debate reasons, subject changes and speaker isolation ok")
     print("screenshot dialogue and commands ok")
     print("offline archive, followups and Beast refusal ok")
@@ -286,7 +331,7 @@ do
     local function vec(x,y,z)
         local m = math.sqrt(x*x+y*y+z*z)
         return setmetatable({X=x,Y=y,Z=z,Magnitude=m}, {
-            __index=function(a,k) if k=="Unit" then return vec(x/m,y/m,z/m) end end,
+            __index=function(a,k) if k=="Unit" then return vec(x/m,y/m,z/m) elseif k=="Dot" then return function(u,v)return u.X*v.X+u.Y*v.Y+u.Z*v.Z end end end,
             __add=function(a,b) return vec(a.X+b.X,a.Y+b.Y,a.Z+b.Z) end,
             __sub=function(a,b) return vec(a.X-b.X,a.Y-b.Y,a.Z-b.Z) end,
             __mul=function(a,b) return vec(a.X*b,a.Y*b,a.Z*b) end,
@@ -398,8 +443,14 @@ do
     forward.Dot=function()return 1 end
     b.CFrame=node({LookVector=forward})
     a.Position=vec(9.4,0,0)
+    a.AssemblyLinearVelocity=vec(0,0,0)
+    a.CFrame=node({LookVector=vec(1,0,0)})
+    local turn
+    a.CFrame.Lerp=function(cf,goal,amount) turn=amount return cf end
+    assert(not Follow.greetTurn(a,vec(-1,0,0),0.016))
+    assert(turn>0 and turn<0.02)
     local co=coroutine.create(Follow.Main)
-    for i=1,4 do
+    for i=1,8 do
         assert(coroutine.resume(co,Follow.Token,p))
         if Hub.followTilt then break end
         now+=1
@@ -408,6 +459,23 @@ do
     FH.True=function(t,f)return t==p and f==FH.HACK_TYPING end
     assert(coroutine.resume(co))
     assert(not Hub.followTilt,"typing cancels tilt")
+    coroutine.close(co)
+    FH.True=function() return false end
+    co=coroutine.create(Follow.Main)
+    assert(coroutine.resume(co,Follow.Token,p))
+    now+=12
+    for i=1,5 do
+        assert(coroutine.resume(co))
+        assert(not Hub.followTilt,"no endless tilt for AFK target")
+    end
+    result=nil
+    b.Position=vec(40,0,0)
+    for i=1,4 do
+        assert(coroutine.resume(co))
+        if result then break end
+    end
+    assert(result=="route","resume after AFK")
+    b.Position=vec(14,0,0)
     coroutine.close(co)
     os=oldClock
     FH.True=function(t,f)return down and t==p and f==FH.RAG end
