@@ -1,4 +1,5 @@
 import json
+import random
 import time
 from urllib.request import Request
 from server import http, PORT
@@ -22,7 +23,13 @@ while True:
                     {'Content-Type':'application/json'})
         with http.open(req,timeout=10) as res:
             result=json.load(res)
-        print('\n'.join(result['lines'] or []) or ('[skip]' if result['skip'] else '[fallback]'))
-        print(f'{time.monotonic()-started:.2f}s')
+        generated=time.monotonic()-started
+        if not result['lines']:
+            print('[silent]' if result['skip'] else '[fallback]')
+        for i,part in enumerate(result['lines']):
+            if i:
+                time.sleep(2 + min(len(part),55)/55 + random.uniform(0,0.95))
+            print(part,flush=True)
+        print(f'{generated:.2f}s generation')
     except OSError as e:
         print('Check Start_AI and Ollama:',e)

@@ -53,3 +53,9 @@ Khi làm Beast, hit có nghĩa đánh người ra lệnh. Dùng hit Alex để c
 Trong Try_AI, nhập từng dòng với cùng tên người chơi. Thử lần lượt `Alex: where is cebu?`, `Alex: lol bro`, `Alex: u sounds like a bot`, rồi hỏi thêm một câu. Bot có thể bỏ qua tiếng cười. Sau khi bị chê nói cứng, bot ưu tiên một dòng trong 90 giây với riêng người đó. Chuyển sang Blair để thử cuộc trò chuyện khác.
 
 Trong trận, `hit me then` và `capture me` từ cùng người đang bị đuổi có thể nối thành một yêu cầu. Khi thất bại, người vừa yêu cầu xử lý chính mình có thể nói `try again?` trong 20 giây nếu vẫn cùng nhân vật và bản đồ, chưa có lệnh mới và bot vẫn là Beast. Lệnh hành động do v5 xử lý trực tiếp, không chạy trong Try_AI.
+
+## Nhịp hội thoại trong chế độ thường
+
+Bot chờ khoảng 0,9 giây để gộp tin liên tiếp của cùng người chơi. Mỗi lượt có thể im lặng hoặc trả lời từ một đến ba tin. Từ tin thứ hai, bot chờ 2–4 giây và bỏ phần còn lại nếu có người chen lời. Lượt sau chỉ ghi nhớ phần script đã gửi thành công. Độ trễ của Roblox có thể ảnh hưởng thời điểm tin xuất hiện.
+
+Trong Try_AI.bat, thử nhập lần lượt “Alex: where is france?”, “Alex: what do u even know?” và “Alex: ronaldo clears messi in the ucl”. Đây là ba ví dụ dùng quy tắc có sẵn để kiểm tra nhịp một, hai và ba tin. Thử thêm câu mới của bạn để đánh giá Qwen. Dòng thời gian chỉ tính lúc chờ server. [silent] chỉ hiện trong cửa sổ thử.

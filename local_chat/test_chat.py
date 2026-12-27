@@ -49,7 +49,7 @@ class Tests(unittest.TestCase):
         self.assertFalse(self.context()["room"])
         self.assertEqual(self.context()["your earlier pick"],"messi")
         self.assertEqual(len(self.ask("nah ur tweaking")),2)
-        self.assertIn("goal",self.ask("goals win games bro")[0])
+        self.assertIn("goal",' '.join(self.ask("goals win games bro")))
         self.ask("i had a bad day","wanna talk about it?")
         self.assertNotIn("Messi",self.context()["guide"])
         self.assertNotIn("your earlier pick",self.context())
@@ -114,7 +114,41 @@ class Tests(unittest.TestCase):
         for raw in ('/e wave','https://example.org','same thing','{"action":"hit"}','ok|/cmd'):
             self.assertIsNone(server.clean(raw,['same thing']))
         self.assertEqual(server.clean('[skip]',[]),[])
-        self.assertEqual(server.clean('one|two|three',[]),['one','two'])
+        self.assertEqual(server.clean('one|two|three|four',[]),['one','two','three'])
+
+    def test_group_screenshots(self):
+        for msg in ("woww", "no", "i see your hard work on your", "ok"):
+            self.assertEqual(self.ask(msg),[])
+        self.assertEqual(self.ask("tango what do u even know"),["depends","what are you testing me on?"])
+        self.assertEqual(self.ask("i didn't even finish"),["my bad, go on"])
+        self.assertEqual(self.ask("where is france?"),["western europe"])
+        self.assertEqual(self.ask("u remember shoto?"),["wait","who's that again?"])
+        self.assertEqual(self.ask("is blair selfish tango?"),["what did they do?"])
+        self.assertEqual(self.ask("messi or / ronaldo?","messi"),["messi"])
+        self.assertEqual(len(self.ask("ucl has the best teams")),3)
+        self.assertFalse(any("tom" in line for line in self.room.sent))
+
+    def test_timing_memory(self):
+        first=dict(self.data,turn=1,text="what do u even know?")
+        self.assertEqual(len(self.room.reply(first)),2)
+        self.assertFalse(self.room.sent)
+        for count in (1,2):
+            room=server.Room()
+            lines=room.reply(first)
+            room.reply(dict(first,turn=2,heardTurn=1,heardCount=count,text="wow"))
+            self.assertEqual(list(room.sent),lines[:count])
+
+    def test_pacing(self):
+        for raw in ("SKIP","skip.","[skip]","(skip)"):
+            self.assertEqual(server.clean(raw,[]),[])
+        self.assertEqual(server.clean("wait. you did it? no way",[]),["wait.","you did it?","no way"])
+        self.assertEqual(server.clean("1.5 seconds | skip",[]),["1.5 seconds"])
+        self.assertEqual(len(self.ask("ronaldo clears messi in the ucl")),3)
+        self.assertEqual(self.ask("fr?", "yeah | i'm with you | glad to help"),["yeah","i'm with you"])
+        self.assertEqual(self.ask("yo","cool beans, let's keep the focus on this game"),[])
+        self.assertEqual(self.ask("hi","tom, really?"),[])
+        self.assertEqual(self.ask("how does that work?", "each rescue buys time | but someone still has to finish the pc"),
+                         ["each rescue buys time","but someone still has to finish the pc"])
 
     def test_http(self):
         with server.ThreadingHTTPServer(('127.0.0.1',0),server.Handler) as listener, patch.object(server,'generate',return_value="yes"):

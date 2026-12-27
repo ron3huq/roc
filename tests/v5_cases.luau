@@ -110,6 +110,24 @@ do
     assert(not CB.localLines({lines={"hello","/cmd"}}))
     assert(CB.localLines({lines={"hey","you good?"}})[2]=="you good?")
     assert(#CB.localLines({skip=true})==0)
+    assert(#CB.localLines({lines={"skip"}})==0)
+    assert(not CB.localLines({lines={"1","2","3","4"}}))
+    assert(CB.localLines({lines={"wait","what","again?"}})[3]=="again?")
+    assert(math.abs(tonumber(CB.MathAnswer("tango what is 99338+8273/234?"))-(99338+8273/234))<0.00001)
+    assert(CB.MathAnswer("2+3*4")=="14" and CB.MathAnswer("1/0")=="division by zero is undefined")
+    assert(not CB.MathAnswer("3+run()") and not CB.MathAnswer("3+"))
+    do
+        local oldPlayers=Players.GetPlayers
+        local blair=node({Name="Blair_thepretty",DisplayName="Blair",UserId=44,Parent=Players})
+        Players.GetPlayers=function() return {LocalPlayer,p,blair} end
+        assert(not CB.ShouldReply(blair,"wow"))
+        assert(not CB.ShouldReply(blair,"your so selfish"))
+        assert(not CB.ShouldReply(p,"who are u talking about blair"))
+        assert(CB.ShouldReply(p,"who is blair?"))
+        assert(CB.Ask({text="who is blair?",player=p}):find("Blair"))
+        assert(CB.ShouldReply(p,"tango who are u talking about"))
+        Players.GetPlayers=oldPlayers
+    end
     do
         local delay,encode,decode,deliver,transport=task.delay,HttpService.JSONEncode,HttpService.JSONDecode,CB.DirectDeliver,request
         local oldMatch,oldBeast=FH.MatchOn,FH.AmBeast
@@ -121,10 +139,10 @@ do
             return {StatusCode=200,Body="test"}
         end
         HttpService.JSONEncode=function(_,body) assert(body.role=="lobby") return "test" end
-        HttpService.JSONDecode=function() return {lines={"sure","what map?"}} end
+        HttpService.JSONDecode=function() return {lines={"sure","what map?","airport?"}} end
         task.delay=function(t,fn) if t<1 then fn() end end
         CB.DirectDeliver=function(item,line,_,guard)
-            assert(guard() and line=="sure" and item.extra=="what map?")
+            assert(guard() and line=="sure" and item.extra=="what map?" and item.third=="airport?")
             delivered+=1
         end
         local item={text="wanna play",name="Alex",player=p,tok=CB.Token,mode=CB.Mode,at=os.clock()}
@@ -208,19 +226,28 @@ do
     local now=real.clock()
     os={clock=function() return now end}
     task.wait=function(d) now+=math.max(d,0.001) end
-    for _,interrupt in ipairs({false,true}) do
+    for interrupt=1,3 do
         CB.LastHumanAt=now
-        local sent={}
+        local sent,times={},{}
         FH.Chat=function(line)
             table.insert(sent,line)
-            if interrupt then CB.LastHumanAt=now end
+            table.insert(times,now)
+            if #sent==interrupt then CB.LastHumanAt=now end
             return true
         end
-        local item={player=q,tok=CB.Token,at=now,mode=CB.Mode,extra="who u taking?"}
+        local item={player=q,tok=CB.Token,at=now,mode=CB.Mode,turn=interrupt,
+            extra="i get the goals argument",third="but who's creating those chances?"}
         assert(CB.DirectSend(item,"messi tbh",nil,nil,{queue={}}))
-        assert(sent[1]=="messi tbh" and #sent==(interrupt and 1 or 2))
-        if not interrupt then assert(sent[2]==item.extra) end
+        assert(sent[1]=="messi tbh" and #sent==interrupt)
+        assert(CB.localChat.heard[q.UserId].count==interrupt)
+        if interrupt>=2 then assert(sent[2]==item.extra) end
+        if interrupt==3 then assert(sent[3]==item.third) end
+        for k=2,#times do
+            local gap=times[k]-times[k-1]
+            assert(gap>=2 and gap<=4,"unexpected delay "..gap)
+        end
     end
+    print("three messages, interruption and 2-4 second gaps ok")
     os,task.wait,FH.Chat,CB.LastHumanAt,CB.OutAt,CB.LastSend,CB.LastBotAt,CB.PlayerThread=real,wait,chat,last,out,lastSend,lastBot,thread
     print("debate reasons, subject changes and speaker isolation ok")
     print("screenshot dialogue and commands ok")

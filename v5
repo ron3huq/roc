@@ -24871,7 +24871,7 @@ CB.dialogue = {
     {"gg","gg|ggs|good game","ggs","gg, that was fun","gg well played"},
     {"again","one more round|play again|another round","i'm down","yeah let's run it back"},
     {"map","favorite map|favourite map|which map do you like","airport for me, you?","i like airport, what's your pick?"},
-    {"hello","hi|hello|hey|yo|hiya|wassup","hey %them","heyy, what's up?","yo %them","hey, how's it going?"},
+    {"hello","hi|hello|hey|yo|hiya|wassup","hey","heyy, what's up?","yo","hey, how's it going?"},
 }
 for _,rule in ipairs(CB.dialogue) do rule.words=string.split(rule[2],"|") end
 -- Chat normalization is never used to authorize movement or attack commands.
@@ -25072,7 +25072,7 @@ function CB.conversation(item,t,m,choose,addressed)
             if target then
                 m.about=target
                 local name=target.DisplayName~="" and target.DisplayName or target.Name
-                if not place then return reply("person",{"i see "..name.." here, are you friends?","you mean "..name.." in this server?"}) end
+                if not place then return reply("person",{name.." is in this server"}) end
                 if FH.True(target,FH.CAP) then return reply("person",{name.." is in a pod"}) end
                 if not FH.InMatchPlayer(target) then return reply("person",{name.." looks like they're in the lobby"}) end
                 return reply("person",{name.." is in the round, not sure which room"})
@@ -25265,15 +25265,15 @@ function CB.social(item,t,m,choose)
         m.scene={name=scene,point=point,at=now,token=CB.Token}
         CB.groupScene=m.scene
         item.social=true
-        local first,second=line:match("^([^|]+)|(.+)$")
-        item.extra=second
-        return true,first or line
+        local parts=line:split("|")
+        item.extra,item.third=parts[2],parts[3]
+        return true,parts[1]
     end
     if best then
         local options={}
         for i=3,#best do options[#options+1]=best[i] end
         if best[1]=="clear" and prev and prev.point=="miss" then
-            options={"W|that jump finally let u through","there it is lol|how many tries?"}
+            options={"there it is|how many tries?","wait|you made it?|that jump finally let you through"}
         elseif best[1]=="back" and prev and prev.point=="away" then
             options={"wb, all good?","that was quick lol|ready?"}
         end
@@ -25313,6 +25313,8 @@ function CB.Ask(item)
     if not memory or os.clock() - memory.at > 90 then memory = {last = {}} CB.localMemory[id] = memory end
     memory.at = os.clock()
     if Cmd.Has(t, {"kill myself","hurt myself","end my life"}) then return CB.PlayerLocal(item) end
+    local mathAnswer=CB.MathAnswer(item.text)
+    if mathAnswer then return mathAnswer end
     local function nickname(p)
         local name = p and (p.DisplayName or p.Name)
         if not name or name=="" then return "you" end
@@ -25342,10 +25344,19 @@ function CB.Ask(item)
         if root and other then
             local diff=root.Position-other.Position
             if diff.Magnitude<9 and FH.ApproachClear(root.Position,other.Position) then return "right next to you" end
-            local vertical=diff.Y>7 and ", above you" or diff.Y< -7 and ", below you" or ""
-            return "about "..math.floor(diff.Magnitude+0.5).." studs from you"..vertical
+            if diff.Y>7 then return "i'm above you" end
+            if diff.Y< -7 then return "i'm below you" end
+            return diff.Magnitude<35 and "pretty close to you" or "nowhere near you rn"
         end
         return "i'm in the round, not sure which room"
+    end
+    if t:match("^who are you talking about") then return nil end
+    local who=t:match("^who is (.+)$")
+    if who then
+        local target=Cmd.FindTarget(who,item.player)
+        if target and target~=LocalPlayer and target~=item.player then
+            return (target.DisplayName~="" and target.DisplayName or target.Name).." is in this server"
+        end
     end
     if memory.place and (t=="lol bro" or t=="lol" or t=="lmao") then return nil end
     if Cmd.Has(t,{"you sounds like a bot","you sound like a bot","you talk like a robot"}) then
@@ -25475,6 +25486,10 @@ function CB.ReplyWaitDuration(text)
     return math.clamp(3 + (count-12)/36, 3, 5)
 end
 
+function CB.BeatDelay(line)
+    local n=utf8.len(line) or #line
+    return math.min(3.95,2+math.min(n,55)/55+math.random(0,95)/100)
+end
 function CB.ReplyReadyAt(item, text)
     return math.max((item.at or os.clock()) + CB.ReplyWaitDuration(text), item.replyAt or 0)
 end
@@ -25504,26 +25519,40 @@ function CB.PlayerLocal(item)
     if Cmd.Has(Cmd.Norm(text),{"kill myself","hurt myself","end my life"}) then
         return "please reach out to someone you trust right now"
     end
-    local expression = text:match("^%s*what is%s+(.+)$") or text:match("^%s*whats%s+(.+)$") or text
-    expression = expression:gsub("[?=]%s*$", "")
-    local left, op, right = expression:match("^%s*([%-]?%d+%.?%d*)%s*([+*/%%%-])%s*([%-]?%d+%.?%d*)%s*$")
-    local a, b = tonumber(left), tonumber(right)
-    if a and b then
-        local value
-        if op == "+" then
-            value = a + b
-        elseif op == "-" then
-            value = a - b
-        elseif op == "*" then
-            value = a * b
-        elseif op == "/" and b ~= 0 then
-            value = a / b
-        elseif op == "%" and b ~= 0 then
-            value = a % b
+    return CB.MathAnswer(text)
+end
+-- Preserve operators when removing an address. Parse only numbers and
+-- arithmetic operators, never run chat as code.
+function CB.MathAnswer(text)
+    local expr=text:lower():gsub("[?= ]+$","")
+    for _,alias in ipairs(Cmd.PlayerAliases(LocalPlayer)) do
+        if #alias>=3 then
+            expr=expr:gsub("^"..alias.."[ ,]+",""):gsub("[ ,]+"..alias.."$","")
         end
-        if (op == "/" or op == "%") and b == 0 then return "division by zero is undefined" end
-        if value and value == value and math.abs(value) < math.huge then return tostring(value) end
     end
+    expr=expr:gsub("^what is ",""):gsub("^what's ",""):gsub("^whats ",""):gsub("^calculate ","")
+    if #expr>96 or expr:find("[^%d%.%s%+%-%*/%%]") or expr:find("%d%s+%d") then return nil end
+    expr=expr:gsub("%s","")
+    local total,term,op,count=0,0,"+",0
+    while expr~="" do
+        local token=expr:match("^%-?%d+%.?%d*")
+        if not token then return nil end
+        local n=tonumber(token)
+        if not n then return nil end
+        count+=1
+        if op=="+" or op=="-" then total+=term term=op=="+" and n or -n
+        elseif op=="*" then term*=n
+        elseif n==0 then return "division by zero is undefined"
+        elseif op=="/" then term/=n
+        else term%=n end
+        expr=expr:sub(#token+1)
+        if expr=="" then break end
+        op=expr:sub(1,1)
+        if not op:match("^[+*/%%%-]$") or #expr<2 then return nil end
+        expr=expr:sub(2)
+    end
+    local value=total+term
+    if count>1 and math.abs(value)<1e14 then return string.format("%.14g",value) end
     return nil
 end
 function CB.ReplyFallback(item)
@@ -25577,21 +25606,22 @@ function CB.DirectSend(item, text, onSent, sendGuard, state)
     end
     if item.extra and #parts==1 then
         parts[2]=item.extra
+        parts[3]=item.third
     elseif #parts == 2 then
         local joined = parts[1] .. ", " .. parts[2]
         if #CB.Split(joined) == 1 then parts = { joined } end
     end
-    item.readyAt = CB.ReplyReadyAt(item, table.concat(parts, "\n"))
+    item.readyAt = CB.ReplyReadyAt(item, parts[1])
     item.deliveryStarted = true
     local sentCount = 0
     local guard=sendGuard
     for index, line in ipairs(parts) do
-        if index>1 and item.extra and line==item.extra then
+        if index>1 and item.extra then
             sendGuard=function()
                 return (not guard or guard()) and (CB.LastHumanAt or 0)<=item.at and #state.queue==0
             end
         end
-        local typingDelay = CB.ReplyWaitDuration(line)
+        local typingDelay = index>1 and item.extra and CB.BeatDelay(line) or CB.ReplyWaitDuration(line)
         local ready = false
         while CB.ReplyAlive(item) and (not sendGuard or sendGuard()) do
             local due = math.max(item.readyAt, state.nextAt or 0, CB.OutAt + typingDelay)
@@ -25613,7 +25643,11 @@ function CB.DirectSend(item, text, onSent, sendGuard, state)
         end
         sentCount = sentCount + 1
         local now = os.clock()
-        state.nextAt = now + CB.ReplyDelay
+        item.sentCount=sentCount
+        if item.turn and item.tok==CB.Token then
+            CB.localChat.heard[item.player.UserId]={turn=item.turn,count=sentCount}
+        end
+        state.nextAt = now + (item.extra and index<#parts and 0 or CB.ReplyDelay)
         CB.OutAt, CB.LastSend, CB.LastBotAt = now, now, now
         if item.mode == "player" or item.mode == "funny" then
             local memory = item.mode == "player" and CB.PlayerOutputMemory() or CB.FunnyMemory()
@@ -26036,9 +26070,34 @@ function CB.FunnyQueueEvent(snapshot, events)
     })
 end
 function CB.PlayerStart(item) return CB.PlayerConversationStart(item) end
-function CB.ShouldReply(player, text)
-    -- Ignore empty messages. The offline matcher may choose silence.
-    return type(text) == "string" and text:find("%S") ~= nil, true
+function CB.ShouldReply(player, text, prior)
+    if type(text)~="string" or not text:find("%S") then return false end
+    if CB.ChatOnly() then return true,true end
+    local t=Cmd.Norm(text)
+    local addressed=Cmd.Addressed(t)
+    if addressed then return true,true end
+    if t=="" or t=="no" or t=="ok" or t=="k" or t=="lol" or t=="lmao" or t=="skip"
+        or t:match("^wow+$") or t:match("^h+m+$") then return false end
+    -- A name at the end can be the addressee or the subject.
+    if not t:match("^who is ") and not t:match("^where is ") then
+        for _,other in ipairs(Players:GetPlayers()) do
+            if other~=player and other~=LocalPlayer then
+                for _,alias in ipairs(Cmd.PlayerAliases(other)) do
+                    if #alias>=3 and t:sub(-#alias-1)==" "..alias
+                        and Cmd.Has(t,{"u","you","ur","your","hey","yo"}) then return false end
+                end
+            end
+        end
+    end
+    local thread=CB.PlayerThread
+    local engaged=thread and thread.player==player and thread.mode==CB.Mode and os.clock()-thread.at<32
+    local continuation=prior and prior.tok==CB.Token and os.clock()-prior.at<5
+    if engaged or continuation or #Players:GetPlayers()<=2 then return true,engaged end
+    -- In a crowd leave side conversations alone, but allow open questions.
+    local open=Cmd.Has(t,{"anyone","anybody","yall","everyone","any of you","guys"})
+        or t:match("^where is ") or t:match("^who is ") or t:match("^how many ")
+        or t:match("^what is ") or t:match("^%w+ or %w+$")
+    return not not open,false
 end
 -- ================= MINIGAME: WORDCHAIN =================
 MG.Prompt =
@@ -29211,12 +29270,13 @@ function CB.SpecialChat(player, text)
     return false
 end
 -- Optional local text service. Never feed model output into the command parser.
-CB.localChat={retry=0,latest={},session=tostring(os.time()).."."..tostring(math.random(999999))}
+CB.localChat={retry=0,latest={},serial=0,heard={},session=tostring(os.time()).."."..tostring(math.random(999999))}
 function CB.localLines(data)
     if type(data)~="table" then return nil end
     if data.skip==true then return {} end
-    if type(data.lines)~="table" or #data.lines<1 or #data.lines>2 then return nil end
+    if type(data.lines)~="table" or #data.lines<1 or #data.lines>3 then return nil end
     for _,line in ipairs(data.lines) do
+        if type(line)=="string" and Cmd.Norm(line)=="skip" then return {} end
         if type(line)~="string" or not line:find("%S") or #line>CB.MaxLen or line:find("%c")
             or line:match("^%s*[/!:]") or line:find("https?://") then return nil end
     end
@@ -29229,15 +29289,18 @@ function CB.tryLocal(item)
     local transport=request or http_request
     if type(transport)~="function" or os.clock()<client.retry then return false end
     local t=CB.normalize(Cmd.stripAddress(Cmd.Norm(item.text:gsub("'",""))))
-    if t=="" or Cmd.Has(t,{"kill myself","hurt myself","end my life","who am i","where are you","who are you"})
+    if t=="" or Cmd.Has(t,{"kill myself","hurt myself","end my life","who am i"})
+        or t=="who are you" or t=="who are you bro" or t=="where are you" or t=="where are you now" or t=="where are you right now"
         or (t:match("^where is ") and Cmd.FindTarget(t:sub(10),item.player))
+        or (t:match("^who is ") and Cmd.FindTarget(t:sub(8),item.player))
+        or CB.MathAnswer(item.text)
         or item.text:match("^%s*%d+%s*[%+%-%*/]%s*%d+%s*%??%s*$")
         or CB.roundAnswer(t,function() return "" end) then return false end
     local function current()
         return client.latest[uid]==item and item.player.Parent==Players and CB.ReplyAlive(item)
-            and os.clock()-item.at<12
+            and (item.sentCount or os.clock()-item.at<12)
     end
-    task.delay(0.38,function()
+    task.delay(0.9,function()
         if not current() then return end
         local resolved=false
         local function fallback()
@@ -29259,11 +29322,15 @@ function CB.tryLocal(item)
         end)
         local ok,lines=pcall(function()
             local message=item.burst or item.text
-            if Cmd.Addressed(Cmd.Norm(message)) then
+            if not item.burst and Cmd.Addressed(Cmd.Norm(message)) then
                 local stripped=Cmd.stripAddress(Cmd.Norm(message))
                 if stripped~="" and stripped~=Cmd.Norm(message) and not message:find("[^%z\1-\127]") then message=stripped end
             end
+            client.serial+=1
+            item.turn=client.serial
+            local heard=client.heard[uid]
             local body=HttpService:JSONEncode({
+                turn=item.turn,heardTurn=heard and heard.turn or 0,heardCount=heard and heard.count or 0,
                 player=tostring(uid),name=item.name,text=message,
                 session=client.session.."."..tostring(item.tok),
                 role=FH.AmBeast() and "beast" or FH.MatchOn() and "survivor" or "lobby",
@@ -29282,7 +29349,7 @@ function CB.tryLocal(item)
         end
         resolved=true
         if not current() or not lines[1] then return end
-        item.extra=lines[2]
+        item.extra,item.third=lines[2],lines[3]
         CB.DirectDeliver(item,lines[1],nil,current)
     end)
     return true
@@ -29314,9 +29381,9 @@ function CB.OnChatReceived(player, msg)
     local inbound = CB.Push(name, text, player)
     CB.LastHumanAt = now
     if not CB.Active then return end
-    if Cmd.ForSomeoneElse(player,text) then return end
     local priorChat=CB.localChat.latest[player.UserId]
     CB.localChat.latest[player.UserId]=nil
+    if Cmd.ForSomeoneElse(player,text) then return end
     if Cmd.resolveFollow(player,msg) then return end
     if CB.ChatOnly() then
         if not CB.CanSpeak() then return end
@@ -29350,7 +29417,7 @@ function CB.OnChatReceived(player, msg)
     if not CB.CanSpeak() then return end
     if MG.OnChat(player, text) then return end
     if MG.TryStart(player, text) then return end
-    local should, must = CB.ShouldReply(player, text)
+    local should, must = CB.ShouldReply(player, text, priorChat)
     CB.Dbg("nghe:", name, text, should and "-> tra loi" or "-> bo qua")
     if not should then return end
     local item = {
@@ -29364,7 +29431,7 @@ function CB.OnChatReceived(player, msg)
         direct = true,
     }
 
-    if priorChat and priorChat.tok==item.tok and now-priorChat.at<0.38 then
+    if priorChat and priorChat.tok==item.tok and not priorChat.sentCount and now-priorChat.at<0.9 then
         local joined=(priorChat.burst or priorChat.text).." / "..text
         if #joined<=210 then item.burst=joined end
     end
@@ -29436,6 +29503,7 @@ function CB.Stop()
     CB.Active, CB.Silent, CB.Mode = false, false, "off"
     CB.Token = CB.Token + 1
     CB.localChat.latest={}
+    CB.localChat.heard={}
     if Follow.chatJob and not unloaded then Follow.finishChat(Follow.chatJob) end
     Follow.chatJob=nil
     Cmd.chase=nil
