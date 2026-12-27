@@ -1,6 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+set "PATH=%~dp0platform-tools;%PATH%"
 where adb >nul 2>&1 || (echo Add Android SDK platform-tools to PATH first.& goto end)
 adb devices
 set /p "port=Enter the local ADB port shown in MuMu settings: "

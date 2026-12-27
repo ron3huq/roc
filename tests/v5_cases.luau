@@ -569,19 +569,26 @@ do
     FH.Stat=none
     FH.True=none
     assert(Cmd.followStatus(q,10)=="near")
-    assert(Cmd.followStatus(q,24)=="done")
+    assert(Cmd.followStatus(q,24)=="near" and Cmd.followStatus(q,69.99)=="near")
+    assert(Cmd.followStatus(q,70)=="done")
     FH.True=function(t,f)return t==p and f==FH.HACK_TYPING end
-    assert(Cmd.followStatus(q,25)=="busy")
+    assert(Cmd.followStatus(q,71)=="busy" and Cmd.followStatus(q,200)=="busy")
     FH.True=none
-    assert(Cmd.followStatus(q,50)=="near")
+    FH.Stat=function(_,f) if f==FH.HACK_EVENT then return {Value=true} end end
+    assert(Cmd.followStatus(q,270)=="busy")
+    FH.Stat=none
     q.stay=true
-    assert(Cmd.followStatus(q,67)=="near" and Cmd.followStatus(q,81)=="done")
+    assert(Cmd.followStatus(q,271)=="near" and Cmd.followStatus(q,330.99)=="near")
+    assert(Cmd.followStatus(q,331)=="done")
     local close=b.Position
     b.Position=vec(80,12,0)
-    assert(Cmd.followStatus(q,82)=="travel")
-    assert(Cmd.followStatus(q,115)=="done")
+    assert(Cmd.followStatus(q,332)=="travel")
+    assert(Cmd.followStatus(q,365)=="done")
     b.Position=close
-    assert(Cmd.followStatus(q,116)=="near","travel is not AFK")
+    assert(Cmd.followStatus(q,366)=="near","travel is not AFK")
+    b.Position=vec(7,0,0)
+    assert(Cmd.followStatus(q,425)=="near" and Cmd.followStatus(q,426)=="near")
+    b.Position=close
     local token=q.token
     q.token=-1
     assert(not Follow.finishChat(q),"a stale chat must never override a manual selection")

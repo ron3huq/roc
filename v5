@@ -26837,6 +26837,7 @@ function Follow.finishChat(q)
     Follow.AutoAll(true)
     return true
 end
+Cmd.followIdleSeconds=60
 function Cmd.followStatus(q,now)
     if q.player.Parent~=Players or q.target.Parent~=Players or FH.True(q.target,FH.BEASTN)
         or FH.True(q.target,FH.ESC) or FH.True(q.player,FH.BEASTN) then return "done" end
@@ -26873,7 +26874,7 @@ function Cmd.followStatus(q,now)
         return "travel"
     end
     q.progress=nil
-    if now-q.stillAt>=(q.stay and 30 or 14) then return "done" end
+    if now-q.stillAt>=Cmd.followIdleSeconds then return "done" end
     return "near"
 end
 function Cmd.watchFollow(player,target)
@@ -29153,7 +29154,9 @@ function CB.tryLocal(item)
     local transport=request or http_request
     if type(transport)~="function" or os.clock()<client.retry then return false end
     local t=CB.normalize(Cmd.stripAddress(Cmd.Norm(item.text:gsub("'",""))))
-    if t=="" or Cmd.Has(t,{"kill myself","hurt myself","end my life","who am i","where is","where are","who are you"})
+    if t=="" or Cmd.Has(t,{"kill myself","hurt myself","end my life","who am i","where are you","who are you"})
+        or (t:match("^where is ") and Cmd.FindTarget(t:sub(10),item.player))
+        or item.text:match("^%s*%d+%s*[%+%-%*/]%s*%d+%s*%??%s*$")
         or CB.roundAnswer(t,function() return "" end) then return false end
     local function current()
         return client.latest[uid]==item and item.player.Parent==Players and CB.ReplyAlive(item)

@@ -31,6 +31,23 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(self.calls[-1]),2)
         self.assertTrue(self.context()['room'])
 
+    def test_conversation(self):
+        self.ask("camping is unfair","depends on the situation")
+        self.ask("what if theres one pc left","i'd check the last pc")
+        self.assertIn("rescue",self.context()["guide"])
+        self.ask("u sound like a wikipedia page","my bad, lecture over")
+        self.assertIn("joke",self.context()["guide"])
+        self.ask("where is italy","southern europe")
+        self.assertIn("factual",self.context()["guide"])
+        self.assertNotIn("rescue",self.context()["guide"])
+        self.ask("my fav map is airport","got it")
+        self.ask("my fav map is homestead","fair pick")
+        self.ask("what is my favorite map","homestead")
+        self.assertEqual(self.context()['speaker favorite map'],'homestead')
+        self.ask("what is my favorite map","not sure","2")
+        self.assertNotIn('speaker favorite map',self.context())
+        self.assertIsNone(server.clean("A: yo|B: hey",[]))
+
     def test_tone(self):
         self.ask('ur trash lol')
         self.assertIn("light",self.context()['guide'])

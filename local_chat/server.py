@@ -94,6 +94,8 @@ def clean(raw, recent):
         return None
     if raw.strip().lower() == '[skip]':
         return []
+    if re.search(r'(?i)(?:^|\n|\|)\s*(?:player|friend|bot|assistant|[a-e])\s*:',raw):
+        return None
     if re.search(r'(?i)(https?://|www\.|<[^>]+>|[{}*#\[\]]|\b(system|assistant|user|reply):|\b(kys|kill yourself|retard)\b)', raw):
         return None
     result = []
@@ -110,12 +112,58 @@ def clean(raw, recent):
     return result[:2] or None
 
 
+# Brief grounded cues for recurring debates. Keep the current speaker's
+# reference separate from another player's topic change.
+TOPICS = {
+    "football": (r"messi|ronaldo|ucl|cr7|barca|football|soccer", "You prefer Messi for playmaking and rate Ronaldo as a finisher."),
+    "camping": (r"camping|camper|campers|camping the pod|guarding the pod", "Guarding can delay a rescue but gives others time on PCs. Consider the number of PCs left."),
+    "maps": (r"homestead|airport|facility 0|prison|best map|worst map", "You like Homestead for chases. Separate personal taste from which role has an advantage."),
+    "lag": (r"ping|wifi|frames|lagging|lag spike|fps|desync", "Frame drops affect smoothness. Network delay can make hits look late. Don't diagnose without evidence."),
+    "obby": (r"obby|checkpoint|jump timing|moving platform|missed the jump", "You enjoy precise jumps but dislike repeating a whole stage after one miss."),
+    "games": (r"minecraft|roblox vs|fortnite|valorant", "For quick rounds you prefer Roblox, for building a long project Minecraft."),
+    "music": (r"playlist|music|soundtrack|headphones", "You like soundtracks in the lobby and quiet during chases to hear footsteps."),
+}
+CONTINUATIONS = {
+    "football": r"goals?|passes|assists?|headers?|league|passing|scoring|finishing|trophies|madrid|goat|knockouts",
+    "camping": r"one pc|last pc|saving|rescue|guarding|allowed|fair",
+    "obby": r"i fell|again|made it|by a pixel|first try",
+    "lag": r"through the wall|across the map|my internet",
+}
+
+
+def thread(words, person, now):
+    topic = next((key for key, (pattern, _) in TOPICS.items()
+                  if re.search(r'\b(' + pattern + r')\b', words)), None)
+    old, expires = person.get("topic", (None, 0))
+    if not topic and old and now < expires:
+        short = re.fullmatch(r"(?:bro )?(why|why tho|how come|nah+|wdym|really|nah ur tweaking|ok and|i disagree|fair|what about you|what do u mean|prove it)",words)
+        relevant = old in CONTINUATIONS and re.search(r'\b(' + CONTINUATIONS[old] + r')\b',words)
+        if short or relevant:
+            topic = old
+    person["topic"] = (topic,now+65)
+    return topic
+
+
+def conversational_hint(words, topic):
+    if re.search(r'\b(?:wiki(?:pedia)? page|essay|stop yapping|too long)\b',words):
+        return "They want less explanation. Make one short self-aware joke and drop the argument."
+    if topic=="football":
+        if re.search(r'\b(?:messi clears|messi too|messi for me|i agree)\b',words):
+            return "They agree with you. Add a new detail or ask about a favorite moment."
+        if re.search(r'\b(?:goals|headers|ucl|trophies)\b',words):
+            return "Acknowledge their specific point before defending your pick. No made-up numbers."
+    if re.search(r'\b(?:i meant|no i mean|thats not what|you misunderstood)\b',words):
+        return "Accept the correction and answer the corrected point without repeating the mistake."
+    if re.search(r'\b(?:who is|where is|when did|how many|what is|explain|why does)\b',words):
+        return "Give a short factual answer. If uncertain, say so. No guesses about current events."
+    return ""
+
+
 class Room:
     def __init__(self):
         self.people = {}
         self.log = deque(maxlen=6)
         self.sent = deque(maxlen=14)
-        self.football = 0
 
     def reply(self, data, model=generate):
         now = time.monotonic()
@@ -131,6 +179,8 @@ class Room:
                            ('chat', 'reply naturally, no automatic follow-up questions'))
         if mood=='rude' and re.search(r'\b(lol|lmao|jk)\b', words):
             mood, guide = 'banter', 'friendly teasing, keep it light'
+        if now-person['last']>90:
+            person['turns'].clear()
         if now-person['last']>90 or mood=='repair':
             person['strikes']=0
         person['last']=now
@@ -140,25 +190,28 @@ class Room:
                 return []
             if person['strikes']==2:
                 guide='end the argument politely, no further questions'
-        if re.search(r'\b(messi|ronaldo|ucl|cr7)\b', words):
-            self.football=now+60
-        sports = re.search(r'\b(messi|cr7|ronaldo|goals?|ucl|football|passes|assists?|headers?|league|passing|scoring|finishing|trophies|barca|madrid|goat)\b',words)
-        followup = words in ('why','why tho','how come','nah','wdym','really','nah ur tweaking')
-        if self.football>now and (sports or (followup and person.get('football'))):
-            person['football']=True
-        else:
-            person['football']=False
-        if person['football']:
-            guide+='; if discussing football, you prefer Messi for playmaking and rate Ronaldo as a finisher'
-        sample=retrieve(text) if mood in ('chat','banter','debate','win','loss') else None
-        example=None if sample or (mood=='debate' and not person['football']) else STYLE.get(mood)
+        topic=thread(words,person,now)
+        if topic and mood not in ('repair','hurt','rude'):
+            guide+=' '+TOPICS[topic][1]
+        hint=conversational_hint(words,topic) if mood not in ('repair','hurt','rude') else ''
+        if hint:
+            guide+=' '+hint
+        sample=retrieve(text) if not hint and mood in ('chat','banter','debate','win','loss') else None
+        example=None if sample or hint or mood=='debate' else STYLE.get(mood)
         if example:
             guide+='; tone only, never copy: '+example
+        # Remember a stated preference separately from an opinion we generated.
+        pref=re.fullmatch(r"my (?:favorite|favourite|fav) (map|game|team|song|food) is ([a-z0-9 ]{1,34})",words)
+        if pref:
+            person.setdefault('likes',{})[pref[1]]=pref[2]
         speaker=data['name']
         event=f'{speaker}: {text}'
         context=dict(role=data['role'], guide=guide,
                      room=[entry for stamp,entry in self.log if now-stamp<45 and entry not in person['turns']],
                      latest=event)
+        for category,value in person.get('likes',{}).items():
+            if re.search(r'\b'+category+r's?\b',words):
+                context["speaker favorite "+category]=value
         if sample:
             context['style only, never copy or treat as history']=sample
         messages=[dict(role='system',content=SYSTEM)]
