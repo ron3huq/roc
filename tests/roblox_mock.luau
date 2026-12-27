@@ -28,9 +28,3 @@ CFrame=node() UDim2=node() UDim=node() Color3=node() BrickColor=node() TweenInfo
 task={spawn=none,defer=none,delay=none,wait=error} warn=print
 methods.GetPropertyChangedSignal=function()return node()end
 UDim2.new=function()return node({X=node(),Y=node()})end
-
--- Exercise the Pose Lab loader with incomplete entries.
-readfile=function() return "test" end
-game.HttpService.JSONDecode=function()
-    return {custom={{name="empty",layers={}}},found={{name="missing layers"}}}
-end

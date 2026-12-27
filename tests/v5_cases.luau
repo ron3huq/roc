@@ -1,3 +1,4 @@
+LocalPlayer.Name="TANGO_MANGLE1360S" LocalPlayer.DisplayName="TANGO_MANGLE1360S"
 local function key(name)
     UserInputService.InputBegan.callback({KeyCode=Enum.KeyCode[name]},false)
 end
@@ -5,13 +6,30 @@ local p=node({Name="Alex",DisplayName="Alex",UserId=2,Parent=Players})
 Players.GetPlayers=function() return {LocalPlayer,p} end
 key("Five")
 assert(CB.Active and CB.voice=="male")
+assert(Cmd.Addressed("hello tango") and not Cmd.Addressed("hello tom"))
+assert(CB.ReplyWaitDuration("hi")==3 and CB.ReplyWaitDuration(string.rep("a",100))==5)
+CB.OnChat(p,"hello tango")
+local first=CB.DirectReplies.queue[1]
+assert(first and first.guard())
+CB.OnChat(p,"u good?")
+assert(not first.guard() and CB.DirectReplies.queue[2].guard())
+CB.localMemory={}
+local replies={}
+for _,q in ipairs({"hello tango","u good?","how old are u","whaat are u talking about","what can u do","what are u talking","are u a bot","u dont understand what i say","u good?"}) do
+    local line=CB.Ask({text=q,player=p})
+    assert(line and not replies[line] and not line:find("tom ") and not line:find("context"),q)
+    replies[line]=true
+end
+assert(not CB.Ask({text="umm",player=p}))
+assert(not CB.Ask({text="unknown sentence 123",player=p}))
+assert(CB.Ask({text="who am i",player=p}):find("Alex"))
 assert(CB.Ask({text="2+3",player=p})=="5")
 for _,r in ipairs(CB.topics) do
     local q = r[2]:split("|")[1]
     local a=CB.Ask({text=q,player=p})
     assert(type(a)=="string" and #a>0,q)
 end
-assert(Cmd.Intent("tom can u catch Alex")=="hit")
+assert(Cmd.Intent("tango can u catch Alex")=="hit")
 assert(Cmd.Intent("don't hit Alex")==nil)
 assert(Cmd.FindTarget("catch Alex",p)==p)
 local tip = CB.Ask({text="how do i hack",player=p})
@@ -101,7 +119,7 @@ assert(classified==100)
 for _, message in ipairs({"after school", "to be honest", "hit me up", "do not attack Alex", "catch me if you can"}) do
     assert(not Cmd.Intent(message),message)
 end
-assert(Cmd.Intent("tom go to the exit")=="escape")
+assert(Cmd.Intent("tango go to the exit")=="escape")
 print("100 command samples and negative cases ok")
 local function mainEmotes()
     local names={}
@@ -113,13 +131,21 @@ local function mainEmotes()
     end
     return table.concat(names,",")
 end
-local mainNames="Tilt Head,Typing,Scream,Jeff Slash,Hug"
+local mainNames="Tilt Head,Typing,I beg U,uh yes,Hug"
 key("Tab") assert(Hub.page.Visible and mainEmotes()==mainNames)
 key("Five") assert(not CB.Active)
-key("Q") assert(mainEmotes()~=mainNames)
-key("Tab") key("Tab") assert(Hub.page.Visible and mainEmotes()==mainNames)
+for _,rate in ipairs({0.1,8,32,1}) do key("C") assert(EM.EmoteMult()==rate) end
+assert(uiLocked) key("P") assert(not uiLocked) key("P") assert(uiLocked)
+key("Q") assert(mainEmotes()=="Fling,Oh no,Goon,Dance,Cough")
+for i=3,16 do
+    key("Q")
+    local names=mainEmotes()
+    assert(#names:split(",")==5 and names~=mainNames,names)
+end
+key("Q") assert(mainEmotes()==mainNames)
+key("Tab") assert(not Hub.page.Visible) key("Tab") key("Tab") assert(Hub.page.Visible and mainEmotes()==mainNames)
 key("Q")
-key("P") assert(mainEmotes()==mainNames) key("P") key("Tab")
+key("Tab") key("Tab")
 key("Six") assert(Hub.page.Visible)
 key("Six") assert(not Hub.page.Visible)
 UserInputService.GetFocusedTextBox=yes
@@ -157,18 +183,13 @@ do
     FH.GoalOnFloor=yes
     FH.Ground=function(pt)return pt,{Normal=vec(0,1,0)}end
     AR.Pending=function()return false end
-    Follow.Chase=function(t,goal,stop,abort)
-        assert(not abort() and goal()==b.Position and stop()<=7)
-        result="chase"
-        return "arrived"
-    end
     Follow.WalkTo=function(t,goal,stop,abort)
         assert(not abort() and goal())
         result=down and "guard" or "route"
         return "arrived"
     end
     task.wait=coroutine.yield
-    for _,case in ipairs({{false,false,false,"chase"},{true,false,false,"route"},{false,true,true,"guard"},{false,false,true,"chase"}}) do
+    for _,case in ipairs({{false,false,false,"route"},{true,false,false,"route"},{false,true,true,"guard"},{false,false,true,"route"}}) do
         blocked,down,match,result=case[1],case[2],case[3],nil
         local co=coroutine.create(Follow.Main)
         local ok,err=coroutine.resume(co,Follow.Token,p)
@@ -176,6 +197,64 @@ do
         assert(result==case[4],case[4])
         coroutine.close(co)
     end
+    -- Only use reachable stair samples, never the point directly overhead.
+    local landing=vec(8,3,0)
+    local stamp=os.clock()
+    Follow.trailRoot=b
+    Follow.trail={{pos=landing,at=stamp},{pos=vec(8,12,0),at=stamp+0.01}}
+    assert(Follow.trailGoal(a,b,stamp-1).pos==landing)
+    assert(not Follow.trailGoal(a,b,stamp))
+    local oldWalk=Follow.WalkTo
+    local routed
+    Follow.WalkTo=function(t,goal,stop,abort,opts)
+        assert(opts.followPlayer and opts.windows and not abort())
+        routed=goal()
+        return "arrived"
+    end
+    b.Position=vec(0,12,0)
+    local stairs=coroutine.create(Follow.Main)
+    assert(coroutine.resume(stairs,Follow.Token,p))
+    assert(routed==landing)
+    coroutine.close(stairs)
+    Follow.trail={}
+    b.Position=vec(14,0,0)
+    local captured=false
+    FH.True=function(t,f)return t==p and ((not captured and f==FH.RAG) or (captured and f==FH.CAP)) end
+    local cancelled
+    Follow.WalkTo=function(t,goal,stop,abort)
+        assert(not abort() and goal()~=b.Position)
+        captured=true
+        cancelled=abort()
+        return "abort"
+    end
+    local guard=coroutine.create(Follow.Main)
+    assert(coroutine.resume(guard,Follow.Token,p))
+    assert(cancelled,"guard must yield to pod rescue")
+    coroutine.close(guard)
+    Follow.WalkTo=oldWalk
+    FH.True=function()return false end
+    -- Follow a stopped target from directly in front, then break pose on typing.
+    local oldClock=os
+    local now=oldClock.clock()
+    os={clock=function()return now end}
+    local forward=vec(-1,0,0)
+    forward.Dot=function()return 1 end
+    b.CFrame=node({LookVector=forward})
+    a.Position=vec(9.4,0,0)
+    local co=coroutine.create(Follow.Main)
+    for i=1,4 do
+        assert(coroutine.resume(co,Follow.Token,p))
+        if Hub.followTilt then break end
+        now+=1
+    end
+    assert(Hub.followTilt==Follow.Token,"stationary tilt")
+    FH.True=function(t,f)return t==p and f==FH.HACK_TYPING end
+    assert(coroutine.resume(co))
+    assert(not Hub.followTilt,"typing cancels tilt")
+    coroutine.close(co)
+    os=oldClock
+    FH.True=function(t,f)return down and t==p and f==FH.RAG end
+    a.Position=vec(0,0,0)
     print("follow dispatch ok")
     -- Simulate an in-range Beast command. Never issue actual mouse input.
     local swings=0
@@ -192,7 +271,7 @@ do
         if swings==3 then down=true end
     end
     task.wait=none
-    Cmd.Hit(p,"tom catch Alex",Cmd.Token)
+    Cmd.Hit(p,"tango catch Alex",Cmd.Token)
     assert(swings==3 and not Cmd.ActiveId)
     CB.Say,FH.AmBeast,Cmd.Click,Cmd.AimBind=oldSay,oldBeast,oldClick,oldAim
     CB.Active=false
@@ -205,7 +284,7 @@ key("Zero") assert(not Follow.AutoFarm and not AH.Active and not AR.Active)
 print("follow farm ok")
 FH.True=function(player,flags) return player==p and flags==FH.BEASTN end
 key("N") assert(TR.Mode=="front" and TR.Target==p and not TR.Frame.Visible)
-key("C") assert(TR.Mode=="door")
+key("C") assert(TR.Mode=="front")
 key("N") assert(not TR.Active)
 key("N") key("Zero")
 assert(not TR.Active and Follow.AutoFarm)

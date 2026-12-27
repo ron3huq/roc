@@ -1,6 +1,6 @@
 -- Tom Bot full script (Luau / Roblox), October 2026.
 -- Standalone Linux Luau validates compilation; Roblox functional behavior needs in-game testing.
--- Local dialogue only. 0 Farm | 8 Follow | 5 Bot | Tab Emotes | P Pose Lab | V Spider | M Reset
+-- Tab: Hacks / Emotes / TP. P: UI lock. C: emote rate on Emotes, walk speed elsewhere.
 -- Auto-accepting friend requests has no supported public Roblox client API here.
 -- All outgoing bot chat uses English lowercase. Quiz history lasts for this loaded script session.
 local CoreGui = gethui and gethui() or game:GetService("CoreGui")
@@ -783,6 +783,8 @@ local Tab2Container = CreateContainer()
 Tab1Container.Visible = true
 local UpdatePlayerButtonColors
 local function SwitchTab(activeBtn, activeContainer)
+    if Hub.page and Hub.page.Visible and activeContainer ~= Hub.page then Hub.clear() end
+    if activeContainer ~= Tab1Container and Follow.Close then Follow.Close() end
     if Hub.page then Hub.page.Visible = false Hub.tabButton.TextColor3 = Theme.SubText end
     for _, b in ipairs({ Tab1Btn, Tab2Btn }) do
         b.BackgroundColor3 = Theme.ElementBg
@@ -2173,9 +2175,13 @@ local buttonDefs = {
     { "Classic", "Classic R6", function() EX.ToggleEmote() end, 22 },
 }
 for _, d in ipairs(buttonDefs) do
+
     Btn[d[1]] = CreateButtonInContainer(Tab1Container, d[2], d[3], d[4])
 end
-Btn.AutoHide.Visible, Btn.AutoRescue.Visible = false, false
+for _, name in ipairs({"AutoHide","AutoRescue","Steer","EspPlayer","EspComp","Classic","LockUI"}) do
+    Btn[name].Visible = false
+end
+if not uiLocked then ToggleLockUI() end
 Tab1Container:FindFirstChildOfClass("UIListLayout"):Destroy()
 New("UIGridLayout", Tab1Container, {
     SortOrder = Enum.SortOrder.LayoutOrder,
@@ -2380,6 +2386,10 @@ function Fly.UpdateButton()
     end
 end
 function Fly.Stop()
+    if Fly.Track then
+        pcall(function() Fly.Track:Stop(0.12) Fly.Track:Destroy() end)
+        Fly.Track = nil
+    end
     Fly.Active = false
     Fly.Level = 0
     if Fly.Conn then
@@ -2419,6 +2429,16 @@ function Fly.Start()
         CFrame = root.CFrame,
     })
     hum.PlatformStand = true
+    -- Dedicated flight track survives tab changes, but never outlives flight.
+    pcall(function()
+        local clip = Instance.new("Animation")
+        clip.AnimationId = "rbxassetid://169638954"
+        Fly.Track = (hum:FindFirstChildOfClass("Animator") or hum):LoadAnimation(clip)
+        clip:Destroy()
+        Fly.Track.Priority = Enum.AnimationPriority.Action
+        Fly.Track.Looped = true
+        Fly.Track:Play(0.12)
+    end)
     Fly.UpdateButton()
     Fly.Conn = RunService.RenderStepped:Connect(function()
         local r = RootNow()
@@ -4798,6 +4818,10 @@ function FH.Space(ownedJump)
 end
 function FH.Chat(msg)
     if CB.Active and CB.Silent then return false end
+    if CB.Active and not msg:match("^/") then
+        msg=msg:gsub("^%-(%d)", "minus %1")
+        msg=msg:gsub("—",", "):gsub("–",", "):gsub("%-"," "):gsub("%s+"," ")
+    end
     local sent = false
     pcall(function()
         local TCS = game:GetService("TextChatService")
@@ -12026,7 +12050,7 @@ function Follow.WalkTo(token, getGoal, stopDist, abort, opts)
         else
             nearSince = nil
         end
-        local orbiting = nearSince ~= nil and now - nearSince > 1 and not opts.rescueJuke
+        local orbiting = nearSince ~= nil and now - nearSince > 1 and not opts.rescueJuke and not opts.followPlayer
         if
             orbiting
             or flatDist <= sd
@@ -14665,6 +14689,7 @@ function FH.ExitDanger()
     return false
 end
 function FH.ExitEscapePending()
+    if Follow.Target and not Follow.AutoFarm then return false end
     if not FH.ExitOpen() or not FH.ActiveSurvivor(LocalPlayer) or AH.Down() then return false end
     local root, map, now = RootNow(), GetCurrentMap(), os.clock()
     if not root or not map then return false end
@@ -15545,6 +15570,43 @@ function FH.ExitRoute(token, state, abort)
     return "waiting"
 end
 
+-- Keep a short route history while pathfinding yields. A target can round
+-- several corners or change floors before a single walk finishes.
+Follow.trail = {}
+TrackConnection(RunService.Heartbeat:Connect(function()
+    local p = Follow.Target
+    local char = p and p.Character
+    local r = char and char:FindFirstChild("HumanoidRootPart")
+    if Follow.trailRoot ~= r then
+        Follow.trailRoot, Follow.sampleAt = r, 0
+        table.clear(Follow.trail)
+    end
+    local now = os.clock()
+    if not r or now < (Follow.sampleAt or 0) then return end
+    Follow.sampleAt = now + 0.16
+    local path, pos = Follow.trail, r.Position
+    local prev = path[#path]
+    if prev and (pos-prev.pos).Magnitude > 48 then table.clear(path) prev = nil end
+    if prev and (pos-prev.pos).Magnitude < 2.3 and math.abs(pos.Y-prev.pos.Y)<1 then return end
+    local floor, hit = FH.Ground(pos)
+    if hit and hit.Normal.Y > 0.5 and pos.Y-floor.Y < 5 then
+        path[#path+1] = {pos=pos, at=now}
+        if #path > 64 then table.remove(path,1) end
+    end
+end))
+
+function Follow.trailGoal(root, tr, after)
+    if tr ~= Follow.trailRoot then return nil end
+    -- Rejoin the newest reachable segment. Never cut through the floor above.
+    for i=#Follow.trail,1,-1 do
+        local sample = Follow.trail[i]
+        if sample.at <= after or os.clock()-sample.at > 12 then break end
+        local delta = sample.pos - root.Position
+        if delta.Magnitude > 3 and delta.Magnitude < 19 and math.abs(delta.Y) < 5
+            and FH.ApproachClear(root.Position, sample.pos) then return sample end
+    end
+end
+
 function Follow.Main(token, player)
     local function alive()
         return not unloaded
@@ -15562,7 +15624,6 @@ function Follow.Main(token, player)
     end
     local stat = FH.Stat
     local anchor, stillSince = nil, os.clock()
-    local spaceAnchor, spaceSince = nil, os.clock()
     local lookAnchor = nil
     local hackSkip, podSkip = {}, {}
     local doneComputers = setmetatable({}, { __mode = "k" })
@@ -15570,10 +15631,8 @@ function Follow.Main(token, player)
     local farmComputer = nil
     local exitTryAt = 0
     local label = nil
-    local fcAt, fcComp = 0, false
     local noCharSince, badSince = nil, nil
     local followFails = 0
-    local afkSent = false
     local wasBusy = false
     local fwPos, fwAt = nil, os.clock()
     local exitState = {}
@@ -15612,7 +15671,7 @@ function Follow.Main(token, player)
         end
         noCharSince = nil
         local bad
-        if matchOn() and not isTrue(player, FH.BEASTN) then
+        if matchOn() and FH.InMatchPlayer(LocalPlayer) and not isTrue(player, FH.BEASTN) then
             local hp = stat(player, FH.HP)
             if hp and hp.Value <= 0 then
                 bad = "dead"
@@ -15656,8 +15715,6 @@ function Follow.Main(token, player)
         if moved then
             anchor, stillSince, lookAnchor = tp, now, look
             hackSkip = {}
-            fcAt = 0
-            afkSent = false
         end
         return now - stillSince
     end
@@ -15667,39 +15724,6 @@ function Follow.Main(token, player)
         if anchor and (r.Position - anchor).Magnitude > 1.5 then return true end
         if lookAnchor and r.CFrame.LookVector:Dot(lookAnchor) < 0.97 then return true end
         return false
-    end
-    local function spacingStill(tp)
-        local now = os.clock()
-        if not spaceAnchor or (tp - spaceAnchor).Magnitude > 0.5 then
-            spaceAnchor, spaceSince = tp, now
-        end
-        return now - spaceSince
-    end
-    local function findComputer(tp)
-        local now = os.clock()
-        if now - fcAt < 0.5 then
-            if fcComp and fcComp.Parent and not compDone(fcComp) then return fcComp end
-            if fcComp == false then return nil end
-        end
-        fcAt = now
-        local map = GetCurrentMap()
-        local best, bd = nil, Follow.ComputerRadius
-        for _, comp in ipairs(Computers) do
-            if
-                not (hackSkip[comp] and hackSkip[comp] > now)
-                and not isTimedOut(comp)
-                and IsRealComputer(comp, map)
-                and not compDone(comp)
-            then
-                local p = comp:GetPivot().Position
-                local d = (p - tp).Magnitude
-                if d < bd and not AH.Unsafe(p) then
-                    best, bd = comp, d
-                end
-            end
-        end
-        fcComp = best or false
-        return best
     end
     -- AutoFollow: the computer the followed player is hacking right now
     -- (their ActionEvent points at one of its keyboards), so we join them at
@@ -16246,30 +16270,44 @@ function Follow.Main(token, player)
             return not go() or meBad() or targetState() ~= "ok"
         end, { maxTime = 2.5, nearOk = 3 })
     end
-    local guardSide, guardAt = 1, 0
-    local function protect(hum, root, tr)
-        local pos, now = root.Position, os.clock()
+    local guardSide, guardAt, joinedAt, passedAt = 1, 0, 0, 0
+    local function interrupted(tr)
+        return not go() or meBad() or Fly.Active or Ctl.On() or tr ~= troot() or not tr.Parent
+            or player.Parent ~= Players or targetState() ~= "ok"
+    end
+
+    -- Maintain an escape lane alongside the carried teammate. Avoid paths
+    -- across the Beast's position and yield to an actual rescue immediately.
+    local function protect(hum, root, tr, captured)
+        local now, pos = os.clock(), root.Position
         local beast = followBeastRoot(tr.Position)
-        if beast and Flat(beast.Position - pos).Magnitude < 26 then
-            followKeepAway(hum, root, beast.Position, 31)
+        if beast and Flat(beast.Position-pos).Magnitude < 24 then
+            followKeepAway(hum, root, beast.Position, 30)
             return
         end
-        if now < guardAt then task.wait(0.1) return end
-        guardAt = now + 1.25
-        -- Move parallel to the carry route, on the safer side of the victim.
-        local anchor = tr.Position + Flat(tr.AssemblyLinearVelocity) * 0.35
+        if now < guardAt then task.wait(0.08) return end
+        guardAt = now + 1.1
+        local origin = tr.Position
+        local velocity = Flat(tr.AssemblyLinearVelocity)
+        local anchor = origin + (velocity.Magnitude < 28 and velocity*0.35 or Vector3.zero)
         local away = Flat(anchor - (beast and beast.Position or anchor))
-        if away.Magnitude < 1 then away = Flat(pos - anchor) end
-        away = away.Magnitude > 0.1 and away.Unit or Vector3.xAxis
-        local side = Vector3.new(-away.Z, 0, away.X)
+        if away.Magnitude < 2 then away = Flat(pos-anchor) end
+        away = away.Magnitude > 0.1 and away.Unit or Vector3.new(1,0,0)
+        local side = Vector3.new(-away.Z,0,away.X)
         local best, score
-        for _, offset in ipairs({guardSide, -guardSide, 0}) do
-            local p, hit = FH.Ground(anchor + away * (beast and 18 or 10) + side * (10 * offset))
-            if hit and hit.Normal.Y > 0.65 and math.abs(p.Y - anchor.Y) < 8 then
-                local safety = beast and Flat(p - beast.Position).Magnitude or 30
-                local travel = Flat(pos - p).Magnitude
-                local rank = math.min(32,safety) - travel * 0.18 + (offset == guardSide and 5 or 0)
-                if safety >= 19 and travel > 4 and (not score or rank > score) then best, score = p, rank end
+        for _, offset in ipairs({guardSide,-guardSide,0,1.6,-1.6}) do
+            local p, hit = FH.Ground(anchor + away*(beast and 23 or 10) + side*(9*offset))
+            if hit and hit.Normal.Y > 0.6 and math.abs(p.Y-anchor.Y)<8 then
+                local safety = beast and Flat(p-beast.Position).Magnitude or 32
+                local leg = Flat(p-pos)
+                local travel = leg.Magnitude
+                if beast and travel>0.1 then
+                    local danger = Flat(beast.Position-pos)
+                    local nearest = leg.Unit * math.clamp(danger:Dot(leg.Unit),0,travel)
+                    safety = math.min(safety,(danger-nearest).Magnitude)
+                end
+                local rank = math.min(30,safety)-travel*0.16+(offset==guardSide and 5 or 0)
+                if safety>=20 and travel>4 and (not score or rank>score) then best,score=p,rank end
             end
         end
         guardSide = -guardSide
@@ -16277,181 +16315,137 @@ function Follow.Main(token, player)
             if beast then followKeepAway(hum,root,beast.Position,32) end
             return
         end
-        Follow.WalkTo(token, function() return best end, 3, function()
-            return not go() or meBad() or not tr.Parent or not isTrue(player,FH.RAG)
-                or targetCaptured() or AR.Pending() or Flat(tr.Position - anchor).Magnitude > 9
-                or beast and Flat(beast.Position - root.Position).Magnitude < 23
-        end, {maxTime = 2.3, windows = true})
+        Follow.WalkTo(token,function() return best end,2.5,function()
+            return interrupted(tr) or targetCaptured() ~= captured or AR.BusyFlag
+                or (not captured and not isTrue(player,FH.RAG)) or Flat(tr.Position-origin).Magnitude>10
+                or beast and Flat(beast.Position-root.Position).Magnitude<22
+        end,{maxTime=3.5,windows=true,followPlayer=true})
     end
-    local function followStep(beast)
+
+    local function faceSpot(tr)
+        local forward = Flat(tr.CFrame.LookVector)
+        if forward.Magnitude < 0.1 then return nil end
+        forward = forward.Unit
+        local right = Vector3.new(-forward.Z,0,forward.X)
+        for _, s in ipairs({0, 2.2, -2.2, 3.5, -3.5}) do
+            local point = tr.Position + forward*(s==0 and 4.6 or 3.4) + right*s
+            local floor, hit = FH.Ground(point)
+            if hit and hit.Normal.Y>0.65 and math.abs(tr.Position.Y-floor.Y)<4.8
+                and FH.ApproachClear(tr.Position,point) then return point end
+        end
+    end
+
+    local function followStep(lobby)
         Follow.Farming = false
-        fwPos, fwAt = nil, os.clock()
-        local hum = GetHumanoid()
-        local root = myRoot()
-        local tr = troot()
-        if not (root and hum and tr) or hum.Health <= 0 or Fly.Active then
-            task.wait(0.2)
-            return
-        end
-        if meBad() then
-            task.wait(0.3)
-            return
-        end
-        setLabel("Follow [8]: " .. string.sub(player.Name, 1, 8))
+        local hum, root, tr = GetHumanoid(), myRoot(), troot()
+        if not (hum and root and tr) or interrupted(tr) then task.wait(0.1) return end
         FH.RefreshFilter()
-        local tp = tr.Position
+        local survivor = not lobby and not amBeast()
+        local function down() return survivor and (isTrue(player,FH.RAG) or targetCaptured()) end
+        local function typing() return FH.True(player,FH.HACK_TYPING) or targetHackComputer() ~= nil end
+        if down() then
+            setLabel(targetCaptured() and "8 Rescue" or "8 Guard")
+            if not AR.BusyFlag then protect(hum,root,tr,targetCaptured()) end
+            return
+        end
+        local tp, rp = tr.Position, root.Position
         local still = stillFor(tp)
-        local endg = FH.ExitOpen()
-        if not endg then table.clear(exitState) end
-        local range, moving = Follow.TargetRange(tr, spacingStill(tp))
-        if not beast and matchOn() and isTrue(player,FH.RAG) and not targetCaptured() and not AR.Pending() then
-            protect(hum,root,tr)
-            return
-        end
-        local danger = not beast and matchOn() and targetDanger()
-        if not beast and endg and FH.ExitDanger() and FH.AnyExitOpen() and matchOn() and not meOut() then
-            exitStage()
-            return
-        end
-        if not beast then
-            if targetCaptured() then
-                local info = nearestPod(player) or nearestPod(nil)
-                if info then
-                    if AR.Active then
-                        Follow.Release(token)
-                        FH.ReleaseMotion(token, false)
-                        -- AutoHelp will not go yet (the Beast camps the pod):
-                        -- wait at a distance from the Beast like a player,
-                        -- not frozen next to it.
-                        local b = not AR.Pending() and followBeastRoot(root.Position)
-                        if b and Flat(b.Position - root.Position).Magnitude < 26 then
-                            followKeepAway(hum, root, b.Position, 30)
-                        else
-                            task.wait(0.1)
-                        end
-                    else
-                        rescuePod(info, function() return targetState() ~= "ok" end)
-                    end
-                    return
-                end
-            end
-        end
-        if not beast and endg and matchOn() and not meOut() then
-            exitStage()
-            return
-        end
-
-        if not beast and not danger and not afkSent and still >= Follow.AfkTime and not matchOn() then
-            afkSent = true
-            FH.Emote()
-        end
-        if not beast and not danger and not endg and matchOn() then
-            -- Teammate behaviour: they started hacking -> go and hack the same
-            -- computer with them (a free keyboard), stop when they leave it.
-            local comp = targetHackComputer()
-            if comp and not AH.Unsafe(comp:GetPivot().Position) then
-                local startT = tp
-                hackComputer(comp, function()
-                    local r = troot()
-                    if not r or targetCaptured() or targetState() ~= "ok" then return true end
-                    if targetHackComputer() == comp then return false end
-                    return Flat(r.Position - startT).Magnitude > 6
-                end, tp, false)
-                return
-            end
-        end
-
-        local rp = root.Position
-        local dist = Flat(tp - rp).Magnitude
-        local safe = Follow.SafeDistance
-        -- The Beast is on our teammate (near them, hitting or carrying
-        -- them): like a player, do not run into it - keep about 30 studs from
-        -- the Beast itself, out of its way, and stay around to help once it
-        -- leaves (AutoHelp takes the rescue).
+        local delta = Flat(tp-rp)
+        local danger = survivor and targetDanger()
         if danger then
             local b = followBeastRoot(tp)
-            if b and Flat(b.Position - rp).Magnitude < 26 and math.abs(b.Position.Y - rp.Y) <= 14 then
-                followKeepAway(hum, root, b.Position, 30)
+            if b and Flat(b.Position-rp).Magnitude < 24 then
+                followKeepAway(hum,root,b.Position,30)
                 return
             end
         end
-        local blocked = not FH.ApproachClear(rp, tp) or not Follow.GoalOnFloor(hum, root, tp)
-        local far
-        if danger then
-            far = dist > safe + 4 or math.abs(tp.Y - rp.Y) > Follow.MaxDY or blocked
-        else
-
-            far = dist > range + (moving and 2 or Follow.Resume) or math.abs(tp.Y - rp.Y) > Follow.MaxDY or blocked
+        local comp = targetHackComputer()
+        local hacking = comp ~= nil or FH.True(player,FH.HACK_TYPING)
+        if survivor and comp and not danger and delta.Magnitude < 18 and os.clock() >= joinedAt
+            and not AH.Unsafe(comp:GetPivot().Position) then
+            setLabel("8 Co-hack")
+            hackComputer(comp,function()
+                return interrupted(tr) or down() or targetDanger() or targetHackComputer() ~= comp
+                    or Flat(tr.Position-tp).Magnitude > 5
+            end,tp,false)
+            joinedAt = os.clock()+2
+            return
         end
-        local function ab()
-            if not go() or meBad() or targetState() ~= "ok" then return true end
-            if beast or not matchOn() then return false end
-            if isTrue(player,FH.RAG) and not AR.Pending() then return true end
-            if targetCaptured() and (nearestPod(player) or nearestPod(nil)) then return true end
-            if targetDanger() then
-                local r, m = troot(), myRoot()
-                if
-                    r
-                    and m
-                    and Flat(r.Position - m.Position).Magnitude <= safe
-                    and Follow.GoalOnFloor(GetHumanoid(), m, r.Position)
-                then
-                    return true
-                end
-                return false
+        local function changed()
+            return interrupted(tr) or down() or (survivor and targetDanger()) ~= danger
+        end
+        local clear = math.abs(tp.Y-rp.Y)<4 and FH.ApproachClear(rp,tp) and Follow.GoalOnFloor(hum,root,tp)
+        local moving = Flat(tr.AssemblyLinearVelocity).Magnitude>2 or still<1.25
+        local pose = not moving and not hacking and not danger and delta.Magnitude<12 and clear and faceSpot(tr)
+        if pose then
+            local function stopFace()
+                return changed() or typing() or (tr.Position-tp).Magnitude>1.2 or targetActive()
+                    or Flat(tr.AssemblyLinearVelocity).Magnitude>2
+            end
+            if Flat(pose-rp).Magnitude > 1.8 then
+                setLabel("8 Approach")
+                Follow.WalkTo(token,function() return pose end,1.25,stopFace,
+                    {maxTime=3,nearOk=1.5,followPlayer=true,stopAtEnd=true})
+            end
+            if stopFace() or Flat(root.Position-pose).Magnitude>2.3 then return end
+            FH.ReleaseMotion(token,true)
+            setLabel("8 Face")
+            while not stopFace() and myRoot()==root and Flat(root.Position-pose).Magnitude<2.5 do
+                local d = Flat(tr.Position-root.Position)
+                if d.Magnitude<1 or not FH.ApproachClear(root.Position,tr.Position) then break end
+                Follow.Beat, Hub.followTilt = os.clock(), token
+                root.CFrame = root.CFrame:Lerp(CFrame.lookAt(root.Position,root.Position+d),0.35)
+                task.wait(0.06)
+            end
+            if Hub.followTilt==token then Hub.followTilt=nil end
+            return
+        end
+        local radius = danger and 23 or hacking and 5 or 4
+        if clear and delta.Magnitude<=radius+1.3 then
+            setLabel("8 · "..player.Name:sub(1,7))
+            followFails=0
+            task.wait(0.06)
+            return
+        end
+        local waypoint = (not clear or followFails>0) and Follow.trailGoal(root,tr,passedAt)
+        local function goal()
+            if waypoint then return waypoint.pos end
+            if not tr.Parent then return nil end
+            return tr.Position
+        end
+        local function cancel()
+            if changed() then return true end
+            if waypoint and (tr.Position-tp).Magnitude>45 then return true end
+            if not danger and Flat(root.Position-tr.Position).Magnitude<11
+                and math.abs(root.Position.Y-tr.Position.Y)<4 and FH.ApproachClear(root.Position,tr.Position) then
+                if waypoint then return true end
+                return not hacking and typing()
             end
             return false
         end
-        if far then
-            local function getGoal()
-                local r = troot()
-                if not r then return nil end
-                return r.Position
+        setLabel(waypoint and "8 Trail" or clear and "8 Follow" or "8 Route")
+        -- Use the same traversal, door, window and stair planner as AutoFarm.
+        -- The target is live, but a remembered stair landing is a fixed goal.
+        local result = Follow.WalkTo(token,goal,waypoint and 1.6 or radius,cancel,{
+            followPlayer=true, windows=true, maxTime=waypoint and 4 or 12, nearOk=waypoint and 2 or radius,
+        })
+        if changed() then return end
+        if waypoint then passedAt = waypoint.at end
+        if result=="arrived" or (root.Position-rp).Magnitude>2 then
+            followFails=0
+        elseif result~="abort" then
+            followFails+=1
+            if followFails>=2 then
+                FH.Unstick(hum,root,token,tr.Position,0.5)
+                followFails=0
             end
-            local function stopD()
-                if not beast and matchOn() and targetDanger() then return Follow.SafeDistance end
-                if blocked or math.abs(tp.Y - rp.Y) > Follow.MaxDY then return 3.5 end
-                local r = troot()
-                local desired, running = Follow.TargetRange(r, r and spacingStill(r.Position))
-                return running and desired - 2 or desired
-            end
-            -- No "keep going" override any more: it walked us up to 12 studs,
-            -- stopped, and the teammate pulled away again - step, stop, step.
-            local keepFn = nil
-            -- Blocked targets and different floors go straight to route planning.
-            -- Clear lanes retain the existing follow steering and spacing.
-            local otherFloor = math.abs(tp.Y - rp.Y) > Follow.MaxDY
-            local res = (otherFloor or blocked) and "trapped" or Follow.Chase(token, getGoal, stopD, ab, keepFn)
-            if (res == "trapped" or res == "stuck" or res == "nopath") and not ab() then
-                res = Follow.WalkTo(token, getGoal, stopD, ab, {
-                    windows = true,
-                    keep = keepFn,
-                    maxTime = 10,
-                })
-            end
-            if res == "arrived" then
-                followFails = 0
-            elseif res == "stuck" then
-                followFails = followFails + 1
-                local h2, r2 = GetHumanoid(), myRoot()
-                local trr = troot()
-                if h2 and r2 then FH.Unstick(h2, r2, token, trr and trr.Position, 0.6) end
-            elseif res == "nopath" or res == "timeout" then
-                followFails += 1
-                if followFails >= 2 and not ab() then
-                    FH.Unstick(hum, root, token, tp, 0.45)
-                    followFails = 0
-                end
-                task.wait(0.2)
-            end
-        else
-            followFails = 0
-            task.wait(0.03)
         end
     end
     while alive() do
         Follow.Beat = os.clock()
         Ctl.Gate()
+        if not alive() then break end
+        if Hub.followTilt == token then Hub.followTilt = nil end
         if os.clock() < Follow.PauseUntil then
             -- AI chat báo tạm nghỉ (emote...): nhả E và đứng yên
             if Follow.Held or Follow.KeyDown then pcall(Follow.Release, token) end
@@ -16531,7 +16525,7 @@ function Follow.Main(token, player)
                     return
                 end
 
-                followStep(beast)
+                followStep(not matchOn())
             end)
             if not ok then
                 warn("[Follow] loi: " .. tostring(err))
@@ -19776,7 +19770,7 @@ TR.PickerTitle = New("TextLabel", TR.Frame, {
     Size = UDim2.new(1, 0, 0, 28),
     BackgroundTransparency = 1,
     LayoutOrder = 0,
-    Text = "Front [1-4]  Door [C]",
+    Text = "Front [1-4]",
     TextColor3 = Theme.Accent,
     Font = Enum.Font.GothamBold,
     TextSize = 10,
@@ -19791,9 +19785,6 @@ function TR.SetLabel()
         local name = TR.Target and TR.Target.Name:sub(1,5) or "..."
         b.Text = invis_on and ("Front " .. name) or "Need Invis"
         b.TextColor3 = TR.BusyFlag and RED or YELLOW
-    else
-        b.Text = "Door [N]"
-        b.TextColor3 = RED
     end
 end
 function TR.ClosePicker()
@@ -19894,29 +19885,6 @@ function TR.CanRun()
         and not (FH.Prio and FH.Prio())
         and not (FH.PlayerFollowRequested and FH.PlayerFollowRequested())
 end
-function TR.Hold(ev)
-    if not TR.CanRun() then
-        TR.Release()
-        return false
-    end
-    if AH.ReleaseTap then AH.ReleaseTap() end
-    if Follow.Held or Follow.KeyDown then Follow.Release() end
-    if AR.Held or AR.KeyDown then AR.Release() end
-    local now = os.clock()
-    if ev and RemoteEvent and (now - TR.InAt > 0.2 or TR.Held ~= ev) then
-        TR.InAt = now
-        pcall(function()
-            RemoteEvent:FireServer("Input", "Trigger", true, ev)
-            RemoteEvent:FireServer("Input", "Action", true)
-        end)
-        TR.Held = ev
-    end
-    if VIM and not TR.KeyDown and not UserInputService:GetFocusedTextBox() then
-        Ctl.EUntil = os.clock() + 0.5
-        pcall(function() VIM:SendKeyEvent(true, Enum.KeyCode.E, false, game) end)
-        TR.KeyDown = true
-    end
-end
 function TR.Release()
     local h, kd = TR.Held, TR.KeyDown
     TR.Held, TR.KeyDown, TR.InAt = nil, false, 0
@@ -19930,83 +19898,6 @@ function TR.Release()
             RemoteEvent:FireServer("Input", "Action", false)
         end)
     end
-end
-function TR.FindDoor(from, forward)
-    local mr = RootNow()
-    if not mr then return nil, nil end
-    local bestD, bestT, bd = nil, nil, 10
-    local function scan(list)
-        for _, d in ipairs(list) do
-            if d:IsA("Model") and IsInWorld(d) then
-                local g = FH.DoorGeom(d, mr.Position, true)
-                if not g or not FH.DoorOnFloor(g, mr.Position) then continue end
-                local trigs = FH.Triggers(d)
-                if #trigs > 0 and #trigs <= 8 then
-                    for _, t in ipairs(trigs) do
-                        if t.Parent then
-                            local dist = (t.Position - mr.Position).Magnitude
-                            if from and forward and (t.Position - from):Dot(forward) < -1 then dist = dist + 10 end
-                            if dist < bd then
-                                bestD, bestT, bd = d, t, dist
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
-    scan(Doors)
-    scan(ExitDoors)
-    return bestD, bestT
-end
-function TR.Loop(token)
-    local function ok() return not unloaded and TR.Active and TR.Token == token end
-    while ok() do
-        if not TR.CanRun() then
-            TR.BusyFlag = false
-            TR.Release()
-            task.wait(0.05)
-            continue
-        end
-        -- Door mode follows us: always retarget the nearest door instead of locking the first one.
-        local nd, nt = TR.FindDoor()
-        if nt ~= TR.Trig then
-            TR.Release()
-            TR.Door, TR.Trig = nd, nt
-        end
-        local trig = TR.Trig
-        local root = RootNow()
-        if
-            root
-            and trig
-            and math.abs(trig.Position.Y - root.Position.Y) <= 3.6
-            and (trig.Position - root.Position).Magnitude <= 7
-        then
-            TR.BusyFlag = true
-            local ev = trig:FindFirstChild("Event")
-            local t0 = os.clock()
-            while ok() and TR.CanRun() and os.clock() - t0 < TR.HoldTime do
-                local r = RootNow()
-                if not (r and trig.Parent and (trig.Position - r.Position).Magnitude <= 7) then break end
-                TR.Hold(ev)
-                task.wait(0.05)
-            end
-            if TR.Token ~= token then return end
-            TR.Release()
-            TR.BusyFlag = false
-            local t1 = os.clock()
-            while ok() and os.clock() - t1 < TR.Gap do
-                task.wait(0.03)
-            end
-        else
-            TR.BusyFlag = false
-            TR.Release()
-            task.wait(0.25)
-        end
-    end
-    if TR.Token ~= token then return end
-    TR.Release()
-    if TR.Token == token and TR.Active and not unloaded then TR.Stop() end
 end
 function TR.TargetLoop(token)
     local function ok()
@@ -20058,7 +19949,6 @@ function TR.TargetLoop(token)
         root.AssemblyLinearVelocity = targetRoot.AssemblyLinearVelocity
         root.AssemblyAngularVelocity = Vector3.zero
         TR.Release()
-        TR.Door, TR.Trig = nil, nil
         TR.SetLabel()
         task.wait(0.05)
     end
@@ -20086,7 +19976,6 @@ function TR.Stop()
     TR.Token = TR.Token + 1
     TR.BusyFlag = false
     TR.Mode, TR.Target = "off", nil
-    TR.Door, TR.Trig = nil, nil
     TR.Release()
     local root = RootNow()
     if picked and TR.ReturnRoot == root and root and TR.ReturnFrame then
@@ -20118,20 +20007,6 @@ function TR.Toggle()
     TR.OpenPicker()
     TR.SetLabel()
     task.spawn(TR.TargetLoop, TR.Token)
-end
-function TR.DoorMode()
-    if TR.Mode ~= "front" then return end
-    TR.Stop()
-    local d, t = TR.FindDoor()
-    if not d then FlashText(Btn.AutoTroll, "No door", "AutoTroll [N]", 1) end
-    TR.Active = true
-    TR.Mode = "door"
-    TR.Token = TR.Token + 1
-    TR.BusyFlag = d ~= nil
-    TR.Door, TR.Trig = d, t
-    pcall(Follow.Release)
-    TR.SetLabel()
-    task.spawn(TR.Loop, TR.Token)
 end
 -- ================= AI CHAT [5] (TOMMY) - ENGLISH ONLY =================
 -- AI chỉ đọc chat, trả lời và TRUYỀN LỆNH. Di chuyển đi qua Follow.Chase / Follow.WalkTo / Follow.Select.
@@ -22095,8 +21970,8 @@ function CB.Say(text, prio, onSent, muteNotice, sendGuard, chatKind, playerTurn,
         kind = chatKind or "chat",
         turn = playerTurn,
         part = playerPart,
-        readyAt = replyItem and (replyItem.outputReadyAt or CB.ReplyReadyAt(replyItem, text)) or nil,
-        typingDelay = replyItem and CB.ReplyWaitDuration(text) or nil,
+        readyAt = replyItem and (replyItem.outputReadyAt or CB.ReplyReadyAt(replyItem, text)) or os.clock()+CB.ReplyWaitDuration(text),
+        typingDelay = CB.ReplyWaitDuration(text),
         expiresAt = CB.ChatOnly() and (expiresAt or os.clock() + 120) or nil,
     }
     if funnyMemory and not entry.turn then
@@ -22759,18 +22634,108 @@ CB.tips = {
         "cut them off at the next doorway instead of chasing straight through every window."},
     tips = {"hack the computers, save frozen teammates and open an exit. keep an eye out for the beast.",
         "before you hack, find a vent or window you can reach if the heartbeat gets louder."},
-    confused = {"wait, which part do you mean?", "give me a little more context?", "are we talking about this round or something else?"},
 }
 CB.followUps = {why=true, wdym=true, ["how so"]=true, ["what else"]=true,
     ["tell me more"]=true, ["what do you mean"]=true}
 for _, rule in ipairs(CB.topics) do rule.words = string.split(rule[2], "|") end
+-- Ordered, whole phrase matches take priority over broad reactions like "lol".
+CB.dialogue = {
+    {"misread","you dont understand|you dont get it|you do not understand|thats not what i said|not what i meant|you misunderstood|you make no sense",
+        "my bad, i read that wrong","yeah i missed your point there, sorry","sorry, i got the wrong idea"},
+    {"clarify","what are you talking|what you talking|what do you mean|what you mean|wdym|wym|huh|why did you say that",
+        "sorry, that came out weird","my bad, i went off topic"},
+    {"ability","what can you do|what do you do|what commands|how can you help|what can i ask",
+        "i can follow you, find a pc or help with a rescue","try saying follow me or find a pc. stop works too","i can help hack, go for saves or do a little dance"},
+    {"age","how old|your age|ur age|what age","i keep my age private","i skip age questions, hope that's cool"},
+    {"who","who are you|your name|ur name|whats your username|what should i call you","you can call me %me","i go by %me"},
+    {"speaker","my name|who am i|remember me","you're %them, right?","i see you as %them"},
+    {"identity","are you a bot|are you ai|are you an ai|are you human|are you real|is this a bot|bot or human|you a bot|r you a bot","yeah, this account has auto replies on","these replies are automated"},
+    {"check","you good|are you ok|you okay|you ok|how are you|how you doing|hru|how r you|you alright",
+        "yeah i'm good, you?","all good here, how about you?","i'm chillin, you good?","doing pretty good, hbu?"},
+    {"fine","im good|im fine|im okay|i am good|pretty good|doing great","glad to hear it","ayy nice","love that"},
+    {"rough","not good|not ok|not okay|im not fine|im bad at this|i suck","rough round?","hey, take your time","it's okay, we can try again"},
+    {"bye","bye|gtg|gotta go|cya|see ya|gn|goodnight","see ya, take care","later %them","catch you next time"},
+    {"return","im back|i am back|back now","welcome back %them","wb, how'd it go?"},
+    {"wait","brb|be right back|afk","take your time","alr, see you in a bit"},
+    {"down","im down|he hit me|she hit me|i got hit|im knocked","did they rope you yet?","can you still crawl away?"},
+    {"save","im trapped|im captured|im in a pod|im frozen","hang on, is the beast still there?","are they guarding your pod?"},
+    {"late","where were you|why did you leave me|you left me","sorry, i lost track of you","my bad, we got split up"},
+    {"safe","i escaped|i made it out|im free","lets gooo, nice escape","ayy you made it"},
+    {"rescueThanks","thanks for saving me|ty for saving|thanks for the save","got you, let's split up for a bit","anytime, glad you made it out"},
+    {"skill","how do i crawl|how to crawl|how do you crawl","hold shift on pc to crawl through vents","on pc use shift, then let go when you're clear"},
+    {"nameCheck","what do i call you|whats ur name|whats your name","call me %me","%me works"},
+    {"friend","wanna be friends|can we be friends|can i add you","we can play together here","happy to team up this round"},
+    {"lag","my ping|im lagging|i froze|my game froze","oof, did it catch up yet?","that's rough, are you moving again?"},
+    {"survival","im scared|hes chasing me|shes chasing me","try to cut through a vent","break line of sight if you can"},
+    {"round","first time playing|im new|im a noob","start with a red pc and keep an eye on the doors","stick with a teammate until you know the map"},
+    {"exitOpen","exit is open|door is open|exit open","which side?","is the beast near it?"},
+    {"trade","wanna trade|can we trade|trade me","i'm just here for the rounds","i'm good on trades, thanks"},
+    {"camp","camping|camper|guarding the pod","let's wait for them to move first","one of us can bait while the other saves"},
+    {"pc","i failed|missed the skill check|messed up the pc","it happens, watch the doors","no stress, the beast might check here though"},
+    {"close","that was close|almost died|almost got me","that was way too close lol","barely made it 😭"},
+    {"gg","gg|ggs|good game","ggs","gg, that was fun","gg well played"},
+    {"again","one more round|play again|another round","i'm down","yeah let's run it back"},
+    {"map","favorite map|favourite map|which map do you like","airport for me, you?","i like airport, what's your pick?"},
+    {"hello","hi|hello|hey|yo|hiya|wassup","hey %them","heyy, what's up?","yo %them","hey, how's it going?"},
+}
+for _,rule in ipairs(CB.dialogue) do rule.words=string.split(rule[2],"|") end
 function CB.Ask(item)
-    local t = Cmd.Norm(item.text)
+    local t = Cmd.Norm((item.text:gsub("’", ""):gsub("'", "")))
+    local words={u="you",r="are",ur="your",ya="you",abt="about",talkin="talking",wut="what",wat="what",wht="what"}
+    t=t:gsub("%a+",function(w)
+        w=w:gsub("^wha+t+$","what"):gsub("^he+y+$","hey"):gsub("^hi+$","hi"):gsub("^hell+o+$","hello")
+        return words[w] or w
+    end)
     local id = item.player and item.player.UserId or 0
     local memory = CB.localMemory[id]
     if not memory or os.clock() - memory.at > 90 then memory = {last = {}} CB.localMemory[id] = memory end
     memory.at = os.clock()
     if Cmd.Has(t, {"kill myself","hurt myself","end my life"}) then return CB.PlayerLocal(item) end
+    local function nickname(p)
+        local name = p and (p.DisplayName or p.Name)
+        if not name or name=="" then return "you" end
+        return name:match("^%a%a%a+") or name
+    end
+    local function choose(key,lines)
+        local start = math.random(#lines)
+        for i=0,#lines-1 do
+            local line = lines[(start+i-1)%#lines+1]
+            if not memory.last[line] or os.clock()-memory.last[line]>90 then
+                memory.last[line]=os.clock()
+                memory.subject=key
+                memory.topic=CB.tips[key] and key or nil
+                return (line:gsub("%%me",nickname(LocalPlayer)):gsub("%%them",nickname(item.player)))
+            end
+        end
+    end
+    if t=="hbu" or t=="wbu" or t=="and you" or t=="what about you" then
+        t=memory.subject=="age" and "your age" or memory.subject=="map" and "favorite map" or "how are you"
+    end
+    if memory.subject=="save" and Cmd.Has(t,{"yes","yeah","yep","still here","camping"}) then
+        t="guarding the pod"
+    elseif memory.subject=="save" and Cmd.Has(t,{"no","nah","gone","they left"}) then
+        return choose("safeWindow",{"good, that's a chance for a save","okay, watch for them coming back"})
+    elseif memory.subject=="down" and Cmd.Has(t,{"no","nah","not yet"}) then
+        return choose("down",{"try to crawl behind something while you can"})
+    end
+    if t=="wyd" or Cmd.Has(t,{"what are you doing","where are you"}) then
+        if not FH.MatchOn() or not FH.InMatchPlayer(LocalPlayer) then return "i'm in the lobby rn" end
+        if FH.AmBeast() then return "trying to catch you guys lol" end
+        if Follow.Target==item.player then return "i'm following you" end
+        return FH.True(LocalPlayer,FH.HACK_TYPING) and "working on a pc rn" or "still in the round"
+    end
+    if Cmd.Has(t,{"not good","not okay","not ok","im not fine"}) then t="not good" end
+    for _,rule in ipairs(CB.dialogue) do
+        if Cmd.Has(t,rule.words) then
+            if rule[1]=="clarify" and memory.topic then t="why" break end
+            if rule[1]=="clarify" and memory.subject=="ability" then
+                return choose("ability",{"i meant you can type follow me and i'll stick with you"})
+            end
+            local lines={}
+            for i=3,#rule do table.insert(lines,rule[i]) end
+            return choose(rule[1],lines)
+        end
+    end
     local topic
     if memory.topic and CB.followUps[t] then
         topic = memory.topic
@@ -22780,36 +22745,29 @@ function CB.Ask(item)
         end
     end
     if not CB.followUps[t] then memory.topic = nil end
-    if topic == "gender" then return "i'm a bot using the " .. CB.voice .. " voice." end
+    if topic == "gender" then return "i'm using the " .. CB.voice .. " voice" end
     if topic == "role" then
         if not FH.MatchOn() or not FH.InMatchPlayer(LocalPlayer) then return "i'm in the lobby right now." end
         return FH.AmBeast() and "yep, i'm the beast this round." or "nah, i'm a survivor this round."
     end
-    if not topic then
-        local answer = CB.PlayerLocal(item)
-        if answer then return answer end
-        topic = "confused"
-    end
-    memory.topic = topic ~= "confused" and CB.tips[topic] and topic or nil
-    local pool = CB.pools[topic]
-    local lines = CB.tips[topic] or CB.tips.confused
+    if not topic then return CB.PlayerLocal(item) end
+    local pool,lines = CB.pools[topic],{}
     if pool then
-        lines = pool[CB.voice]
-        if #lines == 0 or (#pool.shared > 0 and math.random() < 0.55) then lines = pool.shared end
+        for _,group in ipairs({pool[CB.voice],pool.shared}) do
+            for _,line in ipairs(group) do table.insert(lines,line) end
+        end
     end
-    local n = math.random(#lines)
-    if #lines > 1 and memory.last[topic] == lines[n] then n = n % #lines + 1 end
-    memory.last[topic] = lines[n]
-    return lines[n]
+    for _,line in ipairs(CB.tips[topic] or {}) do table.insert(lines,line) end
+    if #lines>0 then return choose(topic,lines) end
 end
 
--- Model work overlaps typing; count the complete outgoing reply, including spaces.
+-- Count the complete outgoing reply, including spaces.
 CB.ReplyBudget = 11
-CB.ReplyDelay, CB.ReplyJitter = 2, 0
+CB.ReplyDelay, CB.ReplyJitter = 3, 0
 function CB.ReplyWaitDuration(text)
     local count = type(text) == "string" and utf8.len(text) or 0
     if not count then count = #text end -- Invalid UTF-8 cannot make a long reply send sooner.
-    return math.clamp(0.65 + count * 0.045, 1, 4.5)
+    return math.clamp(3 + (count-12)/36, 3, 5)
 end
 
 function CB.ReplyReadyAt(item, text)
@@ -23186,9 +23144,13 @@ function CB.ReplyStart(item)
     item.generationDeadline = item.at + CB.ReplyBudget
     -- Local classification is synchronous. Only delivery needs the ordered queue.
     local ok, reply = pcall(CB.Ask, item)
-    if not ok or not reply then reply = CB.ReplyFallback(item) end
+    if not ok or not reply then return false end
+    local memory = CB.localMemory[item.player and item.player.UserId or 0]
+    memory.pending = item
     CB.First = false
-    return CB.DirectDeliver(item, reply)
+    return CB.DirectDeliver(item, reply,nil,function()
+        return memory.pending == item and os.clock()-item.at <= 12
+    end)
 end
 function CB.Handle(item)
     if
@@ -23501,7 +23463,7 @@ function CB.FunnyQueueEvent(snapshot, events)
 end
 function CB.PlayerStart(item) return CB.PlayerConversationStart(item) end
 function CB.ShouldReply(player, text)
-    -- Every nonempty human chat gets a reply; physical duplicate events are handled in OnChat.
+    -- Ignore empty messages. The offline matcher may choose silence.
     return type(text) == "string" and text:find("%S") ~= nil, true
 end
 -- ================= MINIGAME: WORDCHAIN =================
@@ -23968,18 +23930,45 @@ Cmd.Words = {
     },
     jump = { "jump", "jumps" },
 }
+function Cmd.PlayerAliases(player)
+    local names = {Cmd.Norm(player.Name), Cmd.Norm(player.DisplayName)}
+    for i=1,2 do
+        local short = names[i]:match("^%a+")
+        if short and #short >= 3 and short ~= names[i] then
+            local unique = true
+            for _, other in ipairs(Players:GetPlayers()) do
+                if other ~= player and (Cmd.Norm(other.Name):match("^%a+")==short or Cmd.Norm(other.DisplayName):match("^%a+")==short) then
+                    unique=false break
+                end
+            end
+            if unique and not table.find(names,short) then table.insert(names,short) end
+        end
+    end
+    table.sort(names,function(a,b) return #a>#b end)
+    return names
+end
 function Cmd.Addressed(t)
-    local p = " " .. t .. " "
-    if string.find(p, " tom ", 1, true) or string.find(p, " tommy ", 1, true) then return true end
-    for _, n in ipairs({ Cmd.Norm(LocalPlayer.Name), Cmd.Norm(LocalPlayer.DisplayName) }) do
-        if #n >= 3 and string.find(p, " " .. n .. " ", 1, true) then return true end
+    return Cmd.Has(t,Cmd.PlayerAliases(LocalPlayer))
+end
+function Cmd.ForSomeoneElse(player,text)
+    local t=Cmd.Norm(text)
+    if Cmd.Addressed(t) then return false end
+    for _,prefix in ipairs({"yo ","hi ","hello ","hey "}) do
+        if t:sub(1,#prefix)==prefix then t=t:sub(#prefix+1) break end
+    end
+    for _,other in ipairs(Players:GetPlayers()) do
+        if other~=player and other~=LocalPlayer then
+            for _,alias in ipairs(Cmd.PlayerAliases(other)) do
+                if #alias>=3 and (t==alias or t:sub(1,#alias+1)==alias.." ") then return true end
+            end
+        end
     end
     return false
 end
 function Cmd.RequestText(t)
     t = Cmd.Norm(t)
     t = string.gsub(t, "^hey%s+", "")
-    local names = { "tom", "tommy", Cmd.Norm(LocalPlayer.Name), Cmd.Norm(LocalPlayer.DisplayName) }
+    local names = Cmd.PlayerAliases(LocalPlayer)
     for _, n in ipairs(names) do
         if n ~= "" then
             if t == n then return "" end
@@ -24041,8 +24030,6 @@ end
 function Cmd.FindTarget(text, speaker, hint)
     local skip = {}
     for _, w in ipairs({
-        "tom",
-        "tommy",
         "please",
         "pls",
         "plz",
@@ -24381,7 +24368,7 @@ function Cmd.Hit(speaker, text, id, hint)
     end
     local target = Cmd.FindTarget(name, speaker, hint)
     if not target or target == LocalPlayer then
-        CB.Say("who should i hit? say it like 'tom hit <name>'")
+        CB.Say("who should i hit? say it like 'hit <name>'")
         return
     end
     if FH.True(target, FH.CAP) then
@@ -24411,7 +24398,7 @@ function Cmd.Hit(speaker, text, id, hint)
         return true
     end)
     Cmd.AimBind(goal, id)
-    CB.Say("heading to " .. target.DisplayName .. " now. say 'tom stop' to cancel")
+    CB.Say("heading to " .. target.DisplayName .. " now")
     while tok.ok() do
         local tr, me = troot(), RootNow()
         if not (tr and me) then
@@ -25393,7 +25380,7 @@ function Cmd.Vote(text, id)
                 names[#names + 1] = candidate.name
             end
             CB.SayLong(
-                "which map should i vote for? available: " .. table.concat(names, ", ") .. ". say 'tom vote <map name>'"
+                "which map should i vote for? available: " .. table.concat(names, ", ") .. ""
             )
         end
         return
@@ -25554,7 +25541,7 @@ function Cmd.Exec(player, intent, silent, text, target, modeToken)
                 Follow.StopAutoFarm()
             end
             Follow.AutoAll(false)
-            say("okay, stopping. say 'tom follow me' or 'tom farm' when you need me again")
+            say("okay, stopping")
         elseif intent == "follow" then
             local request = Cmd.RequestText(text or ""):gsub(" please$", ""):gsub(" pls$", ""):gsub(" now$", "")
             local selfRequest = Cmd.Aliases[request] == "follow" or request == "follow"
@@ -25566,20 +25553,20 @@ function Cmd.Exec(player, intent, silent, text, target, modeToken)
                 or request == "stick with me"
             local who = selfRequest and player or Cmd.FindTarget(text or "", player, target)
             if not who or who == LocalPlayer then
-                CB.Say("i can't identify that player uniquely. say 'tom follow me' or use their exact username")
+                CB.Say("i can't identify that player uniquely")
                 return
             end
             if Cmd.FollowPlayer(who, player) then
                 if who == player then
-                    say("sure, i'm following you now. say 'tom stop' when you want me to stop")
+                    say("sure, i'm following you now")
                 else
-                    say("sure, following " .. who.DisplayName .. " now. say 'tom stop' to cancel")
+                    say("sure, following " .. who.DisplayName .. " now")
                 end
             end
         elseif intent == "farm" then
             if Cmd.Farm() then
                 say(
-                    "got it, i'll hack the remaining computers and free anyone who gets frozen. say 'tom stop' to cancel"
+                    "got it, i'll hack the remaining computers and free anyone who gets frozen"
                 )
             else
                 CB.Say("i can only farm during a match as a survivor, ask me again next round")
@@ -25794,7 +25781,7 @@ function CB.PerformanceText(text)
     return Cmd.Norm(text)
 end
 function CB.PerformanceAnswer(text)
-    local answer = Cmd.RequestText(CB.PerformanceText(text)):gsub(" tommy$", ""):gsub(" tom$", "")
+    local answer = Cmd.RequestText(CB.PerformanceText(text))
     if
         Cmd.Has(answer, {
             "no",
@@ -25844,8 +25831,6 @@ function CB.PerformanceIntent(text)
     local request = Cmd.RequestText(CB.PerformanceText(text))
         :gsub(" please$", "")
         :gsub(" pls$", "")
-        :gsub(" tommy$", "")
-        :gsub(" tom$", "")
     local phrases = {
         magic = {
             "magic",
@@ -26159,54 +26144,6 @@ end
 -- LLM không thể tự cấp quyền điều khiển; Cmd.Process nhận các lệnh rõ ràng ở trên.
 function CB.Dispatch(item, action, replied, target) return false end
 -- ================= TỰ GIỚI THIỆU / GỢI Ý / RỦ CHƠI =================
-CB.IntroText = "hey, i'm an offline ftf bot. try 'tom follow me' or 'tom stop'."
-CB.TipText = "who needs a bodyguard? type 'follow me' and tom will protect you with my life"
-function CB.Intro()
-    return CB.ProactiveSay(CB.IntroText, "intro", nil, function(sent)
-        if sent then CB.First = false end
-    end)
-end
-function CB.IntroLoop(token)
-    local readyAt = CB.IntroAt or (os.clock() + 40)
-    while
-        not unloaded
-        and CB.Active
-        and not CB.Silent
-        and not CB.ChatOnly()
-        and CB.Token == token
-        and os.clock() < readyAt
-    do
-        task.wait(math.min(0.5, readyAt - os.clock()))
-    end
-    if unloaded or not CB.Active or CB.Silent or CB.ChatOnly() or CB.Token ~= token then return end
-    CB.Intro()
-    while not unloaded and CB.Active and not CB.ChatOnly() and CB.Token == token do
-        local t0 = os.clock()
-        while not unloaded and CB.Active and not CB.ChatOnly() and CB.Token == token and os.clock() - t0 < 440 do
-            task.wait(1)
-        end
-        if unloaded or not CB.Active or CB.ChatOnly() or CB.Token ~= token then return end
-        CB.Intro()
-    end
-end
--- Match announcements are driven by the match transition monitor below.
-function CB.OfferLoop(token)
-    local function alive() return not unloaded and CB.Active and not CB.ChatOnly() and CB.Token == token end
-    while alive() do
-        local t0 = os.clock()
-        while alive() and os.clock() - t0 < 620 do
-            task.wait(1)
-        end
-        if not alive() then return end
-        if not MG.Active and #Players:GetPlayers() > 1 then
-            CB.ProactiveSay(
-                "who wanna play wordchain with tom? type 'wordchain'",
-                "wordchain",
-                function() return not MG.Active and #Players:GetPlayers() > 1 end
-            )
-        end
-    end
-end
 -- Session quiz memory survives Tommy toggles. Never recycle emitted questions.
 CB.QuizBank = {
     { "which planet has a day longer than its year? time management is not its talent.", "venus" },
@@ -26428,18 +26365,6 @@ function CB.SpecialChat(player, text)
         CB.Say("correct, " .. player.DisplayName .. "! one imaginary trophy, coming right up.", true)
         return true
     end
-    if
-        Cmd.Has(normalized, { "exploiter", "exploiting", "hacker", "hacking", "are you a bot" })
-        and (CB.IsQuestion(text) or Cmd.Has(normalized, { "are you", "is tom", "you are", "youre", "you re" }))
-    then
-        local replies = {
-            "i'm tom, a scripted ai helper. the chat ai only routes requests to enabled features; server rules still apply.",
-            "i'm an ai chat helper running a script, not a human. i can't promise every server allows these features.",
-            "tom is a scripted helper with an ai chat brain. i'm not going to pretend scripts are automatically allowed everywhere.",
-        }
-        CB.Say(replies[math.random(1, #replies)], true)
-        return true
-    end
     return false
 end
 function CB.OnChatReceived(player, msg)
@@ -26467,6 +26392,7 @@ function CB.OnChatReceived(player, msg)
     local inbound = CB.Push(name, text, player)
     CB.LastHumanAt = now
     if not CB.Active then return end
+    if Cmd.ForSomeoneElse(player,text) then return end
     if CB.ChatOnly() then
         if not CB.CanSpeak() then return end
         local should, must = CB.ShouldReply(player, text)
@@ -26574,14 +26500,6 @@ function CB.Toggle()
     if CB.Active then
         CB.LastHumanAt = os.clock()
         CB.MuteUntil = 0
-        CB.NextQuizAt = os.clock() + 620
-        if CB.Mode == "normal" then
-            CB.FunnyStory.nextAt = os.clock() + 75
-            CB.IntroAt = os.clock() + 40
-            task.spawn(CB.QuizLoop, CB.Token)
-            task.spawn(CB.IntroLoop, CB.Token)
-            task.spawn(CB.OfferLoop, CB.Token)
-        end
     end
     CB.SetLabel()
 end
@@ -26605,46 +26523,10 @@ function CB.Stop()
     if CB.FunnyReset then CB.FunnyReset() end
     CB.SetLabel()
 end
--- ================= SURVIVOR MATCH START ANNOUNCEMENT =================
-CB.BodyguardMatch = { on = FH.MatchOn(), generation = 0, readyAt = 0, deadline = 0, attempted = true }
-function CB.CheckBodyguardMatch()
-    local state, now = CB.BodyguardMatch, os.clock()
-    local on = FH.MatchOn()
-    if on ~= state.on then
-        state.on, state.generation = on, state.generation + 1
-        state.readyAt = on and now + 20 or 0
-        state.deadline, state.attempted = on and now + 30 or 0, not on
-    end
-    if CB.ChatOnly() then
-        state.attempted = true
-        return
-    end
-    if not on or state.attempted or now > state.deadline then return end
-    local role = FH.Stat(LocalPlayer, FH.BEASTN)
-    if not role then return end -- Never infer Survivor from missing role data.
-    if role.Value == true then
-        state.attempted = true
-        return
-    end
-    if role.Value ~= false or now < state.readyAt or not CB.Active or not CB.CanSpeak() then return end
-    state.attempted = true
-    local generation = state.generation
-    CB.Say(CB.TipText, true, nil, false, function()
-        local currentRole = FH.Stat(LocalPlayer, FH.BEASTN)
-        return not CB.ChatOnly()
-            and state.generation == generation
-            and FH.MatchOn()
-            and os.clock() >= state.readyAt
-            and os.clock() <= state.deadline
-            and currentRole
-            and currentRole.Value == false
-    end)
-end
 task.spawn(function()
     while not unloaded do
-        CB.CheckBodyguardMatch()
         if CB.FunnyStep then CB.FunnyStep() end
-        if CB.PerformanceStep then CB.PerformanceStep() end
+        if CB.PerformancePending then CB.PerformanceStep() end
         if CB.BeastStep then CB.BeastStep() end
         if CB.PlayerStep then CB.PlayerStep() end
         task.wait(0.25)
@@ -26834,6 +26716,7 @@ task.spawn(function()
             and not Ctl.On()
             and FH.MatchOn()
             and not Follow.Picking
+            and not FH.True(t,FH.RAG) and not FH.True(t,FH.CAP)
             and not FH.IsWorking(Follow.Token)
             and not Fly.Active
             and not FH.Prio()
@@ -26919,18 +26802,6 @@ EM.Groups = {
                 { Id = "35154961", Time = 1.63, Weight = 0.20 },
             },
         },
-        {
-            Name = "Suc",
-            Layers = {
-                { Id = "129967390", Time = 0.28, Weight = 1.00 },
-                { Id = "129423131", Time = 0.30, Weight = 0.75 },
-            },
-            Arm = { Id = "129967390", Speed = 8 },
-        },
-        {
-            Name = "Sword Pump Up",
-            Layers = { { Id = "85723345", Loop = true, Speed = 8, Weight = 1.00 } },
-        },
         { Name = "SIUUU", Type = "Combo" },
         { Name = "Faint", Id = "181526230", Speed = 1, Looped = true },
     },
@@ -26944,9 +26815,7 @@ EM.Groups = {
             },
         },
         { Name = "Laugh Loop", Id = "129423131", Speed = 1, Looped = true },
-        { Name = "Shyboy", Layers = { { Id = "120735762", Time = 9.00, Weight = 0.55 } } },
         { Name = "Dab", Id = "248263260", Speed = 1, Looped = true },
-        { Name = "Sleepy", Layers = { { Id = "48146273", Time = 0.53, Weight = 0.75 } } },
     },
 }
 function EM.Changed()
@@ -28188,7 +28057,6 @@ end
 -- Position sets, the main emote and Fling (which still returns home).
 function EM.StopAll()
     EM.SpinLevel = 1
-    EM.EmoteLevel = 1
     pcall(EM.PersistStopAll)
     EM.Stop()
     EM.LastError = nil
@@ -28595,9 +28463,7 @@ function EM.Toggle(group, index)
     if data.Type == "ToolHandle" then return EM.TH.Toggle() end
     if CB.BeastLoaded then CB.BeastClear() end
     -- Every new emote starts at its normal speed.
-    if not EM.EmoteActive() then EM.EmoteLevel = 1 end
-    -- Some emotes start at another C speed (Levitate: x0.1, see EM.EmoteSpeeds).
-    if not EM.EmoteActive() and data.StartLevel then EM.EmoteLevel = data.StartLevel end
+
     if data.Persist then return EM.PersistToggle(data) end
     if
         EM.CompanionOk(data)
@@ -28833,8 +28699,7 @@ function EM.TH.Ensure()
     end
     local hold = TH.Hold.track
     if not hold.IsPlaying then pcall(function() hold:Play(0.15, 1, 1) end) end
-    -- Always x1: the C key never changes it.
-    if hold.Speed ~= 1 then pcall(function() hold:AdjustSpeed(1) end) end
+    if hold.Speed ~= EM.EmoteMult() then pcall(function() hold:AdjustSpeed(EM.EmoteMult()) end) end
     -- Swing over but the hold pose still faded out: bring it back.
     if TH.SwingClip and not TH.SwingClip.track.IsPlaying and hold.WeightTarget < 0.5 then
         pcall(function() hold:AdjustWeight(1, 0.1) end)
@@ -29971,7 +29836,7 @@ local Keybinds = {
     [Enum.KeyCode.H] = TriggerAutoHelpSilent,
     [Enum.KeyCode.J] = function() Fly.Toggle() end,
     [Enum.KeyCode.L] = ToggleFPSBoost,
-    [Enum.KeyCode.P] = function() Hub.pose() end,
+    [Enum.KeyCode.P] = ToggleLockUI,
     [Enum.KeyCode.U] = ToggleShiftLockUI,
     [Enum.KeyCode.F] = TogglePlayerESP,
     [Enum.KeyCode.G] = TriggerCompESPOnce,
@@ -29991,7 +29856,6 @@ TrackConnection(UserInputService.InputBegan:Connect(function(input, gameProcesse
     if UserInputService:GetFocusedTextBox() then return end
     if keyCode == Enum.KeyCode.Tab then Hub.tab() return end
     if gameProcessed then return end
-    if keyCode == Enum.KeyCode.C and TR.Active then TR.DoorMode() return end
     if keyCode == Enum.KeyCode.Eight or keyCode == Enum.KeyCode.KeypadEight then
         Hub.home()
         Follow.Toggle()
@@ -30039,24 +29903,9 @@ TrackConnection(UserInputService.InputBegan:Connect(function(input, gameProcesse
             return
         end
     end
-    if keyCode == Enum.KeyCode.C then
-        -- C: Fling power while Fling is on, Spinner speed while Spinner runs,
-        -- otherwise the speed of the emote(s) playing; no emote -> walk speed.
-        if EM.Fling and EM.Fling.Active then
-            EM.FlingPowerCycle()
-            return
-        end
-        if EM.HostActive() then
-            EM.SpinCycle()
-            return
-        end
-        if EM.EmoteActive() then
-            EM.EmoteSpeedCycle()
-            return
-        end
-    end
     if keyCode == Enum.KeyCode.R then
         ScreenGui.Enabled = not ScreenGui.Enabled
+        if not ScreenGui.Enabled and Hub.page.Visible then Hub.clear() end
         if ScreenGui.Enabled and Hub.page.Visible then Hub.emotes() end
         return
     end
@@ -30081,7 +29930,7 @@ TrackConnection(UserInputService.InputBegan:Connect(function(input, gameProcesse
         end
     end
     if extraSix then
-        Hub.tab()
+        if Hub.page.Visible then Hub.home() else ScreenGui.Enabled = true Hub.emotes() end
         return
     end
     -- 9 = third-person camera while Beast.
@@ -30229,11 +30078,13 @@ end
 
 local function updateTilt(char, hum) -- nghiêng đầu 1 lần rồi giữ nguyên, không lặp
     if Hub.lobbyTilt ~= Follow.Token then Hub.lobbyTilt = nil end
-    if not tiltEnabled and not Hub.lobbyTilt then
+    if Hub.followTilt ~= Follow.Token then Hub.followTilt = nil end
+    local automatic = Hub.followTilt or Hub.lobbyTilt
+    if not tiltEnabled and not automatic then
         if tiltIn then stopTilt(0.2) end
         return
     end
-    if Hub.lobbyTilt and not tiltEnabled and tiltIn and os.clock() - tiltStart > 2.2 then stopTilt(0.4) end
+    if automatic and not tiltEnabled and tiltIn and os.clock()-tiltStart>2.2 then stopTilt(0.4) return end
     if tiltChar ~= char or not tiltTrack then
         local anim = Instance.new("Animation")
         anim.AnimationId = TILT_ID
@@ -30247,10 +30098,15 @@ local function updateTilt(char, hum) -- nghiêng đầu 1 lần rồi giữ nguy
         ownTracks[track] = true
     end
     if not tiltIn or not tiltTrack.IsPlaying then
-        tiltTrack:Play(TILT_FADE, 8, 1) -- weight cao để đầu vẫn nghiêng khi trộn emote khác
+        tiltTrack:Play(TILT_FADE, 8, tiltEnabled and EM.EmoteMult() or 1)
         tiltIn, tiltStart = true, os.clock()
-    elseif tiltTrack.Speed ~= 0 and os.clock() - tiltStart >= TILT_FADE then
-        tiltTrack:AdjustSpeed(0)
+    elseif tiltTrack.Speed ~= 0 then
+        if tiltTrack.TimePosition >= TILT_FADE then
+            tiltTrack.TimePosition = TILT_FADE
+            tiltTrack:AdjustSpeed(0)
+        else
+            tiltTrack:AdjustSpeed(tiltEnabled and EM.EmoteMult() or 1)
+        end
     end
 end
 
@@ -30342,6 +30198,7 @@ local function canFakeType(char)
 end
 
 local function startState(item, char, hum)
+
     local animator = hum:FindFirstChildOfClass("Animator") or hum
     local st = { char = char, tracks = {}, pending = {}, at = os.clock(), running = false }
     for _, layer in ipairs(item.layers or { item }) do
@@ -30354,7 +30211,7 @@ local function startState(item, char, hum)
             track.Looped = not item.once
             ownTracks[track] = true
             if not item.move then
-                track:Play(0.1, layer.w or 1, layer.speed or 1)
+                track:Play(0.1, layer.w or 1, (layer.speed or 1)*EM.EmoteMult())
                 if layer.time and not layer.loop then st.pending[#st.pending + 1] = { track = track, time = layer.time } end
             end
             st.tracks[#st.tracks + 1] = track
@@ -30372,7 +30229,7 @@ local function driveMove(st, item, char, hum) -- Jeff Run: theo nhịp đi bộ
     local speed = Vector3.new(v.X, 0, v.Z).Magnitude
     local track = st.tracks[1]
     if speed > 0.75 and hum.FloorMaterial ~= Enum.Material.Air then
-        local rate = (gameWalkRate(hum:FindFirstChildOfClass("Animator") or hum) or speed / RUN_BASE) * item.speed
+        local rate = (gameWalkRate(hum:FindFirstChildOfClass("Animator") or hum) or speed / RUN_BASE) * item.speed * EM.EmoteMult()
         if not st.running then
             st.running = true
             track:Play(0.1, 1, rate)
@@ -30427,8 +30284,8 @@ local function updateEmotes(char, hum, crawling)
                     if item.hold and first.TimePosition >= item.hold then
                         first.TimePosition = item.hold
                         first:AdjustSpeed(0)
-                    elseif item.key == "typing" and math.abs(first.Speed - item.speed) > 0.02 then
-                        first:AdjustSpeed(item.speed)
+                    elseif item.key == "typing" and math.abs(first.Speed - item.speed * EM.EmoteMult()) > 0.02 then
+                        first:AdjustSpeed(item.speed * EM.EmoteMult())
                     end
                     if not first.IsPlaying and os.clock() - st.at > 0.5 then
                         stopState(item) -- bị game dừng: phát lại ở frame sau
@@ -30874,571 +30731,39 @@ local function L(name, layers) return { name = name, layers = layers } end
 local GROUPS = {
 
     { name = "Main", { name = "Tilt Head", kind = "tilt" }, TYPING,
-        A("Scream", 180611870, 1.5), A("Jeff Slash", 54584713),
+        A("I beg U", 182789003, 1), A("uh yes", 122342062, 1),
         L("Hug", { { id = 126753849, time = 1, w = 0.65 }, { id = 35154961, time = 1.63, w = 0.2 } }) },
-    { name = "Extra", { name = "Fling", kind = "fling" }, A("Jeff Run", 252557606, 0.6, { move = true }) },
+    { name = "Extra", { name = "Fling", kind = "fling" }, A("Oh no", 216937924, 1), A("Goon", 55816634, 1), A("Dance", 35654637, 1), A("Cough", 272761516, 1) },
+    { name = "Social",
+        A("High Five", 74863286, 1), A("Call", 87684948, 1), A("Eyy You", 182463144, 1), A("Hey You", 243663079, 1), A("Look At", 420461070, 0.5) },
+    { name = "Music",
+        A("Guitar", 263586627, 1), A("Bongo", 57804853, 1), A("Beat Box", 45504977, 0, { time = 3 }), A("War Chant", 116083498, 1), A("Taunt", 74901237, 1) },
+    { name = "Reactions",
+        A("Pinch Nose", 30235165, 1), A("Drink", 163203876, 1), A("Enrage", 93648331, 1, { once = true }), A("Inject", 93642075, 1), A("Cancel", 243655793, 1) },
+    { name = "Motion",
+        A("Coast", 348519760, 1), A("Helicopter", 235542946, 1), A("Rest", 75416338, 1), A("Crawl", 182749109, 1), A("Point", 128853357) },
+    { name = "Gear",
+        A("Reload", 113298036, 1), A("Fire", 116047903, 1), A("Bomb", 90872458, 1), A("Throw", 125764500, 0.5, { once = true }), A("Spray", 78494810, 1) },
+    { name = "Combat",
+        A("Punch", 181260999, 1), A("Side Punch", 181262679, 1), A("Shield Bash", 63234156, 1), A("Slam", 162250536, 1), A("Swipe", 247748354, 1) },
+    { name = "Weapons",
+        A("R Slash", 74813494, 1, { once = true }), A("Slash 2", 243642291, 1), A("Whip", 253338514, 1), A("Mace", 168801331, 1), A("Trident", 30704030, 1) },
+    { name = "Effects",
+        A("Darken", 77329203, 1, { once = true }), A("Freeze", 216937782, 1, { once = true }), A("Stop Time", 70990857, 1), A("Star Swing", 168268306, 1), A("Forecast", 86504773, 1, { once = true }) },
     { name = "Main Emote", L("Walk Loop", { { id = 180426354, loop = true } }), A("Spinner", 188632011, 2),
-        A("Fall Loop", 180436148), { name = "Tool Handle", kind = "tool" } },
+        A("Fall Loop", 180436148), { name = "Tool Handle", kind = "tool" }, A("Jeff Run", 252557606, 0.6, {move = true}) },
     { name = "Movement", A("Dino Walk", 204328711, 1.5), A("Scared", 180612465, 1, { hold = 0.5 }),
         A("Levitate", 313762630), A("Head Throw", 35154961, 1, { once = true }), A("Arm Turbine", 259438880, 3) },
     { name = "Dance", A("Moving Dance", 429703734), A("Jumping Jack", 429681631), A("Goofy Dance", 27789359, 0.8),
         A("Moon Dance", 45834924), A("Bang", 148840371, 3) },
     { name = "More", A("Punches", 126753849, 2), A("Cheer Loop", 129423030), A("Clone Illusion", 215384594, 1e10),
         A("Barrel", 136801964), A("Insane", 33796059, 1e8) },
-    { name = "Poses", A("Insane Legs", 87986341, 99),
-        L("Suc", { { id = 129967390, time = 0.28 }, { id = 129423131, time = 0.30, w = 0.75 },
-            { id = 129967390, speed = 8, loop = true } }),
-        L("Sword Pump Up", { { id = 85723345, loop = true, speed = 8 } }), A("Faint", 181526230) },
-    { name = "MORE 2", L("Chill Guy", { { id = 163209885, time = 0.54, w = 0.5 }, { id = 68387734, time = 0.5, w = 0.6 } }),
-        A("Laugh Loop", 129423131), L("Shyboy", { { id = 120735762, time = 9, w = 0.55 } }),
-        A("Dab", 248263260), L("Sleepy", { { id = 48146273, time = 0.53, w = 0.75 } }) },
+    { name = "Expressions", A("Scream", 180611870, 1.5), A("Jeff Slash", 54584713),
+        A("Wave", 128777973), A("Laugh Loop", 129423131), A("Dab", 248263260) },
+    { name = "Poses", A("Insane Legs", 87986341, 99), A("Faint", 181526230),
+        L("Chill Guy", { { id = 163209885, time = 0.54, w = 0.5 }, { id = 68387734, time = 0.5, w = 0.6 } }),
+        { name = "Sit", kind = "sit" }, A("Dance 2", 182436842) },
 }
-
--- ================== POSE LAB ==================
--- 4 ô A-D chạy CÙNG LÚC. Chọn ô -> bấm < > (hoặc bấm trong danh sách) để đổi animation của ô đó.
-local function makePoseLab(env)
-    local gui, new, connections, lp = env.gui, env.new, env.connections, env.lp
-    local UIS, RunService = env.UIS, env.RunService
-    local GREEN, TXT, ELEM, BG = env.GREEN, env.TXT, env.ELEM, env.BG
-    local RED = Color3.fromRGB(255, 90, 90)
-    local SLOTS, SAVE_FILE, NAMES = 4, "ftf_poselab.json", { "A", "B", "C", "D" }
-
-    local library = {}
-    for name, id in string.gmatch([[
-Dance 1=182491037;Dance 2=182436842;Dance 3=182491368;Dance 4=182435998;Dance 5=182491065;Dance 6=182491248;
-Dance 7=182491277;Dance 8=182436935;Dance 9=182491423;Moon Dance=45834924;Spin Dance=429730430;
-Jumping Jacks=429681631;Bang=148840371;Moving Dance=429703734;Goofy Dance=27789359;Weird Dance=28488254;
-Laugh=129423131;Cheer=129423030;Point=128853357;Wave=128777973;Dab=248263260;Tool Handle=125750867;
-Crouch=182724289;Faint=181526230;Floor Crawl=282574440;Levitate=313762630;Dino Walk=204328711;
-Climb Walk=125750800;Scared=180612465;Floating Head=121572214;Float Sit=179224234;Spinner=188632011;
-Strange Position=248336459;Head Throw=35154961;Arm Turbine=259438880;Barrel Roll=136801964;
-Mega Insane=184574340;Weird Move=215384594;Insane=33796059;Full Swing=218504594;Nunchak Slash=204292303;
-Full Punch=204062532;Sword Spin=186934910;Punches=126753849;Double Slash=35978879;Sword Swing=32659699;
-Slash=129967390;Lunge=129967478;Ninja Slash=45873069;Ninja Dash=45828430;Dual Slash=85576403;
-Sword Pump Up=85723345;Sword Thrust=32659703;Two-Hand Swing=32659706;Sword Slam=204295235;Idle 1=125750544;
-Idle 1 Loop=180435571;Idle 2=125750618;Idle 2 Loop=180435792;Walk=125749145;Walk Loop=180426354;
-Jump=125750702;Fall=125750759;Fall Loop=180436148;Climb Loop=180436334;Sitting=178130996;
-Tool Loop=182393478;Floor Faint=181525546;Insane Arms=27432691;Arm Detach=33169583;
-Insane Legs=87986341;Jeff Slash=54584713;Jeff Run=252557606;Scream=180611870
-]], "%s*([^=;]+)=(%d+)") do
-        library[#library + 1] = { name = name, layers = { { id = id } } }
-    end
-
-    local store = { custom = {}, found = {} }
-    local function saveStore()
-        if type(writefile) ~= "function" then return false end
-        return (pcall(function() writefile(SAVE_FILE, env.Http:JSONEncode(store)) end))
-    end
-    -- A malformed saved pose must not prevent startup or erase the existing file.
-    local function import(entries, dest)
-        if type(entries) ~= "table" then return end
-        for _, entry in ipairs(entries) do
-            if type(entry) ~= "table" or type(entry.name) ~= "string" or type(entry.layers) ~= "table"
-                or #entry.layers == 0 or #entry.layers > SLOTS then continue end
-            local valid = true
-            for _, layer in ipairs(entry.layers) do
-                if type(layer) ~= "table" or not tostring(layer.id):match("^%d+$") then valid = false break end
-                for _, key in ipairs({"time","speed","w"}) do
-                    local x = layer[key]
-                    if x ~= nil and (type(x) ~= "number" or x ~= x or x < 0 or x >= math.huge) then valid = false end
-                end
-            end
-            if valid and (entry.hold == nil or type(entry.hold) == "number") then table.insert(dest,entry) end
-        end
-    end
-    if type(readfile) == "function" then
-        pcall(function()
-            local data = env.Http:JSONDecode(readfile(SAVE_FILE))
-            import(data.custom, store.custom)
-            import(data.found, store.found)
-        end)
-    end
-    local known = {}
-    for _, e in ipairs(library) do known[e.layers[1].id] = true end
-    for _, e in ipairs(store.found) do
-        known[e.layers[1].id] = true
-        library[#library + 1] = e
-    end
-
-    local function copyLayer(l)
-        return { id = tostring(l.id or ""), time = l.time, w = l.w, speed = l.speed, loop = l.loop }
-    end
-    local function hubEntries()
-        local out = {}
-        for _, group in ipairs(env.GROUPS) do
-            if not group.mine then
-                for _, item in ipairs(group) do
-                    if item.kind == "tilt" then
-                        out[#out + 1] = { name = item.name, hold = 0.6, layers = { { id = env.TILT_ID:match("%d+"), w = 8 } } }
-                    elseif item.kind == "spider" then
-                        out[#out + 1] = { name = item.name, layers = { { id = env.CRAWL_ID:match("%d+"), speed = 1.48 } } }
-                    elseif not item.kind then
-                        local e = { name = item.name, hold = item.hold, once = item.once, move = item.move, layers = {} }
-                        for _, l in ipairs(item.layers or { item }) do e.layers[#e.layers + 1] = copyLayer(l) end
-                        out[#out + 1] = e
-                    end
-                end
-            end
-        end
-        return out
-    end
-
-    -- ---------- trạng thái ----------
-    local slots, rt, rtHum = {}, {}, nil
-    local sel, source, index = 1, "IDs", 0
-    local entries = {}
-    local running, alive, auto, autoAt = false, true, false, 0
-    local message = "Choose a slot, then use < >"
-
-    local function drop(i)
-        local r = rt[i]
-        if not r then return end
-        rt[i] = nil
-        if r.track then
-            pcall(function() r.track:AdjustSpeed(1) r.track:Stop(0) end) -- track đóng băng phải chạy lại mới nhả khớp
-            pcall(function() r.track:Destroy() end)
-            env.ownTracks[r.track] = nil
-        end
-        if r.anim then pcall(function() r.anim:Destroy() end) end
-    end
-    local function release()
-        for i = 1, SLOTS do drop(i) end
-        rtHum = nil
-    end
-    local function stop()
-        running, auto = false, false
-        release()
-    end
-    local function play()
-        env.stopHub()
-        running = true
-        env.noSpider()
-    end
-    local function clearAll()
-        stop()
-        slots, sel = {}, 1
-        message = "Slots cleared"
-    end
-
-    local function makeSlot(entry, l)
-        return { id = tostring(l.id), name = entry.name, frozen = l.time ~= nil and not l.loop, time = l.time or 0,
-            w = l.w or 1, speed = l.speed or 1, once = entry.once, hold = entry.hold, move = entry.move }
-    end
-    -- 1 lớp: vào ô đang chọn (các ô khác vẫn chạy). Emote nhiều lớp: điền lại từ ô A.
-    local function load(entry)
-        if #entry.layers == 1 then
-            drop(sel)
-            slots[sel] = makeSlot(entry, entry.layers[1])
-        else
-            release()
-            slots, sel = {}, 1
-            for i, l in ipairs(entry.layers) do
-                if i <= SLOTS then slots[i] = makeSlot(entry, l) end
-            end
-        end
-        message = "Slot " .. NAMES[sel] .. ": " .. entry.name
-        play()
-    end
-
-    local function clampTime(t, len) return math.clamp(t, 0, math.max(len - 0.01, 0)) end
-
-    local function step()
-        if not running then return end
-        local char = lp.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if not hum or hum.Health <= 0 then release() return end
-        local why = env.blocked(hum)
-        if why == "down" then stop() message = "Downed, pose stopped" return end
-        if why == "crawl" then release() return end
-        if rtHum ~= hum then release() rtHum = hum end
-        local now = os.clock()
-        -- đang bật emote của hub thì cùng mức ưu tiên để trộn với nhau, không thì đè lên animation game
-        local prio = env.hubBusy() and Enum.AnimationPriority.Action or Enum.AnimationPriority.Action4
-        for i = 1, SLOTS do
-            local s, r = slots[i], rt[i]
-            if not s then
-                drop(i)
-            else
-                if r and r.id ~= s.id then drop(i) r = nil end
-                if not r then
-                    local anim = Instance.new("Animation")
-                    anim.AnimationId = "rbxassetid://" .. s.id
-                    local animator = hum:FindFirstChildOfClass("Animator") or hum
-                    local ok, track = pcall(function() return animator:LoadAnimation(anim) end)
-                    r = { id = s.id, anim = anim, track = ok and track or nil, born = now, err = not (ok and track) }
-                    if r.track then env.ownTracks[r.track] = true end
-                    rt[i] = r
-                end
-                local t = r.track
-                if t then
-                    local len = t.Length
-                    r.err = len == 0 and now - r.born > 4
-                    local w = math.max(s.w, 0.001)
-                    t.Priority = prio
-                    t.Looped = s.frozen or not s.once
-                    local rate, on = s.speed, true
-                    if s.move and not s.frozen then
-                        local hrp = char:FindFirstChild("HumanoidRootPart")
-                        local v = hrp and hrp.AssemblyLinearVelocity or Vector3.zero
-                        local speed = Vector3.new(v.X, 0, v.Z).Magnitude
-                        on = speed > 0.75 and hum.FloorMaterial ~= Enum.Material.Air
-                        rate = speed / 14.5 * s.speed
-                    end
-                    if not on then
-                        if r.playing then r.playing = false t:Stop(0.15) end
-                    else
-                        if not r.playing then
-                            r.playing, r.at, r.w = true, now, w
-                            t:Play(0.15, w, 1)
-                        end
-                        if s.frozen then
-                            if t.Speed ~= 0 then t:AdjustSpeed(0) end
-                            if len > 0 and math.abs(t.TimePosition - clampTime(s.time, len)) > 0.015 then
-                                t.TimePosition = clampTime(s.time, len)
-                            end
-                        elseif s.hold and t.TimePosition >= s.hold then
-                            if t.Speed ~= 0 then t.TimePosition = s.hold t:AdjustSpeed(0) end
-                        else
-                            if t.Speed ~= rate then t:AdjustSpeed(rate) end
-                            if not t.IsPlaying and len > 0 and now - r.at > 0.5 then
-                                if s.once then slots[i] = nil else r.playing = false end
-                            end
-                        end
-                        if r.w ~= w then r.w = w t:AdjustWeight(w, 0.05) end
-                    end
-                end
-            end
-        end
-    end
-
-    -- ---------- giao diện ----------
-    local W, H = 300, 362
-    local win = new("Frame", gui, { Size = UDim2.new(0, W, 0, H), Position = UDim2.new(1, -W - 14, 0.5, -H / 2),
-        BackgroundColor3 = BG, BackgroundTransparency = 0.2, Visible = false, Active = true })
-    new("UICorner", win, { CornerRadius = UDim.new(0, 6) })
-    local scale = new("UIScale", win, {})
-
-    local function on(signal, fn) table.insert(connections, signal:Connect(fn)) end
-    local function btn(text, x, y, w, h, fn, parent)
-        local b = env.button(parent or win, text, UDim2.new(0, w, 0, h), UDim2.new(0, x, 0, y))
-        if fn then on(b.MouseButton1Click, fn) end
-        return b
-    end
-    local function label(text, x, y, w, h)
-        return new("TextLabel", win, { Text = text, Position = UDim2.new(0, x, 0, y), Size = UDim2.new(0, w, 0, h),
-            BackgroundTransparency = 1, TextColor3 = TXT, Font = Enum.Font.GothamBold, TextSize = 10, TextWrapped = true })
-    end
-
-    local title = new("TextLabel", win, { Text = "  Pose Lab  (P closes and stops)", Size = UDim2.new(1, -28, 0, 24),
-        BackgroundTransparency = 1, TextColor3 = GREEN, Font = Enum.Font.GothamBold, TextSize = 11,
-        TextXAlignment = Enum.TextXAlignment.Left, Active = true })
-    local resetList
-    local function toggle()
-        win.Visible = not win.Visible
-        if win.Visible then
-            local cam = workspace.CurrentCamera
-            if cam and cam.ViewportSize then
-                local size = cam.ViewportSize
-                scale.Scale = math.clamp(math.min((size.Y - 30) / H, (size.X - 12) / W), 0.35, 1)
-                win.Position = UDim2.new(1, -W * scale.Scale - 6, 0.5, -H * scale.Scale / 2)
-            end
-            sel, index, source = 1, 0, "Hub"
-            resetList()
-        else
-            stop()
-        end
-    end
-    btn("X", W - 24, 3, 20, 20, toggle)
-
-    local slotBtns = {}
-    for i = 1, SLOTS do
-        local y = 26 + (i - 1) * 20
-        slotBtns[i] = btn("", 6, y, W - 36, 18, function() sel = i end)
-        btn("x", W - 26, y, 20, 18, function()
-            drop(i)
-            slots[i] = nil
-        end)
-    end
-
-    local renderList, paintRows
-    local function move(dir)
-        if #entries == 0 then return end
-        index = index == 0 and (dir > 0 and 1 or #entries) or (index - 1 + dir) % #entries + 1
-        load(entries[index])
-        paintRows()
-    end
-    btn("<", 6, 108, 44, 24, function() move(-1) end)
-    local nameLbl = label("", 54, 108, W - 108, 24)
-    btn(">", W - 50, 108, 44, 24, function() move(1) end)
-
-    local srcBtns = {}
-    for i, s in ipairs({ { "IDs", "IDs" }, { "Hub", "Hub" }, { "Mine", "Mine" } }) do
-        srcBtns[s[1]] = btn(s[2], 6 + (i - 1) * 54, 136, 52, 20, function()
-            source, index = s[1], 0
-            renderList()
-        end)
-    end
-    local search = new("TextBox", win, { Text = "", PlaceholderText = "Search...", Position = UDim2.new(0, 170, 0, 136),
-        Size = UDim2.new(0, W - 176, 0, 20), BackgroundColor3 = ELEM, BorderSizePixel = 0, TextColor3 = TXT,
-        Font = Enum.Font.Gotham, TextSize = 10, ClearTextOnFocus = false })
-    new("UICorner", search, { CornerRadius = UDim.new(0, 4) })
-    local list = new("ScrollingFrame", win, { Position = UDim2.new(0, 6, 0, 159), Size = UDim2.new(0, W - 12, 0, 86),
-        BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, CanvasSize = UDim2.new(0, 0, 0, 0) })
-    local rows = {}
-
-    paintRows = function()
-        for i, row in ipairs(rows) do row.TextColor3 = i == index and GREEN or TXT end
-        if index > 0 then list.CanvasPosition = Vector2.new(0, math.max(0, (index - 2) * 20)) end
-    end
-    renderList = function()
-        local base = source == "Hub" and hubEntries() or source == "Mine" and store.custom or library
-        local q = search.Text:lower()
-        entries = {}
-        for _, e in ipairs(base) do
-            if q == "" or e.name:lower():find(q, 1, true) then entries[#entries + 1] = e end
-        end
-        for _, row in ipairs(rows) do row:Destroy() end
-        rows = {}
-        for i, e in ipairs(entries) do
-            local row = env.button(list, e.name, UDim2.new(1, -6, 0, 18), UDim2.new(0, 0, 0, (i - 1) * 20))
-            row.MouseButton1Click:Connect(function() index = i load(e) paintRows() end)
-            rows[i] = row
-        end
-        list.CanvasSize = UDim2.new(0, 0, 0, #entries * 20)
-        for name, b in pairs(srcBtns) do b.TextColor3 = name == source and GREEN or TXT end
-        paintRows()
-    end
-    resetList = function() search.Text = "" renderList() end
-    on(search:GetPropertyChangedSignal("Text"), function() index = 0 renderList() end)
-
-    -- 3 thanh kéo cho ô đang chọn
-    local sliders, dragging = {}, nil
-    local function lengthOf() local r = rt[sel] return r and r.track and r.track.Length or 0 end
-    local function slider(name, y, key, step_, maxOf, limit)
-        label(name, 6, y, 46, 18)
-        local bar = new("Frame", win, { Position = UDim2.new(0, 78, 0, y + 3), Size = UDim2.new(0, 110, 0, 12),
-            BackgroundColor3 = ELEM, BorderSizePixel = 0, Active = true })
-        local fill = new("Frame", bar, { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = GREEN, BorderSizePixel = 0 })
-        local value = label("", 214, y, 38, 18)
-        local function set(v)
-            local s = slots[sel]
-            if not s then return end
-            if key == "time" then
-                if not s.frozen then
-                    local r = rt[sel]
-                    s.time, s.frozen = r and r.track and r.track.TimePosition or 0, true
-                end
-            end
-            s[key] = math.clamp(math.floor(v * 100 + 0.5) / 100, 0, limit)
-        end
-        local function current()
-            local s, r = slots[sel], rt[sel]
-            if not s then return 0 end
-            if key == "time" and not s.frozen then return r and r.track and r.track.TimePosition or 0 end
-            return s[key]
-        end
-        btn("-", 54, y, 20, 18, function() set(current() - step_) end)
-        btn("+", 192, y, 20, 18, function() set(current() + step_) end)
-        local function scrub(input)
-            local max = maxOf()
-            if max > 0 and bar.AbsoluteSize.X > 0 then
-                set(math.clamp((input.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1) * max)
-            end
-        end
-        sliders[#sliders + 1] = { paint = function()
-            local v, max = current(), maxOf()
-            value.Text = slots[sel] and string.format("%.2f", v) or "-"
-            fill.Size = UDim2.new(max > 0 and math.clamp(v / max, 0, 1) or 0, 0, 1, 0)
-        end }
-        on(bar.InputBegan, function(i)
-            if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-                dragging = scrub
-                scrub(i)
-            end
-        end)
-    end
-    slider("Time", 250, "time", 0.02, lengthOf, 1000)
-    slider("Weight", 272, "w", 0.05, function() return 1 end, 10)
-    slider("Speed", 294, "speed", 0.1, function() return 4 end, 1e10)
-    local freezeBtn = btn("", 254, 250, 40, 18, function()
-        local s, r = slots[sel], rt[sel]
-        if not s then return end
-        if not s.frozen then s.time = r and r.track and r.track.TimePosition or 0 end
-        s.frozen = not s.frozen
-    end)
-
-    local function layersNow()
-        local out, names = {}, {}
-        for i = 1, SLOTS do
-            local s = slots[i]
-            if s then
-                out[#out + 1] = { id = s.id, w = s.w, speed = s.speed, time = s.frozen and s.time or nil }
-                names[#names + 1] = s.name
-            end
-        end
-        return out, table.concat(names, " + ")
-    end
-    local function rebuildGroups()
-        env.dropMine()
-        for i = #env.GROUPS, 1, -1 do
-            if env.GROUPS[i].mine then table.remove(env.GROUPS, i) end
-        end
-        local group
-        for i, e in ipairs(store.custom) do
-            if (i - 1) % 5 == 0 then
-                group = { name = "Mine" .. (i > 1 and (" " .. ((i - 1) // 5 + 1)) or ""), mine = true }
-                env.GROUPS[#env.GROUPS + 1] = group
-            end
-            local layers = {}
-            for j, l in ipairs(e.layers) do layers[j] = copyLayer(l) end
-            group[#group + 1] = { name = e.name, layers = layers, speed = layers[1].speed or 1,
-                once = e.once, hold = e.hold, move = e.move }
-        end
-        env.refreshHub()
-    end
-
-    local playBtn = btn("", 6, 318, 46, 22, function()
-        if running then stop() elseif next(slots) then play() end
-    end)
-    local autoBtn = btn("", 54, 318, 46, 22, function() auto = not auto autoAt = 0 end)
-    btn("Clear", 102, 318, 40, 22, clearAll)
-    btn("Stop all", 144, 318, 52, 22, function()
-        stop()
-        env.stopHub()
-        message = "Emotes stopped"
-    end)
-    local saveBtn = btn("", 198, 318, 48, 22, function()
-        if source == "Mine" and index > 0 and entries[index] then -- đang ở "Mine": nút này là Xóa
-            local e = entries[index]
-            table.remove(store.custom, table.find(store.custom, e))
-            saveStore()
-            index = 0
-            rebuildGroups()
-            renderList()
-            message = "Deleted " .. e.name
-            return
-        end
-        local layers, name = layersNow()
-        if #layers == 0 then message = "No pose to save" return end
-        local first
-        for i = 1, SLOTS do first = first or slots[i] end
-        store.custom[#store.custom + 1] = { name = name, layers = layers, once = first.once, hold = first.hold, move = first.move }
-        local onDisk = saveStore()
-        rebuildGroups()
-        renderList()
-        message = "Saved to Emotes > Mine" .. (onDisk and "" or " (session only)")
-    end)
-    btn("Copy", 248, 318, 46, 22, function()
-        local layers, name = layersNow()
-        local parts = {}
-        for _, l in ipairs(layers) do
-            local s = string.format("id = %s, w = %.2f, speed = %g", l.id, l.w, l.speed)
-            if l.time then s = s .. string.format(", time = %.2f", l.time) end
-            parts[#parts + 1] = "{ " .. s .. " }"
-        end
-        local text = string.format('L("%s", { %s }),', name:gsub('["\\]', ""), table.concat(parts, ", "))
-        print("[Pose Lab] " .. text)
-        local ok = type(setclipboard) == "function" and pcall(setclipboard, text)
-        message = ok and "Code copied" or "Code printed to F9"
-    end)
-    local msgLbl = label("", 6, 342, W - 12, 18)
-
-    -- kéo cửa sổ
-    local dragStart, startPos
-    on(title.InputBegan, function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-            dragStart, startPos = i.Position, win.Position
-        end
-    end)
-    on(UIS.InputChanged, function(i)
-        if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
-        if dragging then
-            dragging(i)
-        elseif dragStart then
-            local d = i.Position - dragStart
-            win.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-        end
-    end)
-    on(UIS.InputEnded, function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-            dragging, dragStart = nil, nil
-        end
-    end)
-
-    local paintAt, catchAt = 0, 0
-    local function paint()
-        if not win.Visible or os.clock() - paintAt < 0.1 then return end
-        paintAt = os.clock()
-        for i, b in ipairs(slotBtns) do
-            local s, r = slots[i], rt[i]
-            b.Text = (i == sel and "> " or "") .. NAMES[i] .. ":  " .. (s and s.name or "(empty)") .. (r and r.err and "  [bad ID]" or "")
-            b.TextColor3 = r and r.err and RED or i == sel and GREEN or TXT
-        end
-        nameLbl.Text = index > 0 and entries[index] and (entries[index].name .. "  (" .. index .. "/" .. #entries .. ")")
-            or ("Select with < >  (" .. #entries .. ")")
-        for _, s in ipairs(sliders) do s.paint() end
-        freezeBtn.Text = slots[sel] and slots[sel].frozen and "Hold" or "Play"
-        playBtn.Text = running and "Stop" or "Play"
-        autoBtn.Text = auto and "Auto: on" or "Auto"
-        saveBtn.Text = source == "Mine" and index > 0 and "Delete" or "Save"
-        msgLbl.Text = message
-    end
-
-    -- tự bắt animation đang phát quanh bạn vào IDs
-    local Players = game:GetService("Players")
-    local function catch()
-        local added = false
-        for _, p in ipairs(Players:GetPlayers()) do
-            local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
-            local animator = hum and hum:FindFirstChildOfClass("Animator")
-            if animator then
-                for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-                    local a = track.Animation
-                    local id = a and tostring(a.AnimationId):match("(%d+)%D*$")
-                    if id and not known[id] and not env.ownTracks[track] and #store.found < 150 then
-                        known[id] = true
-                        local e = { name = "New: " .. a.Name .. " (" .. p.Name .. ")", layers = { { id = id } } }
-                        store.found[#store.found + 1] = e
-                        library[#library + 1] = e
-                        added = true
-                    end
-                end
-            end
-        end
-        if added then
-            saveStore()
-            if source == "IDs" then renderList() end
-        end
-    end
-
-    on(RunService.Heartbeat, function()
-        if not alive or not win.Visible then return end
-        local now = os.clock()
-        if now - catchAt >= 1.5 then catchAt = now pcall(catch) end
-        if auto and now - autoAt >= 3 then autoAt = now move(1) end
-        step()
-        paint()
-    end)
-
-    rebuildGroups()
-    renderList()
-
-    return {
-        toggle = toggle,
-        stop = stop,
-        running = function() return running end,
-        key = function(k)
-            if k == Enum.KeyCode.P then toggle() return true end
-            if win.Visible and k == Enum.KeyCode.LeftBracket then move(-1) return true end
-            if win.Visible and k == Enum.KeyCode.RightBracket then move(1) return true end
-            return false
-        end,
-        destroy = function()
-            alive = false
-            stop()
-        end,
-    }
-end
 
 -- ================== RESET (M) ==================
 local function doReset()
@@ -31514,6 +30839,7 @@ for i = 1, 5 do
 end
 
 local function isOn(item)
+    if item.kind == "sit" then return Hub.seated ~= nil end
     if item.kind == "tilt" then return tiltEnabled end
     if item.kind == "spider" then return spidermanEnabled end
     if item.kind == "tool" then return EM.TH.On end
@@ -31536,19 +30862,18 @@ refreshEmoteButtons = function()
     end
 end
 
-local PoseLab
 local function press(i)
+    if GROUPS[groupIndex][i] and GROUPS[groupIndex][i].kind == "sit" then Hub.sit() refreshEmoteButtons() return end
+    Hub.stand()
 
     local item = i == 0 and { kind = "spider" } or GROUPS[groupIndex][i]
     if not item then return end
-    if PoseLab and PoseLab.running() then PoseLab.stop() end
     if item.kind == "spider" and not spidermanEnabled then -- bật Spiderman: tắt hết emote khác
         table.clear(active)
         stopBodyEmote()
         tiltEnabled = false
         stopTilt(0.2)
         if EM.TH.On then EM.TH.Toggle() end
-        if PoseLab then PoseLab.stop() end
     elseif item.kind ~= "spider" and spidermanEnabled then -- chọn emote khác: tắt Spiderman
         spidermanEnabled = false
         detachSpiderman()
@@ -31589,15 +30914,17 @@ local function press(i)
 end
 for i, b in ipairs(slots) do b.MouseButton1Click:Connect(function() press(i) end) end
 
-groupBtn.MouseButton1Click:Connect(function()
+function Hub.clear()
     table.clear(active)
     stopBodyEmote()
     tiltEnabled = false
-    stopTilt(0.2)
+    stopTilt(0.15)
+    Hub.stand()
     if EM.TH.On then EM.TH.Toggle() end
-    if EM.Fling and EM.Fling.Active then EM.Stop() end
+    EM.StopAll()
     refreshEmoteButtons()
-end)
+end
+groupBtn.MouseButton1Click:Connect(Hub.clear)
 
 local function cycle(step)
     groupIndex = (groupIndex - 1 + step) % #GROUPS + 1
@@ -31615,66 +30942,52 @@ function Hub.emotes()
     if EX.Mode ~= "closed" then EX.SetMode("closed") end
     Follow.Close()
     groupIndex = 1
+    Hub.paintRate()
     SwitchTab(Hub.tabButton, emotePage)
     refreshEmoteButtons()
 end
 function Hub.tab()
     if not ScreenGui.Enabled then ScreenGui.Enabled = true Hub.emotes() return end
-    if emotePage.Visible then Hub.home() else Hub.emotes() end
+    if Tab1Container.Visible then Hub.emotes()
+    elseif emotePage.Visible then SwitchTab(Tab2Btn, Tab2Container)
+    else Hub.home() end
 end
 Hub.tabButton.MouseButton1Click:Connect(Hub.emotes)
-PoseLab = makePoseLab({
-    gui = gui, new = new, button = button, connections = connections, lp = lp,
-    UIS = UserInputService, RunService = RunService, Http = game:GetService("HttpService"),
-    GREEN = GREEN, TXT = TXT, ELEM = ELEM, BG = BG,
-    GROUPS = GROUPS, ownTracks = ownTracks, TILT_ID = TILT_ID, CRAWL_ID = CRAWL_ANIM_ID,
-    gameWalkRate = gameWalkRate,
-    blocked = function(hum)
-        if isDowned(hum) then return "down" end
-        if isAttached or isShiftHeld() or EM.Crawling() then return "crawl" end
-        return nil
-    end,
-    hubBusy = function() return next(active) ~= nil end,
-    noSpider = function()
-        if not spidermanEnabled then return end
-        spidermanEnabled = false
-        detachSpiderman()
-        resumeExternalEmotes()
-        refreshEmoteButtons()
-    end,
-    stopHub = function()
-        EM.StopAll()
-        table.clear(active)
-        stopBodyEmote()
-        tiltEnabled = false
-        stopTilt(0.2)
-        refreshEmoteButtons()
-    end,
-    dropMine = function() -- trước khi dựng lại nhóm "Mine"
-        for _, group in ipairs(GROUPS) do
-            if group.mine then
-                for _, item in ipairs(group) do
-                    active[item] = nil
-                    stopState(item)
-                end
+-- Sitting is a grounded humanoid state, not a standing rig with bent legs.
+function Hub.stand()
+    local hum = Hub.seated
+    Hub.seated = nil
+    if hum and hum.Parent and not hum.SeatPart then hum.Sit = false end
+end
+function Hub.sit()
+    if Hub.seated then Hub.stand() return end
+    local hum, root = GetHumanoid(), RootNow()
+    if not hum or not root or hum.Sit or Fly.Active or isDowned(hum)
+        or hum.FloorMaterial == Enum.Material.Air or hum.MoveDirection.Magnitude > 0.1 then return end
+    if not workspace:Raycast(root.Position, -UP * (root.Size.Y/2 + math.max(2,hum.HipHeight) + 1), makeRayParams(lp.Character)) then return end
+    Hub.clear()
+    Hub.seated = hum
+    hum.Sit = true
+    hum:ChangeState(Enum.HumanoidStateType.Seated)
+end
+local speedBtn = button(emotePage, "Speed [C]  1x", UDim2.new(1,0,0,26), UDim2.fromOffset(0,122))
+speedBtn.TextColor3 = GREEN
+function Hub.rate()
+    EM.EmoteSpeedCycle()
+    for item, st in pairs(states) do
+        for i, track in ipairs(st.tracks) do
+            local layer = item.layers and item.layers[i] or item
+            if not layer.time and not item.move and track.Speed ~= 0 then
+                track:AdjustSpeed((layer.speed or 1)*EM.EmoteMult())
             end
         end
-    end,
-    refreshHub = function()
-        if groupIndex > #GROUPS then groupIndex = 1 end
-        refreshEmoteButtons()
-    end,
-})
-local labBtn = button(emotePage, "Pose Lab [P]", UDim2.new(1, 0, 0, 26), UDim2.new(0, 0, 0, 122))
-labBtn.TextColor3 = GREEN
-labBtn.MouseButton1Click:Connect(function() Hub.pose() end)
-
-function Hub.pose()
-    ScreenGui.Enabled = true
-    groupIndex = 1
-    refreshEmoteButtons()
-    PoseLab.toggle()
+    end
+    Hub.paintRate()
 end
+function Hub.paintRate()
+    speedBtn.Text = "Speed [C]  " .. EM.EmoteMult() .. "x"
+end
+speedBtn.MouseButton1Click:Connect(Hub.rate)
 function Hub.spider()
     if not spidermanEnabled then
         if Fly.Active then Fly.Toggle() end
@@ -31703,20 +31016,19 @@ function Hub.reset()
     stopTilt(0)
     if TR.Active then TR.Stop() end
     if spidermanEnabled then Hub.spider() end
-    PoseLab.stop()
     EM.StopAll()
     doReset()
 end
 function Hub.key(k, n)
-    if k == Enum.KeyCode.P then Hub.pose() return true end
-    if PoseLab.key(k) then return true end
     if not ScreenGui.Enabled or not emotePage.Visible then return false end
+    if k == Enum.KeyCode.C then Hub.rate() return true end
     if k == Enum.KeyCode.Q then cycle(1) return true end
     if n and n <= 5 and not (EM.Fling and EM.Fling.Active) then press(n) return true end
     return false
 end
 local paintAt = 0
 table.insert(connections, RunService.Heartbeat:Connect(function()
+    if Hub.seated and (not Hub.seated.Parent or not Hub.seated.Sit or Fly.Active or Hub.seated.MoveDirection.Magnitude > 0.1) then Hub.stand() end
     if os.clock() - paintAt < 0.25 then return end
     paintAt = os.clock()
 
@@ -31749,7 +31061,6 @@ local function update(dt)
         stopBodyEmote()
         table.clear(active)
         tiltEnabled = false
-        if not wasDowned then PoseLab.stop() end
         refreshEmoteButtons()
         wasDowned = true
         statusLbl.Text = "Bị đánh ngã — đã tắt emote & khóa bò"
@@ -31910,9 +31221,9 @@ end))
 function Hub.destroy()
     if not guiAlive then return end
     guiAlive = false
+    Hub.stand()
     pcall(function() RunService:UnbindFromRenderStep(STEP_NAME) end)
     for _, c in ipairs(connections) do c:Disconnect() end
-    if PoseLab then PoseLab.destroy() end
     stopTilt(0.2)
     table.clear(active)
     stopBodyEmote()
