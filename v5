@@ -2748,6 +2748,7 @@ function Follow.StartRandom(fromPicker)
     return true
 end
 function Follow.Stop(ownedOnly)
+    Follow.chatJob=nil
     local previousToken = Follow.Token
     Follow.StopRandom()
     Follow.StopAutoBeast()
@@ -2791,6 +2792,7 @@ function Follow.Select(i, keepRandom, keepAutoBeast)
     Follow.Close()
     Follow.AutoFarm = false
     Follow.Token = Follow.Token + 1
+    Follow.chatJob=nil
     Follow.Target = p
     Follow.Beat = os.clock()
     Follow.ResetIdleTimer()
@@ -2821,6 +2823,7 @@ function Follow.Restart(keep)
     Follow.RestartAt = now
     Follow.Token = Follow.Token + 1
     pcall(Follow.Release)
+    if Follow.chatJob and Follow.chatJob.target==p then Follow.chatJob.token=Follow.Token end
     pcall(function() FH.ResetCaches(keep) end)
     Follow.Beat = now
     task.spawn(Follow.Main, Follow.Token, p)
@@ -6046,7 +6049,7 @@ function FH.SupportVelocityY(hit)
     return 0
 end
 function FH.TraversalOwned(token)
-    return type(token) == "number" and token == Follow.Token or type(token) == "table" and token.owner == "rescue"
+    return type(token) == "number" and token == Follow.Token or type(token) == "table" and (token.owner == "rescue" or token.hunt==true)
 end
 function FH.TraversalSweep(root, origin, dir, reach, height, radius, depth, movement)
     if not Workspace.Blockcast then return false, nil end
@@ -16548,6 +16551,7 @@ function Follow.Main(token, player)
                 end
                 local st = targetState()
                 if st == "left" then
+                    if Follow.chatJob and Follow.finishChat(Follow.chatJob) then return end
                     Follow.Stop()
                     Follow.AutoAll(false)
                     return
@@ -26568,13 +26572,60 @@ function Cmd.jumpCount(text)
     end
     return 1
 end
+-- Fold Vietnamese only for command recognition, preserving original dialogue.
+function Cmd.gameRequest(text)
+    local s=text:lower()
+    for base,chars in pairs({a="áàảãạăắằẳẵặâấầẩẫậÁÀẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬ",d="đĐ",
+        e="éèẻẽẹêếềểễệÉÈẺẼẸÊẾỀỂỄỆ",i="íìỉĩịÍÌỈĨỊ",o="óòỏõọôốồổỗộơớờởỡợÓÒỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢ",
+        u="úùủũụưứừửữựÚÙỦŨỤƯỨỪỬỮỰ",y="ýỳỷỹỵÝỲỶỸỴ"}) do
+        for ch in chars:gmatch(utf8.charpattern) do
+            s=s:gsub(ch,base)
+        end
+    end
+    local t=Cmd.RequestText(s):gsub("^then ",""):gsub("^now ",""):gsub("^and ","")
+        :gsub("^di ",""):gsub("^ra ",""):gsub("^lai ",""):gsub("^go ",""):gsub(" di$",""):gsub(" pls$",""):gsub(" please$","")
+    if Cmd.Has(t,{"dont","don t","do not","never","jk","if","not","dung","khong","ko","joking","j/k"}) then return nil end
+    if t=="hit" or t=="hit me now" or t=="hit me again" or t=="hit me plz" then return "hit","me" end
+    local verb,rest=t:match("^(%w+) (.+)$")
+    if not verb then return nil end
+    local capture=Cmd.Has(verb,{"capture","pod","tube","freeze","giam","nhot","bat","rope","tie"})
+    local carry=Cmd.Has(verb,{"take","bring","carry","put","drag","send","dua","loi","keo"})
+    local hit=Cmd.Has(verb,{"hit","smack","bonk","attack","danh","dap"})
+    if not hit and not capture and not carry then return nil end
+    if t=="freeze up" or t=="freeze here" or t:match("^hit me up") then return nil end
+    local pod=Cmd.Has(rest,{"pod","tube","capsule","capture","freeze","giam","nhot","bat","buoc day","tie","rope"})
+    if carry and not pod then return nil end
+    if rest:find(" or ",1,true) or (not pod and rest:find(" and ",1,true)) then
+        return capture and "capture" or "hit","ambiguous"
+    end
+    rest=rest:gsub("^thang bi hit","him"):gsub("^nguoi bi hit","him"):gsub("^the one you hit","him")
+        :gsub("^the guy you hit","him"):gsub("^the downed player","him"):gsub("^thang ",""):gsub("^up ","")
+    for _,sep in ipairs({" and "," then "," roi "," xong "," va "," to "," into "," in "," vao "," den "," di bat"," di giam"," len "," up "}) do
+        local i=rest:find(sep,1,true)
+        if i then rest=rest:sub(1,i-1) end
+    end
+    rest=rest:gsub(" now$",""):gsub(" up$",""):gsub(" lai$",""):gsub(" di$","")
+    if rest=="toi" or rest=="tao" or rest=="minh" then rest="me" end
+    if rest=="no" or rest=="him" or rest=="her" or rest=="them" or rest=="that player" or rest=="the survivor" or rest=="that guy" then rest="him" end
+    return (capture or pod) and "capture" or "hit",rest
+end
+function Cmd.recentVictim(speaker)
+    local ref=Cmd.lastHit
+    if ref and ref.speaker==speaker and os.clock()-ref.at<=25 and ref.target.Parent==Players
+        and ref.target.Character==ref.character and ref.map==GetCurrentMap() and FH.True(ref.target,FH.RAG)
+        and not FH.True(ref.target,FH.CAP) then return ref.target end
+end
 function Cmd.Intent(text)
     local t = Cmd.RequestText(text)
     local short = t:gsub(" please$", ""):gsub(" pls$", "")
     if short=="dont follow me" or short=="don t follow me" or short=="do not follow me"
         or short:match("^don t follow me now") or short:match("^dont follow me now") then return "stop" end
     if Cmd.Has(short,{"what if","is unfair","is fair","is boring","is better","is worse","is bad","is overrated","should be","is annoying","is fun","is op"}) then return nil end
-    if Cmd.Has(short,{"dont","don t","do not","never","not now","just kidding","jk"}) and short~="don t leave me" and short~="dont leave me" then return nil end
+    if Cmd.Has(short,{"unless","joking","j k","dont","don t","do not","never","not now","just kidding","jk"}) and short~="don t leave me" and short~="dont leave me" then return nil end
+    if short:find(" if ",1,true) and Cmd.Has(short,{"hit","capture","pod","attack","catch","freeze"}) then return nil end
+    if short:match("^hit me ") and Cmd.Has(short,{"from","with","through","across","yesterday","last round","earlier","up","again and again"}) then return nil end
+    local action=Cmd.gameRequest(text)
+    if action then return action end
     if short:match("^around me") or short=="around now" or short=="around" then return "circle" end
     if short=="tilthead" or short=="tilt head" or short=="tilt your head" or short=="do tilthead" then return "tilt" end
     if short:match("^do a little dance") or short:match("^do a dance") then return "dance" end
@@ -26746,6 +26797,7 @@ function Cmd.Cleanup(id)
     end
     -- Một tác vụ cũ tuyệt đối không được dọn trạng thái của lệnh mới.
     if Cmd.Token ~= id then return end
+    if Cmd.chase and Cmd.chase.id==id then Cmd.chase=nil end
     if Cmd.PerformanceCleanup then Cmd.PerformanceCleanup(id) end
     local token = Cmd.MotionToken
     if token and token.id == id then
@@ -26769,38 +26821,82 @@ function Cmd.followValid(q)
         and q.player.Parent==Players and not unloaded and not FH.True(q.target,FH.BEASTN)
 end
 function Cmd.arrived(q)
-    if not Cmd.followValid(q) or AH.BusyFlag or AR.BusyFlag or AH.Down() then return false end
+    if not Cmd.followValid(q) or Follow.chatJob~=q or AH.BusyFlag or AR.BusyFlag or AH.Down() then return false end
     if FH.True(q.target,FH.CAP) or FH.True(q.target,FH.RAG) or FH.True(q.target,FH.HACK_TYPING) then return false end
     local a=RootNow()
     local b=q.target.Character and q.target.Character:FindFirstChild("HumanoidRootPart")
     return a and b and (a.Position-b.Position).Magnitude<=7 and math.abs(a.Position.Y-b.Position.Y)<4
         and FH.ApproachClear(a.Position,b.Position)
 end
+function Follow.finishChat(q)
+    if not q or q~=Follow.chatJob or q.token~=Follow.Token or Follow.Target~=q.target then return false end
+    CB.followQuestion=nil
+    Follow.chatJob=nil
+    Cmd.FollowDirectiveTarget=nil
+    Follow.Stop(true)
+    Follow.AutoAll(true)
+    return true
+end
+function Cmd.followStatus(q,now)
+    if q.player.Parent~=Players or q.target.Parent~=Players or FH.True(q.target,FH.BEASTN)
+        or FH.True(q.target,FH.ESC) or FH.True(q.player,FH.BEASTN) then return "done" end
+    local root=q.target.Character and q.target.Character:FindFirstChild("HumanoidRootPart")
+    local me=RootNow()
+    if not root or not me then
+        q.anchor,q.progress=nil,nil
+        q.missing=q.missing or now
+        return now-q.missing>=10 and "done" or "busy"
+    end
+    q.missing=nil
+    if q.root~=root then
+        if q.root then q.attempt,q.askedAt=nil,nil end
+        q.root,q.anchor,q.progress=root,nil,nil
+    end
+    local event=FH.Stat(q.target,FH.HACK_EVENT)
+    if AH.BusyFlag or AR.BusyFlag or AH.Down() or Ctl.On() or Fly.Active or Cmd.ActiveId
+        or FH.True(q.target,FH.HACK_TYPING) or (event and event.Value)
+        or FH.True(q.target,FH.RAG) or FH.True(q.target,FH.CAP) then
+        q.anchor=nil
+        q.progress=nil
+        return "busy"
+    end
+    local distance=(me.Position-root.Position).Magnitude
+    if not q.anchor or (q.anchor-root.Position).Magnitude>2 then
+        q.anchor,q.stillAt=root.Position,now
+    end
+    if distance>12 or math.abs(root.Position.Y-me.Position.Y)>5 or not FH.ApproachClear(me.Position,root.Position) then
+        q.anchor=nil
+        if not q.progress or distance<q.best-3 then
+            q.progress,q.best=now,distance
+        end
+        if now-q.progress>32 then return "done" end
+        return "travel"
+    end
+    q.progress=nil
+    if now-q.stillAt>=(q.stay and 30 or 14) then return "done" end
+    return "near"
+end
 function Cmd.watchFollow(player,target)
     local q={player=player,target=target,token=Follow.Token,session=CB.Token}
-    CB.followQuestion=q
+    CB.followQuestion,Follow.chatJob=q,q
     task.spawn(function()
         local near
-        while Cmd.followValid(q) do
-            if Cmd.arrived(q) then
-                near=near or os.clock()
-                if os.clock()-near>=2 and CB.CanSpeak() then
+        while not unloaded and CB.Active and CB.Token==q.session and Follow.chatJob==q
+            and Follow.Target==target and Follow.Token==q.token do
+            local now=os.clock()
+            local status=Cmd.followStatus(q,now)
+            if status=="done" then Follow.finishChat(q) return end
+            if status=="near" and Cmd.arrived(q) and not q.stay and not q.askedAt then
+                near=near or now
+                if now-near>=2 and CB.CanSpeak() and not q.attempt then
                     CB.arrivalIndex=(CB.arrivalIndex or 0)%#CB.arrivalLines+1
-                    local line=CB.arrivalLines[CB.arrivalIndex]
-                    local attempt=os.clock()
-                    q.attempt=attempt
-                    local function guard() return q.attempt==attempt and Cmd.arrived(q) and CB.CanSpeak() end
-                    local queued=CB.Say(line,false,function(sent)
-                        if q.attempt~=attempt then return end
-                        q.attempt=nil
+                    q.attempt=now
+                    local function guard() return q.attempt==now and Cmd.arrived(q) and CB.CanSpeak() end
+                    local queued=CB.Say(CB.arrivalLines[CB.arrivalIndex],false,function(sent)
+                        if q.attempt~=now then return end
                         if sent and Cmd.followValid(q) then q.askedAt=os.clock() end
                     end,false,guard)
-                    if queued then
-                        while Cmd.followValid(q) and q.attempt==attempt and os.clock()-attempt<15 do task.wait(0.25) end
-                        if q.askedAt then return end
-                    end
-                    q.attempt=nil
-                    near=nil
+                    if not queued then near=nil q.attempt=nil end
                 end
             else near=nil end
             task.wait(0.4)
@@ -26809,18 +26905,23 @@ function Cmd.watchFollow(player,target)
 end
 function Cmd.resolveFollow(player,text)
     local q=CB.followQuestion
-    if not Cmd.followValid(q) or q.player~=player or not q.askedAt or os.clock()-q.askedAt>30 then return false end
+    if not Cmd.followValid(q) or q.player~=player or Follow.chatJob~=q then return false end
     local t=Cmd.stripAddress(Cmd.Norm(text))
+    if table.find({"brb","afk","im afk","going afk","gtg","stop following me","you can stop following me"},t) then
+        Follow.finishChat(q)
+        CB.Say("aight, catch you later")
+        return true
+    end
+    if not q.askedAt or os.clock()-q.askedAt>30 then return false end
     local leave=table.find({"yes","y","yeah","yup","yea","yep","sure","ok","okay","you can go","go ahead","yes please","yes pls","go","you can stop"},t)
     local stay=table.find({"no","n","nope","nah","stay","stay with me","keep following","keep following me","dont stop","don t stop"},t)
     if not leave and not stay then return false end
-    CB.followQuestion=nil
     if leave then
-        Cmd.FollowDirectiveTarget=nil
-        Follow.Stop()
-        Follow.AutoAll(false)
+        Follow.finishChat(q)
         CB.Say("alright, see you around")
     else
+        q.stay=true
+        q.askedAt,q.anchor=nil,nil
         CB.Say("okay, i'll stick with you")
     end
     return true
@@ -27123,26 +27224,16 @@ function Cmd.Hit(speaker, text, id, hint, capture)
     end
     local request = Cmd.RequestText(text):gsub(" please$", ""):gsub(" pls$", ""):gsub(" now$", "")
     local name = request:gsub("^%w+ ", ""):gsub("^down ", "")
-    if capture then
-        name=name:gsub(" and .*$",""):gsub(" into .*$",""):gsub(" to .*$",""):gsub(" in .*$",""):gsub("^up ","")
-        local previous=Cmd.lastHit
-        if name=="them" or name=="him" or name=="her" or name=="that player" or name=="the survivor" then
-            if previous and previous.speaker==speaker and os.clock()-previous.at<=20 and previous.target.Parent==Players then
-                hint=previous.target.Name
-                name=hint
-            else
-                CB.ack("refusal_missing_target")
-                return
-            end
-        end
+    local parsed,who=Cmd.gameRequest(text)
+    if parsed then name=who end
+    local target
+    if name=="him" or name=="them" or name=="her" then
+        target=Cmd.recentVictim(speaker)
+    elseif name=="me" then
+        target=speaker
+    elseif request~=name then
+        target=Cmd.FindTarget(name,speaker,hint)
     end
-    if request=="hit" then
-        name="me"
-    elseif request == name or Cmd.Has(name, {"them", "that survivor", "the survivor", "marked"}) then
-        CB.ack("refusal_missing_target")
-        return
-    end
-    local target = name=="me" and speaker or Cmd.FindTarget(name, speaker, hint)
     if not target or target == LocalPlayer then
         CB.ack("refusal_missing_target")
         return
@@ -27159,7 +27250,7 @@ function Cmd.Hit(speaker, text, id, hint, capture)
         end
         return
     end
-    if Hub.clear then Hub.clear() end
+    if Hub.clear then pcall(Hub.clear) end
     FH.CancelMotion()
     local function troot()
         local c = target.Character
@@ -27170,15 +27261,20 @@ function Cmd.Hit(speaker, text, id, hint, capture)
         return r and r.Position
     end
 
+    local chase={speaker=speaker,target=target,character=target.Character,map=GetCurrentMap(),id=id,capture=capture}
+    Cmd.chase=chase
+    Cmd.lastHit=nil
     local started, clicks, hitDone = os.clock(), 0, false
     local interrupted = false
     local tok = Cmd.MotionFor(id, function()
-        if not FH.AmBeast() or hitDone or target.Parent ~= Players or FH.True(target,FH.ESC) or os.clock() - started > 35 or AH.Down() then
+        if target.Character~=chase.character or GetCurrentMap()~=chase.map or not FH.AmBeast() or hitDone or target.Parent ~= Players or FH.True(target,FH.ESC) or os.clock() - started > 35 or AH.Down() then
             return false
         end
         return true
     end)
-    Cmd.AimBind(goal, id)
+    tok.hunt=true
+    local stalls=0
+    FH.RefreshFilter()
     while tok.ok() do
         local tr, me = troot(), RootNow()
         if not (tr and me) then
@@ -27190,26 +27286,43 @@ function Cmd.Hit(speaker, text, id, hint, capture)
             end
             local d, dy = Flat(tr.Position - me.Position).Magnitude, math.abs(tr.Position.Y - me.Position.Y)
             if d <= Cmd.HitRange and dy < 6 and FH.ApproachClear(me.Position,tr.Position) then
+                FH.ReleaseMotion(tok,true)
+                Cmd.Face(tr.Position,0.08)
                 Cmd.Click()
                 clicks = clicks + 1
                 task.wait(0.4)
                 if clicks >= 14 then hitDone = FH.True(target, FH.RAG) or FH.True(target, FH.CAP) break end
             else
                 local function stopNear()
-                    if not tok.ok() then return true end
+                    if not tok.ok() or FH.True(target,FH.CAP) or FH.True(target,FH.RAG) then return true end
                     local r2, m2 = troot(), RootNow()
                     return r2 and m2 and Flat(r2.Position - m2.Position).Magnitude <= Cmd.HitRange - 0.5
                         and math.abs(r2.Position.Y - m2.Position.Y) < 6 and FH.ApproachClear(m2.Position,r2.Position)
                 end
-                local res = Follow.Chase(tok, goal, 3.2, stopNear, nil)
-                if res == "trapped" then Follow.WalkTo(tok, goal, 3.2, stopNear, { maxTime = 6 }) end
+                -- Use the door/stair planner from the first leg. Re-read the
+                -- target every step and replan if a moving player changes floor.
+                local origin=me.Position
+                FH.RefreshFilter()
+                Follow.WalkTo(tok,goal,3.2,stopNear,{
+                    maxTime=6,nearOk=3.2,followPlayer=true,stopAtEnd=true,windows=false,
+                })
+                if not stopNear() and RootNow()==me then
+                    stalls=(me.Position-origin).Magnitude<1 and stalls+1 or 0
+                    if stalls>=2 and GetHumanoid() and goal() then
+                        FH.Unstick(GetHumanoid(),me,tok,goal(),0.45)
+                        stalls=0
+                    end
+                end
                 task.wait(0.03)
             end
         end
     end
-    if hitDone and Cmd.CanAct(id) and not FH.True(target,FH.CAP) then
-        Cmd.lastHit={speaker=speaker,target=target,at=os.clock()}
-        if capture then
+    if Cmd.chase==chase then Cmd.chase=nil end
+    if hitDone and Cmd.CanAct(id) and not FH.True(target,FH.CAP) and target.Character==chase.character
+        and GetCurrentMap()==chase.map and FH.True(target,FH.RAG) then
+        chase.at=os.clock()
+        Cmd.lastHit=chase
+        if chase.capture then
             FH.ReleaseMotion(tok,true)
             local done,reason=Cmd.capture(target,id)
             if not done and not reason and Cmd.CanAct(id) then CB.Say("couldn't get them into a pod") end
@@ -27218,7 +27331,9 @@ function Cmd.Hit(speaker, text, id, hint, capture)
     interrupted = Ctl.On() or Fly.Active
     Cmd.Cleanup(id)
     if Cmd.Token ~= id then return end
-    if not hitDone and not interrupted and clicks>0 then CB.Say("missed that one lol") end
+    if not hitDone and not interrupted and CB.Active and FH.AmBeast() and chase.map==GetCurrentMap() then
+        CB.Say(clicks>0 and "missed that one lol" or "couldn't get there, where are you now?")
+    end
 end
 function Cmd.Escape(id)
     if not Cmd.CanAct(id) then return end
@@ -28302,6 +28417,10 @@ function Cmd.Exec(player, intent, silent, text, target, modeToken)
     end
     local ok, err = pcall(function()
         if intent == "stop" then
+            if Follow.chatJob and Cmd.Has(Cmd.RequestText(text),{"stop following","dont follow","don t follow","stop follow","do not follow"}) and Follow.finishChat(Follow.chatJob) then
+                CB.ack("result_stopped")
+                return
+            end
             if Follow.Target or Follow.RandomActive or Follow.AutoBeastActive then
                 Follow.Stop()
             elseif Follow.AutoFarm then
@@ -28373,6 +28492,23 @@ function Cmd.Process(player, text)
     if CB.ChatOnly() then return false end
     local intent = Cmd.Intent(text)
     if not intent then return false end
+    if intent=="hit" or intent=="capture" then
+        local _,who=Cmd.gameRequest(text)
+        local chase=Cmd.chase
+        if who=="ambiguous" then CB.Say("which one?") return true end
+        if who=="him" then
+            if chase and chase.speaker==player and Cmd.ActiveId==chase.id and Cmd.CanAct(chase.id)
+                and chase.target.Character==chase.character and GetCurrentMap()==chase.map and FH.AmBeast() then
+                if intent=="capture" then chase.capture=true end
+                return true
+            end
+            if not Cmd.recentVictim(player) then
+                CB.Say("who do you mean?")
+                return true
+            end
+        end
+    end
+    if intent=="stop" then Cmd.lastHit=nil Cmd.chase=nil end
     if intent=="follow" then
         local target=Cmd.FindTarget(Cmd.RequestText(text),player)
         if FH.True(player,FH.BEASTN) or (target and FH.True(target,FH.BEASTN)) then
@@ -28998,6 +29134,76 @@ function CB.SpecialChat(player, text)
     if not CB.CanSpeak() then return false end
     return false
 end
+-- Optional local text service. Never feed model output into the command parser.
+CB.localChat={retry=0,latest={},session=tostring(os.time()).."."..tostring(math.random(999999))}
+function CB.localLines(data)
+    if type(data)~="table" then return nil end
+    if data.skip==true then return {} end
+    if type(data.lines)~="table" or #data.lines<1 or #data.lines>2 then return nil end
+    for _,line in ipairs(data.lines) do
+        if type(line)~="string" or not line:find("%S") or #line>CB.MaxLen or line:find("%c")
+            or line:match("^%s*[/!:]") or line:find("https?://") then return nil end
+    end
+    return data.lines
+end
+function CB.tryLocal(item)
+    local client=CB.localChat
+    local uid=item.player.UserId
+    client.latest[uid]=item
+    local transport=request or http_request
+    if type(transport)~="function" or os.clock()<client.retry then return false end
+    local t=CB.normalize(Cmd.stripAddress(Cmd.Norm(item.text:gsub("'",""))))
+    if t=="" or Cmd.Has(t,{"kill myself","hurt myself","end my life","who am i","where is","where are","who are you"})
+        or CB.roundAnswer(t,function() return "" end) then return false end
+    local function current()
+        return client.latest[uid]==item and item.player.Parent==Players and CB.ReplyAlive(item)
+            and os.clock()-item.at<12
+    end
+    task.delay(0.38,function()
+        if not current() then return end
+        local resolved=false
+        local function fallback()
+            if resolved then return end
+            resolved=true
+            if current() then CB.ReplyStart(item) end
+        end
+        local untilTime=os.clock()+2
+        while client.busy and current() and os.clock()<untilTime do task.wait(0.08) end
+        if not current() then return end
+        if client.busy or os.clock()<client.retry then fallback() return end
+        client.busy=item
+        task.delay(7.5,function()
+            if not resolved then
+                client.retry=os.clock()+15
+                if client.busy==item then client.busy=nil end
+                fallback()
+            end
+        end)
+        local ok,lines=pcall(function()
+            local body=HttpService:JSONEncode({
+                player=tostring(uid),name=item.name,text=item.burst or item.text,
+                session=client.session.."."..tostring(item.tok),
+                role=FH.AmBeast() and "beast" or FH.MatchOn() and "survivor" or "lobby",
+            })
+            local result=transport({Url="http://127.0.0.1:18765/chat",Method="POST",
+                Headers={["Content-Type"]="application/json"},Body=body})
+            if result.StatusCode~=200 then error("chat unavailable") end
+            return CB.localLines(HttpService:JSONDecode(result.Body))
+        end)
+        if client.busy==item then client.busy=nil end
+        if resolved then return end
+        if not ok or not lines then
+            if not ok then client.retry=os.clock()+20 end
+            fallback()
+            return
+        end
+        resolved=true
+        if not current() or not lines[1] then return end
+        item.extra=lines[2]
+        CB.DirectDeliver(item,lines[1],nil,current)
+    end)
+    return true
+end
 function CB.OnChatReceived(player, msg)
     if unloaded or player == LocalPlayer or type(msg) ~= "string" then return end
     local text = string.match(msg, "^%s*(.-)%s*$") or ""
@@ -29007,7 +29213,9 @@ function CB.OnChatReceived(player, msg)
         if not length then return end
         if length > 200 then text = string.sub(text, 1, utf8.offset(text, 201) - 1) end
     elseif #text > 200 then
-        text = string.sub(text, 1, 200)
+        local size=utf8.len(text)
+        if not size then return end
+        if size>200 then text=string.sub(text,1,utf8.offset(text,201)-1) end
     end
     local key = player.UserId .. ":" .. text
     local now = os.clock()
@@ -29024,6 +29232,8 @@ function CB.OnChatReceived(player, msg)
     CB.LastHumanAt = now
     if not CB.Active then return end
     if Cmd.ForSomeoneElse(player,text) then return end
+    local priorChat=CB.localChat.latest[player.UserId]
+    CB.localChat.latest[player.UserId]=nil
     if Cmd.resolveFollow(player,msg) then return end
     if CB.ChatOnly() then
         if not CB.CanSpeak() then return end
@@ -29071,7 +29281,11 @@ function CB.OnChatReceived(player, msg)
         direct = true,
     }
 
-    CB.ReplyStart(item)
+    if priorChat and priorChat.tok==item.tok and now-priorChat.at<0.38 then
+        local joined=(priorChat.burst or priorChat.text).." / "..text
+        if #joined<=210 then item.burst=joined end
+    end
+    if not CB.tryLocal(item) then CB.ReplyStart(item) end
 end
 function CB.OnChat(player, msg)
     return CB.WithReplyContext({ at = os.clock(), tok = CB.Token, mode = CB.Mode }, CB.OnChatReceived, player, msg)
@@ -29138,6 +29352,10 @@ function CB.Stop()
     CB.followQuestion=nil
     CB.Active, CB.Silent, CB.Mode = false, false, "off"
     CB.Token = CB.Token + 1
+    CB.localChat.latest={}
+    if Follow.chatJob and not unloaded then Follow.finishChat(Follow.chatJob) end
+    Follow.chatJob=nil
+    Cmd.chase=nil
     Cmd.lastHit=nil
     CB.DirectReplies = nil
     CB.PlayerReplyAt, CB.PlayerThread = nil, nil

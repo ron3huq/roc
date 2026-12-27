@@ -1,0 +1,32 @@
+# ROC Local Chat
+
+Dùng Windows 10/11, Python 3.9 trở lên (khuyên dùng 3.11 hoặc 3.12), Ollama và qwen2.5:3b. Không cần pip hay API key. Bản này không tự tải phần mềm. Nếu thiếu Python, cài từ python.org và bật Add Python to PATH. Kiểm tra bằng `py -3 --version` hoặc `python --version`.
+
+1. Giải nén toàn bộ. Mở Ollama. Nếu `ollama list` chưa có model, chạy `ollama pull qwen2.5:3b`.
+2. Chạy Start_AI.bat và đợi Ready. Lần đầu có thể mất vài phút. Giữ cửa sổ này mở.
+3. Chạy Try_AI.bat để thử hội thoại trước khi chơi. Gõ từng dòng như bên dưới. Dùng /bye để thoát. Đây là thử chat, không chạy lệnh game. Chuyển qua lại giữa cửa sổ thử và game sẽ đặt lại phiên nhớ.
+4. Với MuMu, địa chỉ loopback thuộc máy Android. Nếu muốn dùng kết nối cục bộ, dùng Android SDK Platform Tools chính thức, thêm thư mục platform-tools vào PATH. Chỉ bật ADB nội bộ trên giả lập của bạn. Mở Connect_MuMu.bat, nhập số cổng ADB của đúng phiên MuMu. Xác nhận danh sách có tcp:18765 tcp:18765. Chạy lại sau khi khởi động lại giả lập. Không cần mở cổng LAN, không công khai Ollama.
+5. Dùng v5.lua trong gói mới. Bấm 5 để bật nếu chưa bật. Cơ chế cũ tự bật sau 45 giây đầu không nhấn bàn phím vẫn hoạt động. Kết nối cần môi trường hỗ trợ gửi HTTP POST tới loopback. Roblox LocalScript thông thường không có hàm request này. Nếu không thấy Chat kèm số giây trên server khi trò chuyện, hãy thử Try_AI trước, kiểm tra chuyển cổng và khả năng HTTP của môi trường. Lệnh hành động và câu hỏi trạng thái trận do v5 xử lý riêng nên không hiện trên server. Lỗi kết nối sẽ dùng thư viện cũ và thử lại sau khoảng 20 giây.
+6. Tắt bot bằng 5. Dừng server bằng Ctrl+C. Để xóa chuyển cổng, thay PORT trong `adb -s 127.0.0.1:PORT reverse --remove tcp:18765` bằng số cổng MuMu đã nhập, sau đó tắt ADB nếu không dùng nữa. Có thể chạy `ollama stop qwen2.5:3b` để nhả bộ nhớ.
+
+## Thử hội thoại
+
+    Alex: who's taking the last shot, messi or ronaldo?
+    Alex: nah you're ignoring headers
+    Blair: wait are we still talking football
+    Alex: dude you sound like a commentator lol
+    Alex: sorry, rough day
+
+Mỗi lần chỉ một phiên. Server nhận mã và tên người nói, nội dung chat và vai trò hiện tại. Lịch sử ngắn lưu trong RAM, không ghi nội dung chat ra file. Các ứng dụng cục bộ có thể truy cập cổng này. Chỉ dùng trên máy và giả lập tin cậy. Câu trả lời có thể sai, phát hiện cảm xúc chỉ là ước đoán. Phần nhớ chứa cả phản hồi đã tạo nhưng có thể chưa kịp gửi. [skip] là chủ động im lặng, [fallback] là phản hồi không đạt bộ lọc.
+
+## Lệnh trong game
+
+Khi làm Beast, hit có nghĩa đánh người ra lệnh. Dùng hit Alex để chọn Alex. Cùng người ra lệnh có thể nói take him to the pod hoặc đưa thằng bị hit đi bắt đi trong lúc đuổi hay trong 25 giây sau khi đánh ngã, khi mục tiêu vẫn nằm và chưa bị bắt. Lệnh gộp mẫu là đánh Alex rồi đưa nó vào pod. Gõ stop để dừng. Khi chưa rõ đối tượng hãy nhắc lại lệnh kèm tên. Dùng tên đầy đủ nếu có nhiều tên gần giống. Cần trạng thái game, đường đi, dây và pod khả dụng. Câu nói do LLM tạo không chạy như lệnh.
+
+## Hành vi của lệnh follow
+
+- Follow qua chat là tạm thời. Khi đã ở gần và có đường nhìn, bot có thể hỏi một lần xem có thể rời đi chưa. Trả lời yes để quay lại AutoFarm, no để tiếp tục đi theo.
+- Nếu mục tiêu đứng yên gần bot 14 giây (30 giây nếu yêu cầu ở lại), bot quay về AutoFarm. Không tính thời gian đi tới, leo tầng, hack, cứu người, lúc mục tiêu bị ngã hay khi người dùng tự điều khiển.
+- Nếu mất nhân vật 10 giây, không rút ngắn khoảng cách đủ trong hơn 32 giây, người chơi rời server, thoát trận, trở thành Beast hay báo AFK, bot kết thúc lượt theo. AutoFarm hoạt động theo vai trò, chờ khi là Beast và dùng hành vi sảnh khi chưa vào trận.
+- Follow tự chọn bằng phím 8 không dùng giới hạn AFK trên. Tự chọn mục tiêu khác sẽ hủy quyền điều khiển của lệnh cũ. Lệnh stop chung dừng hẳn, khác stop following me.
+- Bộ mẫu examples.jsonl gồm 75 cặp đã chọn từ gói 200k. Chỉ tra mẫu có từ khóa khớp, không huấn luyện lại mô hình. Bộ lọc có thể loại câu trùng, trả lời không phù hợp vẫn có thể xảy ra.

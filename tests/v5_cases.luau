@@ -94,6 +94,44 @@ do
     assert(#spoken==1 and Cmd.Token==token and not Follow.Target)
     FH.MatchOn,CB.PlayerRepValue,FH.True,CB.Say=match,stat,check,say
     assert(Cmd.Intent("hit")=="hit")
+    for _,sample in ipairs({
+        {"đánh nó","hit","him"},{"đánh Alex rồi đưa nó vào pod","capture","alex"},
+        {"đưa thằng bị hit đi bắt đi","capture","him"},{"take the guy you hit to a tube","capture","him"},
+        {"then drag her into the pod","capture","him"},{"bring Alex to the pod","capture","alex"},
+        {"tie him up","capture","him"},{"hit me","hit","me"},
+    }) do
+        local action,who=Cmd.gameRequest(sample[1])
+        assert(action==sample[2] and who==sample[3] and Cmd.Intent(sample[1])==action,sample[1].." "..tostring(who))
+    end
+    for _,q in ipairs({"đừng đánh nó","tôi bị đánh","what if you hit him","don't pod him","i hit him"}) do
+        assert(not Cmd.Intent(q),q)
+    end
+    assert(not CB.localLines({lines={"/e dance"}}))
+    assert(not CB.localLines({lines={"hello","/cmd"}}))
+    assert(CB.localLines({lines={"hey","you good?"}})[2]=="you good?")
+    assert(#CB.localLines({skip=true})==0)
+    do
+        local delay,encode,decode,deliver,transport=task.delay,HttpService.JSONEncode,HttpService.JSONDecode,CB.DirectDeliver,request
+        local oldMatch,oldBeast=FH.MatchOn,FH.AmBeast
+        FH.MatchOn,FH.AmBeast=none,none
+        local called,delivered=0,0
+        request=function(req)
+            assert(req.Url=="http://127.0.0.1:18765/chat")
+            called+=1
+            return {StatusCode=200,Body="test"}
+        end
+        HttpService.JSONEncode=function(_,body) assert(body.role=="lobby") return "test" end
+        HttpService.JSONDecode=function() return {lines={"sure","what map?"}} end
+        task.delay=function(t,fn) if t<1 then fn() end end
+        CB.DirectDeliver=function(item,line,_,guard)
+            assert(guard() and line=="sure" and item.extra=="what map?")
+            delivered+=1
+        end
+        local item={text="wanna play",name="Alex",player=p,tok=CB.Token,mode=CB.Mode,at=os.clock()}
+        assert(CB.tryLocal(item) and called==1 and delivered==1)
+        request,task.delay,HttpService.JSONEncode,HttpService.JSONDecode,CB.DirectDeliver=transport,delay,encode,decode,deliver
+        FH.MatchOn,FH.AmBeast=oldMatch,oldBeast
+    end
     assert(not Cmd.Intent("hit Alex jk") and Cmd.Intent("don't follow me")=="stop")
     CB.localMemory={}
     for _,q in ipairs({"tango?", "bro tango you so bad","what is it tango","nice","dude tango","why u go silent dude",
@@ -526,10 +564,32 @@ do
     q=CB.followQuestion
     q.askedAt=os.clock()
     local oldStop,oldAll=Follow.Stop,Follow.AutoAll
-    local stopped=false
+    local stopped,resumed=false,false
+    local oldStat,oldTrue=FH.Stat,FH.True
+    FH.Stat=none
+    FH.True=none
+    assert(Cmd.followStatus(q,10)=="near")
+    assert(Cmd.followStatus(q,24)=="done")
+    FH.True=function(t,f)return t==p and f==FH.HACK_TYPING end
+    assert(Cmd.followStatus(q,25)=="busy")
+    FH.True=none
+    assert(Cmd.followStatus(q,50)=="near")
+    q.stay=true
+    assert(Cmd.followStatus(q,67)=="near" and Cmd.followStatus(q,81)=="done")
+    local close=b.Position
+    b.Position=vec(80,12,0)
+    assert(Cmd.followStatus(q,82)=="travel")
+    assert(Cmd.followStatus(q,115)=="done")
+    b.Position=close
+    assert(Cmd.followStatus(q,116)=="near","travel is not AFK")
+    local token=q.token
+    q.token=-1
+    assert(not Follow.finishChat(q),"a stale chat must never override a manual selection")
+    q.token=token
+    FH.Stat,FH.True=oldStat,oldTrue
     Follow.Stop=function()stopped=true end
-    Follow.AutoAll=none
-    assert(Cmd.resolveFollow(p,"yes") and stopped)
+    Follow.AutoAll=function(on)resumed=on end
+    assert(Cmd.resolveFollow(p,"yes") and stopped and resumed and not Follow.chatJob)
     Follow.Stop,Follow.AutoAll=oldStop,oldAll
     CB.Say=speak
     print("follow arrival, ownership and replies ok")
@@ -577,13 +637,54 @@ do
             if pressed then locked=true else released=true end
         end}
         Cmd.ActiveId=Cmd.Token
-        Cmd.Hit(p,"hit Alex and take him to the pod",Cmd.Token,nil,true)
-        assert(locked and released and swings==3 and not Cmd.ActiveId)
+        down=false
+        Cmd.Click=function()
+            assert(Cmd.chase and not Cmd.chase.capture)
+            assert(Cmd.Process(p,"đưa thằng bị hit đi bắt đi"))
+            assert(Cmd.chase.capture)
+            swings+=1
+            down=true
+        end
+        Cmd.Hit(p,"hit Alex",Cmd.Token,nil,false)
+        assert(locked and released and swings==4 and not Cmd.ActiveId)
+        assert(not Cmd.recentVictim(p))
+        locked=false
+        assert(Cmd.recentVictim(p)==p and not Cmd.recentVictim({}))
+        Cmd.lastHit.at-=26
+        assert(not Cmd.recentVictim(p))
         VIM,Cmd.linked,Cmd.bindClick,Cmd.freePod=oldVIM,oldLinked,oldBind,oldFree
         FH.PodContactReady,AR.PodTriggers,FH.True=oldContact,oldTriggers,oldTrue
         FH.PodRouteGoal,Follow.WalkTo=oldGoal,oldRoute
         GetCurrentMap=oldMap
         print("confirmed rope, empty pod selection and interaction release ok")
+    end
+    do
+        local walk,spawn,face=Follow.WalkTo,task.spawn,Cmd.Face
+        local routes,clicks=0,0
+        task.spawn=function(f,...) return f(...) end
+        Cmd.Face=none
+        a.Position=vec(0,0,0)
+        b.Position=vec(60,12,0)
+        down=false
+        Follow.WalkTo=function(tok,goal,dist,abort,opts)
+            assert(tok.ok() and FH.TraversalOwned(tok) and not abort() and opts.followPlayer)
+            routes+=1
+            assert(goal()==b.Position)
+            b.Position=vec(68,12,0)
+            assert(goal()==b.Position)
+            a.Position=vec(65,12,0)
+            assert(abort())
+            return "arrived"
+        end
+        Cmd.Click=function() clicks+=1 down=true end
+        CB.Active=true
+        CB.Mode="normal"
+        CB.Seen={}
+        CB.OnChat(p,"hit me")
+        assert(routes==1 and clicks==1 and not Cmd.ActiveId,"far chat hit me failed "..routes.." "..clicks)
+        assert(not Cmd.Intent("hit me through the wall") and not Cmd.Intent("he hit me"))
+        Follow.WalkTo,task.spawn,Cmd.Face=walk,spawn,face
+        print("chat -> moving target on another floor -> swing -> release ok")
     end
     CB.Say,FH.AmBeast,Cmd.Click,Cmd.AimBind=oldSay,oldBeast,oldClick,oldAim
     CB.Active=false
