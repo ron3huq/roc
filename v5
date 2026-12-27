@@ -45,7 +45,7 @@ end
 local remoteHackActive, noclipActive, speedActive = false, false, false
 local espPlayerActive, uiLocked, invis_on = false, false, false
 local invis_transparency = 0.75
-local shiftLockActive, fpsBoostActive = false, false
+local fpsBoostActive = false
 local crosshairState = 0
 local Btn, Hub = {}, {}
 if type(_G.FTFHubUnload) == "function" then pcall(_G.FTFHubUnload) end
@@ -173,6 +173,7 @@ local TR = {
 }
 -- Local bot voices share the v5 gameplay command dispatcher.
 local CB = {
+    bootAt=os.clock(), bootPending=true,
     Active = false,
     Silent = false,
     Mode = "off",
@@ -205,7 +206,6 @@ for _, k in ipairs({
     Enum.KeyCode.J,
     Enum.KeyCode.L,
     Enum.KeyCode.P,
-    Enum.KeyCode.U,
     Enum.KeyCode.F,
     Enum.KeyCode.G,
     Enum.KeyCode.X,
@@ -263,8 +263,14 @@ function Ctl.Gate()
     end
     return true
 end
+function CB.bootInput(input)
+    if CB.bootPending and input.UserInputType==Enum.UserInputType.Keyboard and not Ctl.IsSelf(input.KeyCode) then
+        CB.bootPending=false
+    end
+end
 TrackConnection(UserInputService.InputBegan:Connect(function(input)
     if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+    CB.bootInput(input)
     if UserInputService:GetFocusedTextBox() then return end
     local k = input.KeyCode
     local choice = EX.NumberKeys[k]
@@ -485,40 +491,6 @@ local function toggleInvisibility()
         setCharacterTransparency(0)
         local inv = Workspace:FindFirstChild("invischair")
         if inv then pcall(function() inv:Destroy() end) end
-    end
-end
--- ================= SHIFTLOCK =================
-local shiftLockConn
-local function ShiftLockStep()
-    local char = LocalPlayer.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    local hum = GetHumanoid()
-    local cam = Workspace.CurrentCamera
-    if hrp and hum and cam then
-        if EX.Mode == "spectate" or EM.ComboState then return end
-        if FH and FH.IsFlipActive and FH.IsFlipActive() then return end
-        if FH and FH.MotionActive and FH.MotionActive() and not Ctl.On() then
-            hum.AutoRotate = true
-            return
-        end
-        local _, cameraY = cam.CFrame:ToOrientation()
-        hrp.CFrame = CFrame.new(hrp.Position) * CFrame.fromOrientation(0, cameraY, 0)
-        hum.AutoRotate = false
-    end
-end
-local function toggleShiftLock()
-    shiftLockActive = not shiftLockActive
-    if shiftLockActive then
-        UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-        if not shiftLockConn then shiftLockConn = RunService.RenderStepped:Connect(ShiftLockStep) end
-    else
-        UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-        if shiftLockConn then
-            shiftLockConn:Disconnect()
-            shiftLockConn = nil
-        end
-        local hum = GetHumanoid()
-        if hum then hum.AutoRotate = true end
     end
 end
 -- ================= CACHE THEO SỰ KIỆN =================
@@ -1866,9 +1838,30 @@ local function CycleCrosshair()
         Btn.Crosshair.TextColor3 = Theme.Text
     end
 end
-local function ToggleShiftLockUI()
-    toggleShiftLock()
-    SetOn(Btn.ShiftLock, shiftLockActive)
+-- K is a single Beast action. Capture the destination before invisibility yields.
+function Hub.lostHammer()
+    if unloaded or Hub.losingHammer or not FH.AmBeast() then return end
+    local char,root,hum=LocalPlayer.Character,RootNow(),GetHumanoid()
+    if not char or not root or not hum or hum.Health<=0 then return end
+    local destination=root.CFrame-Vector3.new(0,3850,0)
+    Hub.losingHammer=true
+    SetOn(Btn.LostHammer,true)
+    local ok,err=pcall(function()
+        if not invis_on then ToggleInvisUI() end
+        RunService.Heartbeat:Wait()
+        if unloaded or LocalPlayer.Character~=char or RootNow()~=root or hum.Health<=0
+            or not FH.AmBeast() or not invis_on then return end
+        root.AssemblyLinearVelocity=Vector3.zero
+        root.AssemblyAngularVelocity=Vector3.zero
+        root.CFrame=destination
+    end)
+    if LocalPlayer.Character==char and invis_on then
+        pcall(toggleInvisibility)
+        if not unloaded then SetOn(Btn.Invis,invis_on) end
+    end
+    Hub.losingHammer=false
+    if not unloaded then SetOn(Btn.LostHammer,false) end
+    if not ok then warn("[LostHammer] "..tostring(err)) end
 end
 -- ================= BOOST FPS [L] =================
 -- L lần 1: Boost FPS (giảm đồ họa). L lần 2: thêm Map sáng. L lần 3: tắt hết, trả lại nguyên vẹn như ban đầu.
@@ -2158,7 +2151,7 @@ local buttonDefs = {
     { "EspPlayer", "Player [F]", TogglePlayerESP, 15 },
     { "EspComp", "Comp [G]", TriggerCompESPOnce, 16 },
     { "Reset", "Reset [M]", function() Hub.reset() end, 7 },
-    { "ShiftLock", "ShiftLock [U]", ToggleShiftLockUI, 18 },
+    { "LostHammer", "LostHammer [K]", Hub.lostHammer, 18 },
     { "Crosshair", "Crosshair", CycleCrosshair, 19 },
     { "Steer", "Camera", function() Hub.steer() end, 4 },
     { "FPS", "Boost FPS [L]", ToggleFPSBoost, 19 },
@@ -21574,7 +21567,7 @@ function CB.PlayerStep()
     end
 end
 function CB.SetLabel()
-    Btn.Chat.Text = CB.Active and (CB.voice == "male" and "Male [5]" or "Female [5]") or "AI Bot [5]"
+    Btn.Chat.Text = CB.Active and "Male [5]" or "AI Bot [5]"
     SetOn(Btn.Chat, CB.Active)
 end
 function CB.Push(name, text, player, persona)
@@ -22196,59 +22189,59 @@ end
 CB.localMemory = {}
 -- v7.2 RuntimeReplyPoolPreview, grouped by intent and voice.
 CB.pools = {
-    ["greeting"] = {shared={"hey, what's up?", "yo, you good?", "heyy. how's it going?", "oh hey.", "yo, there you are.", "hey, how's your day been?", "sup. ready for a round?", "hii, what's happening?", "well, look who showed up.", "hey. what are we getting into today?", "yo, how've you been?", "oh hey, nice timing.", "hey hey.", "what's good?", "hi. you doing okay?", "yo, what's the plan?"}, female={"heyy, what's up?", "oh hii.", "yo, how's it going?"}, male={"yo, what's good?", "heyy, you back.", "oh hey, how've you been?"}},
-    ["check_in"] = {shared={"pretty good. you?", "doing alright, just hanging out.", "can't complain. how about you?", "i'm good. anything interesting happening with you?", "all good here. how's your day going?", "not bad at all. you doing okay?", "i'm chilling. what's new?", "better now that there's something to do lol.", "doing fine. could use a less chaotic round, though.", "pretty chill. what about you?"}, female={"i'm good, how about you?", "pretty chill today. you?"}, male={"pretty chill, honestly. you?", "doing good. what's up with you?"}},
-    ["gratitude"] = {shared={"of course.", "anytime.", "np.", "you're good.", "got you.", "no worries.", "all good, don't mention it.", "yeah, no problem.", "you got it.", "it's nothing, really.", "no stress.", "glad i could help.", "for sure.", "we're good."}, female={"ofc.", "anytime, really."}, male={"gotchu.", "for sure, anytime."}},
-    ["apology"] = {shared={"you're fine.", "all good, happens.", "don't worry about it.", "we're chill.", "it's okay. keep going.", "no stress, seriously.", "you're good. i got what you meant.", "it's fine, no need to make it a whole thing.", "no worries. we're still good.", "all good. what were you saying?"}, female={"you're okay, promise.", "no worries at all."}, male={"you're good, don't stress.", "all chill."}},
-    ["laugh"] = {shared={"lol", "haha, okay that got me.", "nahh lmao", "i wasn't ready for that.", "okay, that's actually funny.", "why did i laugh at that", "you're so unserious lol", "nah, i'm done.", "that was stupidly funny.", "lmao, fair.", "okay, you got me.", "i hate that i laughed.", "please, i'm trying to focus lol.", "that's going in the hall of fame.", "not me laughing at that.", "lmao, why though", "nah, you actually got me.", "i'm trying to play and you're doing this.", "okay that was foul lol.", "i hate how funny that was.", "i need a second after that.", "nahhh, that's crazy.", "you can't just say that and move on.", "i was not ready for that one.", "okay, that deserves a replay."}, female={"lol, stop.", "wait haha."}, male={"nah lmao.", "bro, that's actually funny."}},
-    ["surprise"] = {shared={"wait, what?", "oh??", "omg, really?", "no way.", "hold on, seriously?", "wait, i did not see that coming.", "oh wow.", "nah, that's wild.", "you're joking.", "okay, that caught me off guard.", "wait, run that back.", "what just happened?", "oh, now that makes sense.", "that's actually insane.", "hold up. what?", "wait, excuse me?", "oh that's unexpected.", "okay, that changes things.", "hold on, i need a second.", "what in the world just happened?", "no shot. seriously?", "that escalated fast.", "oh, we're doing this now?"}, female={"ohh, really?", "omg, wait."}, male={"yo, what?", "nah, no way."}},
-    ["insult"] = {shared={"okay, was there a point after the warm up?", "you can roast me after the round.", "that one needs a little work.", "bold review from someone still queued with me.", "i'll recover. will your next skill check?", "alright, critic. got an actual callout?", "we can argue or win. i'm flexible.", "noted. anyway, where's the beast?", "you really typed that like it changed the scoreboard.", "i've heard scarier things from a missed skill check.", "that's cute. try again when you've got new material.", "you done, or are we getting a sequel?"}, female={}, male={}},
-    ["rebuttal"] = {shared={"maybe. what's your better idea?", "i hear you, but that doesn't solve the problem.", "that's not what i said lol.", "hold on, you're skipping the important part.", "okay, but look at what actually happened.", "i could be wrong. walk me through your logic.", "that's a confident guess. got anything to back it up?", "fair point on that part. not the rest, though.", "we can disagree without making stuff up.", "wait, you said the opposite a second ago.", "i'm listening. the logic just isn't there yet.", "you might be right. convince me.", "that's one interpretation. not the only one.", "i get the argument. i don't buy the conclusion.", "okay, let's separate what we know from what we're guessing.", "that's a conclusion, not an explanation.", "you're skipping over the part that matters.", "i'd agree if the evidence actually pointed there.", "those two things aren't automatically connected.", "you can make that argument, but it needs a reason.", "i'm not rejecting it. i'm asking you to support it.", "let's not confuse confidence with proof.", "that sounds convincing until you check the details.", "i get the point. the example doesn't really prove it, though.", "we might agree on the facts and disagree on what they mean."}, female={}, male={}},
-    ["challenge"] = {shared={"i'm not scared. i'm just not throwing for free.", "you first. i'll take notes.", "that's a lot of confidence for a questionable plan.", "i'll do it when it makes sense.", "brave idea. questionable survival rate.", "i like the confidence. not the timing.", "watch me. and if it goes wrong, no you didn't.", "careful and scared are not the same thing.", "you really want to test that theory right now?", "i'm considering it. don't get excited.", "i'll take the risk when the timing isn't terrible.", "you're welcome to prove it's safe first.", "i'm not saying no. i'm saying give me a reason.", "betting on confidence alone is how rounds go wrong.", "you can call it fear. i'll call it not being reckless.", "i'll consider it after we check the situation."}, female={}, male={}},
-    ["brag"] = {shared={"we noticed, don't worry.", "okay, superstar. back to the objective.", "one good play and the ego has arrived.", "talk your talk. now do it again.", "the highlight reel is waiting. so is the computer.", "alright, mvp. come help the team.", "you did well. don't let it become your whole personality.", "confidence maxed. teamwork still loading.", "not bad. try being humble for at least one round.", "okay main character, the rest of us are still here.", "alright, save some skill for the rest of the lobby.", "the victory speech is getting longer than the match.", "you did your thing. now come do it again.", "okay, we saw the highlight. back to work.", "one more round like that and i'll believe the hype.", "the scoreboard agrees. your ego can calm down now."}, female={}, male={}},
-    ["compliment"] = {shared={"wait, that's actually nice of you.", "i'll take that.", "okay, don't make me get used to compliments.", "haha, thanks. you're alright too.", "rare good review. appreciated.", "aw, that's sweet.", "i was not expecting that. thank you.", "see, you do have good takes.", "don't let that get around. i have a reputation.", "okay, you just earned a little respect."}, female={}, male={}},
-    ["teasing"] = {shared={"you're really committed to that bit, huh?", "that was almost smooth.", "the confidence is doing a lot of work here.", "okay, main character.", "you're not beating the allegations lol.", "i'll let you have that one.", "i see the vision. it's blurry, but i see it.", "you make this lobby interesting, i'll give you that.", "that was dramatic even by your standards.", "i can't tell if you're serious or just committed to the joke.", "the delivery was bold. the result was questionable.", "you're having a whole storyline over there.", "you really woke up and chose chaos.", "the confidence is loud today.", "you've got a whole documentary going on in your head.", "that was a choice. definitely a choice.", "i'm giving that attempt a generous 6 out of 10.", "you are committed to the lore, i'll give you that.", "the audacity is almost impressive.", "i see you brought the drama patch.", "not you making this everyone's problem.", "you said that like the credits were about to roll."}, female={}, male={}},
-    ["cheeky"] = {shared={"what's the catch?", "nice try lol.", "i'll think about it. maybe.", "you make a convincing argument. almost.", "that's classified.", "you first. i'm taking notes.", "depends. are you asking nicely?", "i have questions. mostly about your logic.", "not so fast.", "bold of you to assume i have a plan.", "i could answer, but where's the fun in that?", "hmm. suspicious. continue.", "you make this sound suspiciously convenient for you.", "i'm gonna need the fine print.", "interesting proposal. questionable motives.", "i wasn't born yesterday, you know.", "that's a very generous version of events.", "i'll pretend i didn't notice that little trick.", "you almost had me. almost.", "i'm listening, but i'm not agreeing yet."}, female={}, male={}},
-    ["boredom"] = {shared={"same. this lobby needs a plot twist.", "wanna talk or cause harmless chaos?", "give me a topic. i'm running on fumes.", "we need a side quest.", "the boredom is getting personal now.", "what's the most random thing on your mind?", "we could make this interesting.", "pick a topic and i'll make it everyone's problem.", "honestly, same. what's something you never get tired of?", "this is your chance to say something interesting."}, female={}, male={}},
-    ["empathy_sad"] = {shared={"hey, you okay?", "that sounds rough. wanna talk about it?", "i'm listening. no pressure.", "you don't have to pretend you're fine.", "that's a lot to carry. want to tell me what happened?", "i'm sorry. that genuinely sucks.", "take your time. i'm here.", "we can talk about something else too, if that's easier.", "don't be too hard on yourself.", "you don't have to figure it all out right now.", "i'm sorry you're dealing with that. seriously.", "that sounds heavier than people might realize.", "you can vent. i won't turn it into a lecture.", "that's rough. do you want advice or just someone to listen?", "you don't have to make it sound smaller than it is.", "i hope things get easier from here.", "that would get to anyone. be kind to yourself."}, female={}, male={}},
-    ["empathy_frustrated"] = {shared={"yeah, i'd be annoyed too.", "okay, reset. what can we actually change?", "that was messy. doesn't mean the round's over.", "i get why you're frustrated.", "take a second. don't let one bad moment decide the next one.", "rough one. let's not tilt into another mistake.", "yeah, that was not it.", "we can fix the next play. one thing at a time.", "that's frustrating, not gonna lie.", "yeah, i'd be tilted too.", "take a breath. this one moment doesn't define the whole round.", "that's annoying, but don't let it bait you into a worse move.", "i get it. want to figure out what went wrong?", "we can be annoyed and still make a smart next move.", "okay, fair. let's not make the same mistake twice."}, female={}, male={}},
-    ["meta_feedback"] = {shared={"yeah, i was repeating myself. my bad.", "got it. i'll switch it up.", "you're right. that line's retired.", "okay, less autopilot. what's actually going on?", "fair call. i'll stop forcing slang.", "i'll keep it more natural. no need to make every line a catchphrase.", "fair. i'll stop leaning on the same few words.", "got it. less catchphrase, more actual conversation.", "yeah, that reply was stiff. i'll make the next one sound normal.", "understood. i'll keep it short unless you ask for details.", "that's useful feedback. i'll vary the phrasing instead of forcing slang."}, female={}, male={}},
-    ["conversation_starter"] = {shared={"random question: what's a game you never get tired of?", "what song have you had on repeat lately?", "what's your most harmless controversial opinion?", "if you could learn one skill instantly, what would it be?", "what's a movie you think everyone should watch?", "what's your comfort food?", "what's something small that instantly improves your day?", "what's a trend you genuinely don't understand?", "night owl or early bird?", "what's the weirdest fact you know?", "what's something you could talk about for hours?", "what place would you visit if travel was free?", "what game has the best soundtrack?", "what's your current obsession?", "what's a tiny thing that annoys you way too much?"}, female={}, male={}},
-    ["smalltalk"] = {shared={"what's been going on with you lately?", "how's your day treating you?", "anything interesting happen today?", "what are you into these days?", "what's the vibe today?", "you got anything fun planned?", "what have you been playing lately?", "tell me something random.", "what's on your mind?", "we talking games or absolutely anything?", "how did you even get into this game?", "what's your current favorite thing?", "what's been living rent free in your head lately?", "how did your day go, actually?", "you seem like you've got a story. am i right?", "what's the latest plot twist?", "what are you doing when you're not playing this?", "what's one thing you're looking forward to?", "did anything good happen today?", "what's your current obsession? no judgement.", "what do you usually do when you're bored?", "what's something you wish more people talked about?", "what's your go to game when you just want to relax?", "you more of a loud lobby or a quiet one?", "what's the best part of your week so far?", "what's something you learned recently?", "what's a small win you've had lately?", "what's your comfort game?", "what's a random opinion you will defend forever?", "what's the most chaotic thing you've seen in a game?", "what kind of games do you usually go for?", "tell me what your day has been like."}, female={"what have you been up to lately?", "so, what's been keeping you busy?"}, male={"what've you been up to?", "what's the move today?"}},
-    ["followup"] = {shared={"wait, go on.", "what happened after that?", "okay, and then?", "what made you think that?", "what part do you mean?", "how did that happen?", "wait, explain that bit.", "i'm following. keep going.", "what's the part i'm missing?", "so what happened next?", "oh, i get the setup. what's the catch?", "and how do you feel about it now?", "wait, i need the rest of that story.", "okay, but what happened next?", "and you just left it there?", "what made that part stand out?", "hold on, how did you get from that to this?", "go on, i'm listening.", "what was your first reaction?", "did you expect that to happen?", "so was that a good thing or a bad thing?", "what did they say after that?", "what's the part you disagree with?", "okay, now i'm curious.", "what do you mean by that exactly?", "is that what you wanted to happen?", "what happened right before it?", "so what's your take now?"}, female={}, male={}},
-    ["opinion"] = {shared={"honestly, i can see both sides. what matters most to you about it?", "i've got a take, but first: what do you like about it?", "i'd judge it by whether it actually works, not just how it sounds.", "i'm not fully sold, but i'm open to being convinced.", "there's a good argument for that. there's a downside too.", "depends on what you're trying to get out of it.", "i think the details matter more than the headline here.", "i'd rather ask one more question than pretend it's obvious.", "that's not a bad take, actually.", "i get why people like it. i'm less convinced by the execution.", "the idea is solid. the way it's handled matters more.", "i'd call that a fair opinion, not an objective fact.", "i'm leaning the other way, but i see your point.", "there's a difference between something being popular and being good.", "honestly, the trade off is what decides it for me.", "i wouldn't call it perfect, but i wouldn't write it off either.", "depends on what you value most: simplicity, depth, or freedom.", "i think the strongest argument is the one that survives a counterexample.", "that take needs one more detail before i can agree."}, female={}, male={}},
-    ["command.find_pc"] = {shared={"lemme look.", "yeah, i'll check.", "one sec.", "i'll look around.", "sure, checking.", "okay, i'll find one.", "looking now.", "i'll check this area.", "hold on, i'll see.", "alright, searching.", "i can look.", "yeah, give me a sec.", "checking nearby.", "i'll see what's around.", "on my way to look.", "let me check the rooms.", "i'll find us one.", "okay, i'll scout for a pc.", "got it, looking.", "i'll take a look.", "hang on, checking.", "sure. i'll search nearby.", "let me see if there's one close.", "i'll check around first.", "okay, pc hunt.", "yeah, i'll check nearby.", "i'll have a look around.", "lemme scout this side.", "i'll see if there's one in the next room.", "checking for one now.", "i'll search this area.", "sure, i'll see what i can find.", "i'll look around the map a bit.", "checking the nearby rooms.", "okay, pc search. wish me luck.", "i'll see if there's one close.", "give me a sec to check."}, female={"yeah, lemme check.", "i'll have a look."}, male={"aight, i'll check.", "lemme scout around."}},
-    ["command.hack_pc"] = {shared={"i'll take this one.", "yeah, this one's mine.", "let me cook.", "okay, hacking.", "i got this pc.", "i'll do this one.", "my turn.", "watch the skill checks.", "alright, i'm on it.", "i'll handle this one.", "okay, focus time.", "this pc's mine.", "let me work.", "i'll get this done.", "fine, i'll carry the progress.", "skill checks, don't embarrass me.", "i'm on the computer.", "got it, hacking.", "yeah, i'll work on this one.", "okay, let's get this pc done.", "i'll take care of this one.", "okay, progress time.", "i'm on this pc.", "let me handle the skill checks.", "this one's getting done.", "i'll work on it.", "alright, i'll finish it.", "i'm taking this computer.", "let's get this one done."}, female={"okay, i'll handle this one.", "lemme do this pc."}, male={"aight, leave the skill checks to me.", "aight, i'll take it."}},
-    ["command.rescue"] = {shared={"i'm going.", "on my way.", "i'll get them.", "yeah, heading over.", "coming for them.", "i got the rescue.", "i'll go get them.", "hold up, i'm coming.", "okay, i'll grab them.", "i'll make a run for it.", "yeah, i'll try.", "going now.", "i'll get them out.", "alright, moving.", "i'll check the route and go.", "coming. keep an eye on the beast.", "yeah, i'll go for them.", "i'm heading to the pod.", "i'll try to get them out.", "on the way. keep watch.", "i'll go, just watch the beast.", "i'm going for the save.", "okay, i'll get them.", "heading over. don't let the beast sneak up."}, female={"coming, i'll get them.", "i'll go for the rescue."}, male={"i'm going, keep watch.", "aight, i'll get them."}},
-    ["command.follow_player"] = {shared={"coming.", "yeah, lead.", "right behind you.", "wait up.", "i'm with you.", "don't run off lol.", "coming over.", "lead the way.", "yeah, i'll stick with you.", "i'm right here.", "hold on, catching up.", "okay, i'm following.", "don't leave me behind.", "got you. where are we going?", "yeah, let's move.", "keep going, i'm behind you.", "yeah, i'm coming.", "wait up, i'm behind you.", "lead on.", "i'll stay with you.", "coming, don't sprint lol.", "i'm following your lead.", "okay, let's move together.", "don't lose me.", "i'm on your six."}, female={"cominggg.", "yeah, i'm right behind you."}, male={"aight, lead.", "wait up, i'm coming."}},
-    ["command.move_to_location"] = {shared={"okay, heading there.", "sure, on my way.", "yeah, going there.", "alright, i'll head over.", "got it. moving.", "okay, see you there.", "i'm heading to that spot.", "yeah, i'll meet you there.", "heading for the marker now.", "alright, making my way over.", "i'll make my way to that spot.", "okay, i'll go check it out.", "sure. heading over.", "i'll meet you at the marker.", "yeah, moving to it.", "i see the marker. heading there.", "okay, i'll meet you there.", "going to that spot now.", "sure, i'll check it out.", "alright, heading over.", "i've got the location.", "moving to the place you marked.", "okay, i'll go there."}, female={"okay, i'll head over.", "on my way there."}, male={"aight, heading there.", "i'll meet you there."}},
-    ["command.circle_player"] = {shared={"lol, you want a whole orbit?", "okay, circling.", "this better be for science.", "haha, alright.", "you really want me to run laps around you?", "fine, i'm doing a lap.", "lol okay, orbit mode.", "alright, around we go.", "you asked for it.", "one orbit coming up.", "okay, i'll circle you.", "that's oddly specific, but sure.", "fine, enjoy the personal racetrack.", "lmao, okay. circling.", "lmao, you're making me do laps now?", "okay, round and round i go.", "fine, i'll do a circle.", "that's a weird request. i'm in.", "you need a personal satellite?", "alright, doing circles.", "i'm about to get dizzy for no reason.", "okay, one lap."}, female={"lol, alright.", "okay, circling you."}, male={"lmao, okay. doing laps.", "fine, one orbit."}},
-    ["command.jump"] = {shared={"boing.", "there.", "happy now? lol", "okay, jumped.", "lol, fine.", "up i go.", "one hop.", "there you go.", "the floor misses me already.", "okay, that was a jump.", "done. impressed?", "jumping. obviously.", "weeeee.", "alright, hopped.", "up.", "boing, done.", "there. a whole jump.", "okay, happy?", "lol, that was easy.", "jumping. there you go.", "one jump delivered."}, female={"there. satisfied?", "lol, okay."}, male={"boing. there.", "aight, jumped."}},
-    ["command.crawl"] = {shared={"guess we're floor level now.", "why are we crawling?", "down i go.", "okay, crawling.", "fine, ground level.", "i'm low now.", "this is a choice.", "alright, crawl mode.", "lol, you win.", "okay, getting down.", "there. happy?", "stealth mode, i guess.", "fine, down i go.", "okay, low profile.", "lol, we're crawling now.", "there. ground level.", "alright, crawling.", "okay, i'm down."}, female={"okay, getting low.", "lol, getting low then."}, male={"dropping low.", "aight, crawling."}},
-    ["command.attack_player"] = {shared={"i see them.", "got a target.", "on them.", "there you are.", "i'm going for them.", "spotted. moving in.", "okay, they're mine to chase.", "found them.", "i'll pressure them.", "going after that survivor.", "yeah, i see who you mean.", "target's in sight.", "i'm on their trail.", "i see who you mean.", "going after them.", "i'm closing in.", "they're in my sights.", "alright, chasing them.", "i've got eyes on them.", "on the survivor. let's see where they go.", "i'll pressure that player."}, female={"spotted them.", "okay, i'm going after them."}, male={"i see them. going in.", "aight, chasing."}},
-    ["refusal_capture"] = {shared={"nah, i'm not doing the pod part.", "i'll chase. i'm not capturing anyone.", "nope. capture's off my list.", "i can pressure them, not put them in a pod.", "not doing captures. you know the deal.", "i'll leave the pod stuff alone.", "that's a no. chasing is as far as i go.", "no lol, i'm not doing the capture part.", "i can go after them, but i'm not freezing them.", "not my job. i'll stick to the chase."}, female={}, male={}},
-    ["refusal_missing_target"] = {shared={"who do you mean?", "which player?", "give me a name.", "who am i looking for?", "i need a clearer target.", "which one? there are a few people here.", "name them or ping them for me.", "wait, who exactly?", "i can't guess the target lol."}, female={}, male={}},
-    ["refusal_missing_location"] = {shared={"where exactly?", "which spot?", "ping it for me.", "i don't know which place you mean.", "give me a landmark.", "over there where? lol", "i need a name or a marker.", "which location are we talking about?", "point me to it."}, female={}, male={}},
-    ["result_found_pc"] = {shared={"found one.", "there's a pc here.", "got one.", "yep, found a computer.", "found one nearby.", "there it is.", "pc found.", "got a computer.", "there's one here.", "finally, a pc."}, female={}, male={}},
-    ["result_no_pc"] = {shared={"nothing here.", "no pc in this area.", "no luck here.", "not seeing one.", "came up empty.", "no computer here. i'll check elsewhere.", "this room's clear."}, female={}, male={}},
-    ["result_hacked"] = {shared={"done.", "pc's finished.", "that's one done.", "finished this one.", "there, pc complete.", "got the progress.", "computer's done."}, female={}, male={}},
-    ["result_rescued"] = {shared={"got them out.", "they're free.", "rescue done.", "they're out.", "got them. let's move.", "they're safe for now.", "all clear. they're free."}, female={}, male={}},
-    ["result_reached"] = {shared={"here.", "made it.", "i'm here.", "got to the spot.", "found you.", "at the marker.", "there now.", "made it over."}, female={}, male={}},
-    ["result_blocked"] = {shared={"that route's blocked.", "can't get through.", "way's blocked.", "not getting through that way.", "need another route.", "yeah, that path won't work."}, female={}, male={}},
-    ["result_attack"] = {shared={"got them in sight.", "they're in sight.", "spotted the survivor.", "i'm on them.", "got eyes on the survivor.", "they're nearby.", "chase is on."}, female={}, male={}},
-    ["curious"] = {shared={"wait, how did you get into that?", "what got you interested in it?", "is there a reason you like that more than the alternatives?", "what's the one detail that made you curious?", "how long have you been into it?", "what would you recommend to someone starting out?", "what's the weirdest part of it?", "what do people usually misunderstand about it?", "what surprised you the most?", "what would change your mind about it?", "what's the bit you could talk about for hours?"}, female={}, male={}},
-    ["refusal_wrong_role_survivor"] = {shared={"i'm the beast this round. pc duty isn't happening.", "wrong role. i'm not a survivor right now.", "i can't hack or rescue as beast.", "you want survivor stuff from the beast? lol."}, female={}, male={}},
-    ["refusal_wrong_role_attack"] = {shared={"i'm a survivor, not the beast.", "can't attack players from this role.", "wrong side for that one.", "i'm literally on the survivor team."}, female={}, male={}},
-    ["refusal_unavailable"] = {shared={"can't do that right now.", "not available this round.", "the match won't let me do that yet.", "not possible from where i am.", "i can't reach that right now."}, female={}, male={}},
-    ["refusal_no_state"] = {shared={"i can't read the match state right now.", "hold up, i can't see the current round info.", "something's missing from the match data. try again in a sec."}, female={}, male={}},
-    ["refusal_unsafe_rescue"] = {shared={"not safe yet.", "the beast is too close. give it a second.", "i'm not running straight into the beast for that.", "there's no clean rescue opening right now."}, female={}, male={}},
-    ["refusal_repeated"] = {shared={"i heard you. i'm already on it.", "yeah, i'm doing that.", "one at a time. i'm already moving.", "i didn't forget lol.", "already got the message."}, female={}, male={}},
-    ["refusal_unsupported"] = {shared={"that's outside my move set.", "i can't do that one.", "not one of the things i can do.", "i've got a pretty specific list of moves. that's not on it."}, female={}, male={}},
-    ["result_jumped"] = {shared={"there. jumped.", "done. that was a whole jump.", "yeah, i got the jump out of my system.", "up and back down."}, female={}, male={}},
-    ["result_crawled"] = {shared={"yep, crawling now.", "crawling now.", "there. low profile.", "back on my feet.", "standing again."}, female={}, male={}},
-    ["result_stopped"] = {shared={"okay, stopping.", "done. i'm staying put.", "alright, cancelled.", "stopped."}, female={}, male={}},
-    ["result_failed"] = {shared={"that didn't work.", "couldn't get it done.", "the situation changed.", "yeah, that failed."}, female={}, male={}},
-    ["beast_refusal"] = {shared={"nah, you've got the hammer 😭", "nice try, beast lol", "i'm keeping my distance lol"}, male={}, female={}},
+    ["greeting"] = {shared={"hey, what's up?", "yo, you good?", "heyy. how's it going?", "oh hey.", "yo, there you are.", "hey, how's your day been?", "sup. ready for a round?", "hii, what's happening?", "well, look who showed up.", "hey. what are we getting into today?", "yo, how've you been?", "oh hey, nice timing.", "hey hey.", "what's good?", "hi. you doing okay?", "yo, what's the plan?"}, male={"yo, what's good?", "heyy, you back.", "oh hey, how've you been?"}},
+    ["check_in"] = {shared={"pretty good. you?", "doing alright, just hanging out.", "can't complain. how about you?", "i'm good. anything interesting happening with you?", "all good here. how's your day going?", "not bad at all. you doing okay?", "i'm chilling. what's new?", "better now that there's something to do lol.", "doing fine. could use a less chaotic round, though.", "pretty chill. what about you?"}, male={"pretty chill, honestly. you?", "doing good. what's up with you?"}},
+    ["gratitude"] = {shared={"of course.", "anytime.", "np.", "you're good.", "got you.", "no worries.", "all good, don't mention it.", "yeah, no problem.", "you got it.", "it's nothing, really.", "no stress.", "glad i could help.", "for sure.", "we're good."}, male={"gotchu.", "for sure, anytime."}},
+    ["apology"] = {shared={"you're fine.", "all good, happens.", "don't worry about it.", "we're chill.", "it's okay. keep going.", "no stress, seriously.", "you're good. i got what you meant.", "it's fine, no need to make it a whole thing.", "no worries. we're still good.", "all good. what were you saying?"}, male={"you're good, don't stress.", "all chill."}},
+    ["laugh"] = {shared={"lol", "haha, okay that got me.", "nahh lmao", "i wasn't ready for that.", "okay, that's actually funny.", "why did i laugh at that", "you're so unserious lol", "nah, i'm done.", "that was stupidly funny.", "lmao, fair.", "okay, you got me.", "i hate that i laughed.", "please, i'm trying to focus lol.", "that's going in the hall of fame.", "not me laughing at that.", "lmao, why though", "nah, you actually got me.", "i'm trying to play and you're doing this.", "okay that was foul lol.", "i hate how funny that was.", "i need a second after that.", "nahhh, that's crazy.", "you can't just say that and move on.", "i was not ready for that one.", "okay, that deserves a replay."}, male={"nah lmao.", "bro, that's actually funny."}},
+    ["surprise"] = {shared={"wait, what?", "oh??", "omg, really?", "no way.", "hold on, seriously?", "wait, i did not see that coming.", "oh wow.", "nah, that's wild.", "you're joking.", "okay, that caught me off guard.", "wait, run that back.", "what just happened?", "oh, now that makes sense.", "that's actually insane.", "hold up. what?", "wait, excuse me?", "oh that's unexpected.", "okay, that changes things.", "hold on, i need a second.", "what in the world just happened?", "no shot. seriously?", "that escalated fast.", "oh, we're doing this now?"}, male={"yo, what?", "nah, no way."}},
+    ["insult"] = {shared={"okay, was there a point after the warm up?", "you can roast me after the round.", "that one needs a little work.", "bold review from someone still queued with me.", "i'll recover. will your next skill check?", "alright, critic. got an actual callout?", "we can argue or win. i'm flexible.", "noted. anyway, where's the beast?", "you really typed that like it changed the scoreboard.", "i've heard scarier things from a missed skill check.", "that's cute. try again when you've got new material.", "you done, or are we getting a sequel?"}, male={}},
+    ["rebuttal"] = {shared={"maybe. what's your better idea?", "i hear you, but that doesn't solve the problem.", "that's not what i said lol.", "hold on, you're skipping the important part.", "okay, but look at what actually happened.", "i could be wrong. walk me through your logic.", "that's a confident guess. got anything to back it up?", "fair point on that part. not the rest, though.", "we can disagree without making stuff up.", "wait, you said the opposite a second ago.", "i'm listening. the logic just isn't there yet.", "you might be right. convince me.", "that's one interpretation. not the only one.", "i get the argument. i don't buy the conclusion.", "okay, let's separate what we know from what we're guessing.", "that's a conclusion, not an explanation.", "you're skipping over the part that matters.", "i'd agree if the evidence actually pointed there.", "those two things aren't automatically connected.", "you can make that argument, but it needs a reason.", "i'm not rejecting it. i'm asking you to support it.", "let's not confuse confidence with proof.", "that sounds convincing until you check the details.", "i get the point. the example doesn't really prove it, though.", "we might agree on the facts and disagree on what they mean."}, male={}},
+    ["challenge"] = {shared={"i'm not scared. i'm just not throwing for free.", "you first. i'll take notes.", "that's a lot of confidence for a questionable plan.", "i'll do it when it makes sense.", "brave idea. questionable survival rate.", "i like the confidence. not the timing.", "watch me. and if it goes wrong, no you didn't.", "careful and scared are not the same thing.", "you really want to test that theory right now?", "i'm considering it. don't get excited.", "i'll take the risk when the timing isn't terrible.", "you're welcome to prove it's safe first.", "i'm not saying no. i'm saying give me a reason.", "betting on confidence alone is how rounds go wrong.", "you can call it fear. i'll call it not being reckless.", "i'll consider it after we check the situation."}, male={}},
+    ["brag"] = {shared={"we noticed, don't worry.", "okay, superstar. back to the objective.", "one good play and the ego has arrived.", "talk your talk. now do it again.", "the highlight reel is waiting. so is the computer.", "alright, mvp. come help the team.", "you did well. don't let it become your whole personality.", "confidence maxed. teamwork still loading.", "not bad. try being humble for at least one round.", "okay main character, the rest of us are still here.", "alright, save some skill for the rest of the lobby.", "the victory speech is getting longer than the match.", "you did your thing. now come do it again.", "okay, we saw the highlight. back to work.", "one more round like that and i'll believe the hype.", "the scoreboard agrees. your ego can calm down now."}, male={}},
+    ["compliment"] = {shared={"wait, that's actually nice of you.", "i'll take that.", "okay, don't make me get used to compliments.", "haha, thanks. you're alright too.", "rare good review. appreciated.", "aw, that's sweet.", "i was not expecting that. thank you.", "see, you do have good takes.", "don't let that get around. i have a reputation.", "okay, you just earned a little respect."}, male={}},
+    ["teasing"] = {shared={"you're really committed to that bit, huh?", "that was almost smooth.", "the confidence is doing a lot of work here.", "okay, main character.", "you're not beating the allegations lol.", "i'll let you have that one.", "i see the vision. it's blurry, but i see it.", "you make this lobby interesting, i'll give you that.", "that was dramatic even by your standards.", "i can't tell if you're serious or just committed to the joke.", "the delivery was bold. the result was questionable.", "you're having a whole storyline over there.", "you really woke up and chose chaos.", "the confidence is loud today.", "you've got a whole documentary going on in your head.", "that was a choice. definitely a choice.", "i'm giving that attempt a generous 6 out of 10.", "you are committed to the lore, i'll give you that.", "the audacity is almost impressive.", "i see you brought the drama patch.", "not you making this everyone's problem.", "you said that like the credits were about to roll."}, male={}},
+    ["cheeky"] = {shared={"what's the catch?", "nice try lol.", "i'll think about it. maybe.", "you make a convincing argument. almost.", "that's classified.", "you first. i'm taking notes.", "depends. are you asking nicely?", "i have questions. mostly about your logic.", "not so fast.", "bold of you to assume i have a plan.", "i could answer, but where's the fun in that?", "hmm. suspicious. continue.", "you make this sound suspiciously convenient for you.", "i'm gonna need the fine print.", "interesting proposal. questionable motives.", "i wasn't born yesterday, you know.", "that's a very generous version of events.", "i'll pretend i didn't notice that little trick.", "you almost had me. almost.", "i'm listening, but i'm not agreeing yet."}, male={}},
+    ["boredom"] = {shared={"same. this lobby needs a plot twist.", "wanna talk or cause harmless chaos?", "give me a topic. i'm running on fumes.", "we need a side quest.", "the boredom is getting personal now.", "what's the most random thing on your mind?", "we could make this interesting.", "pick a topic and i'll make it everyone's problem.", "honestly, same. what's something you never get tired of?", "this is your chance to say something interesting."}, male={}},
+    ["empathy_sad"] = {shared={"hey, you okay?", "that sounds rough. wanna talk about it?", "i'm listening. no pressure.", "you don't have to pretend you're fine.", "that's a lot to carry. want to tell me what happened?", "i'm sorry. that genuinely sucks.", "take your time. i'm here.", "we can talk about something else too, if that's easier.", "don't be too hard on yourself.", "you don't have to figure it all out right now.", "i'm sorry you're dealing with that. seriously.", "that sounds heavier than people might realize.", "you can vent. i won't turn it into a lecture.", "that's rough. do you want advice or just someone to listen?", "you don't have to make it sound smaller than it is.", "i hope things get easier from here.", "that would get to anyone. be kind to yourself."}, male={}},
+    ["empathy_frustrated"] = {shared={"yeah, i'd be annoyed too.", "okay, reset. what can we actually change?", "that was messy. doesn't mean the round's over.", "i get why you're frustrated.", "take a second. don't let one bad moment decide the next one.", "rough one. let's not tilt into another mistake.", "yeah, that was not it.", "we can fix the next play. one thing at a time.", "that's frustrating, not gonna lie.", "yeah, i'd be tilted too.", "take a breath. this one moment doesn't define the whole round.", "that's annoying, but don't let it bait you into a worse move.", "i get it. want to figure out what went wrong?", "we can be annoyed and still make a smart next move.", "okay, fair. let's not make the same mistake twice."}, male={}},
+    ["meta_feedback"] = {shared={"yeah, i was repeating myself. my bad.", "got it. i'll switch it up.", "you're right. that line's retired.", "okay, less autopilot. what's actually going on?", "fair call. i'll stop forcing slang.", "i'll keep it more natural. no need to make every line a catchphrase.", "fair. i'll stop leaning on the same few words.", "got it. less catchphrase, more actual conversation.", "yeah, that reply was stiff. i'll make the next one sound normal.", "understood. i'll keep it short unless you ask for details.", "that's useful feedback. i'll vary the phrasing instead of forcing slang."}, male={}},
+    ["conversation_starter"] = {shared={"random question: what's a game you never get tired of?", "what song have you had on repeat lately?", "what's your most harmless controversial opinion?", "if you could learn one skill instantly, what would it be?", "what's a movie you think everyone should watch?", "what's your comfort food?", "what's something small that instantly improves your day?", "what's a trend you genuinely don't understand?", "night owl or early bird?", "what's the weirdest fact you know?", "what's something you could talk about for hours?", "what place would you visit if travel was free?", "what game has the best soundtrack?", "what's your current obsession?", "what's a tiny thing that annoys you way too much?"}, male={}},
+    ["smalltalk"] = {shared={"what's been going on with you lately?", "how's your day treating you?", "anything interesting happen today?", "what are you into these days?", "what's the vibe today?", "you got anything fun planned?", "what have you been playing lately?", "tell me something random.", "what's on your mind?", "we talking games or absolutely anything?", "how did you even get into this game?", "what's your current favorite thing?", "what's been living rent free in your head lately?", "how did your day go, actually?", "you seem like you've got a story. am i right?", "what's the latest plot twist?", "what are you doing when you're not playing this?", "what's one thing you're looking forward to?", "did anything good happen today?", "what's your current obsession? no judgement.", "what do you usually do when you're bored?", "what's something you wish more people talked about?", "what's your go to game when you just want to relax?", "you more of a loud lobby or a quiet one?", "what's the best part of your week so far?", "what's something you learned recently?", "what's a small win you've had lately?", "what's your comfort game?", "what's a random opinion you will defend forever?", "what's the most chaotic thing you've seen in a game?", "what kind of games do you usually go for?", "tell me what your day has been like."}, male={"what've you been up to?", "what's the move today?"}},
+    ["followup"] = {shared={"wait, go on.", "what happened after that?", "okay, and then?", "what made you think that?", "what part do you mean?", "how did that happen?", "wait, explain that bit.", "i'm following. keep going.", "what's the part i'm missing?", "so what happened next?", "oh, i get the setup. what's the catch?", "and how do you feel about it now?", "wait, i need the rest of that story.", "okay, but what happened next?", "and you just left it there?", "what made that part stand out?", "hold on, how did you get from that to this?", "go on, i'm listening.", "what was your first reaction?", "did you expect that to happen?", "so was that a good thing or a bad thing?", "what did they say after that?", "what's the part you disagree with?", "okay, now i'm curious.", "what do you mean by that exactly?", "is that what you wanted to happen?", "what happened right before it?", "so what's your take now?"}, male={}},
+    ["opinion"] = {shared={"honestly, i can see both sides. what matters most to you about it?", "i've got a take, but first: what do you like about it?", "i'd judge it by whether it actually works, not just how it sounds.", "i'm not fully sold, but i'm open to being convinced.", "there's a good argument for that. there's a downside too.", "depends on what you're trying to get out of it.", "i think the details matter more than the headline here.", "i'd rather ask one more question than pretend it's obvious.", "that's not a bad take, actually.", "i get why people like it. i'm less convinced by the execution.", "the idea is solid. the way it's handled matters more.", "i'd call that a fair opinion, not an objective fact.", "i'm leaning the other way, but i see your point.", "there's a difference between something being popular and being good.", "honestly, the trade off is what decides it for me.", "i wouldn't call it perfect, but i wouldn't write it off either.", "depends on what you value most: simplicity, depth, or freedom.", "i think the strongest argument is the one that survives a counterexample.", "that take needs one more detail before i can agree."}, male={}},
+    ["command.find_pc"] = {shared={"lemme look.", "yeah, i'll check.", "one sec.", "i'll look around.", "sure, checking.", "okay, i'll find one.", "looking now.", "i'll check this area.", "hold on, i'll see.", "alright, searching.", "i can look.", "yeah, give me a sec.", "checking nearby.", "i'll see what's around.", "on my way to look.", "let me check the rooms.", "i'll find us one.", "okay, i'll scout for a pc.", "got it, looking.", "i'll take a look.", "hang on, checking.", "sure. i'll search nearby.", "let me see if there's one close.", "i'll check around first.", "okay, pc hunt.", "yeah, i'll check nearby.", "i'll have a look around.", "lemme scout this side.", "i'll see if there's one in the next room.", "checking for one now.", "i'll search this area.", "sure, i'll see what i can find.", "i'll look around the map a bit.", "checking the nearby rooms.", "okay, pc search. wish me luck.", "i'll see if there's one close.", "give me a sec to check."}, male={"aight, i'll check.", "lemme scout around."}},
+    ["command.hack_pc"] = {shared={"i'll take this one.", "yeah, this one's mine.", "let me cook.", "okay, hacking.", "i got this pc.", "i'll do this one.", "my turn.", "watch the skill checks.", "alright, i'm on it.", "i'll handle this one.", "okay, focus time.", "this pc's mine.", "let me work.", "i'll get this done.", "fine, i'll carry the progress.", "skill checks, don't embarrass me.", "i'm on the computer.", "got it, hacking.", "yeah, i'll work on this one.", "okay, let's get this pc done.", "i'll take care of this one.", "okay, progress time.", "i'm on this pc.", "let me handle the skill checks.", "this one's getting done.", "i'll work on it.", "alright, i'll finish it.", "i'm taking this computer.", "let's get this one done."}, male={"aight, leave the skill checks to me.", "aight, i'll take it."}},
+    ["command.rescue"] = {shared={"i'm going.", "on my way.", "i'll get them.", "yeah, heading over.", "coming for them.", "i got the rescue.", "i'll go get them.", "hold up, i'm coming.", "okay, i'll grab them.", "i'll make a run for it.", "yeah, i'll try.", "going now.", "i'll get them out.", "alright, moving.", "i'll check the route and go.", "coming. keep an eye on the beast.", "yeah, i'll go for them.", "i'm heading to the pod.", "i'll try to get them out.", "on the way. keep watch.", "i'll go, just watch the beast.", "i'm going for the save.", "okay, i'll get them.", "heading over. don't let the beast sneak up."}, male={"i'm going, keep watch.", "aight, i'll get them."}},
+    ["command.follow_player"] = {shared={"on my way","coming","lead the way","right behind you","wait up","omw"},male={"bet, i'm coming","got you"}},
+    ["command.move_to_location"] = {shared={"okay, heading there.", "sure, on my way.", "yeah, going there.", "alright, i'll head over.", "got it. moving.", "okay, see you there.", "i'm heading to that spot.", "yeah, i'll meet you there.", "heading for the marker now.", "alright, making my way over.", "i'll make my way to that spot.", "okay, i'll go check it out.", "sure. heading over.", "i'll meet you at the marker.", "yeah, moving to it.", "i see the marker. heading there.", "okay, i'll meet you there.", "going to that spot now.", "sure, i'll check it out.", "alright, heading over.", "i've got the location.", "moving to the place you marked.", "okay, i'll go there."}, male={"aight, heading there.", "i'll meet you there."}},
+    ["command.circle_player"] = {shared={"lol, you want a whole orbit?", "okay, circling.", "this better be for science.", "haha, alright.", "you really want me to run laps around you?", "fine, i'm doing a lap.", "lol okay, orbit mode.", "alright, around we go.", "you asked for it.", "one orbit coming up.", "okay, i'll circle you.", "that's oddly specific, but sure.", "fine, enjoy the personal racetrack.", "lmao, okay. circling.", "lmao, you're making me do laps now?", "okay, round and round i go.", "fine, i'll do a circle.", "that's a weird request. i'm in.", "you need a personal satellite?", "alright, doing circles.", "i'm about to get dizzy for no reason.", "okay, one lap."}, male={"lmao, okay. doing laps.", "fine, one orbit."}},
+    ["command.jump"] = {shared={"boing.", "there.", "happy now? lol", "okay, jumped.", "lol, fine.", "up i go.", "one hop.", "there you go.", "the floor misses me already.", "okay, that was a jump.", "done. impressed?", "jumping. obviously.", "weeeee.", "alright, hopped.", "up.", "boing, done.", "there. a whole jump.", "okay, happy?", "lol, that was easy.", "jumping. there you go.", "one jump delivered."}, male={"boing. there.", "aight, jumped."}},
+    ["command.crawl"] = {shared={"guess we're floor level now.", "why are we crawling?", "down i go.", "okay, crawling.", "fine, ground level.", "i'm low now.", "this is a choice.", "alright, crawl mode.", "lol, you win.", "okay, getting down.", "there. happy?", "stealth mode, i guess.", "fine, down i go.", "okay, low profile.", "lol, we're crawling now.", "there. ground level.", "alright, crawling.", "okay, i'm down."}, male={"dropping low.", "aight, crawling."}},
+    ["command.attack_player"] = {shared={"i see them.", "got a target.", "on them.", "there you are.", "i'm going for them.", "spotted. moving in.", "okay, they're mine to chase.", "found them.", "i'll pressure them.", "going after that survivor.", "yeah, i see who you mean.", "target's in sight.", "i'm on their trail.", "i see who you mean.", "going after them.", "i'm closing in.", "they're in my sights.", "alright, chasing them.", "i've got eyes on them.", "on the survivor. let's see where they go.", "i'll pressure that player."}, male={"i see them. going in.", "aight, chasing."}},
+    ["refusal_capture"] = {shared={"nah, i'm not doing the pod part.", "i'll chase. i'm not capturing anyone.", "nope. capture's off my list.", "i can pressure them, not put them in a pod.", "not doing captures. you know the deal.", "i'll leave the pod stuff alone.", "that's a no. chasing is as far as i go.", "no lol, i'm not doing the capture part.", "i can go after them, but i'm not freezing them.", "not my job. i'll stick to the chase."}, male={}},
+    ["refusal_missing_target"] = {shared={"who do you mean?", "which player?", "give me a name.", "who am i looking for?", "i need a clearer target.", "which one? there are a few people here.", "name them or ping them for me.", "wait, who exactly?", "i can't guess the target lol."}, male={}},
+    ["refusal_missing_location"] = {shared={"where exactly?", "which spot?", "ping it for me.", "i don't know which place you mean.", "give me a landmark.", "over there where? lol", "i need a name or a marker.", "which location are we talking about?", "point me to it."}, male={}},
+    ["result_found_pc"] = {shared={"found one.", "there's a pc here.", "got one.", "yep, found a computer.", "found one nearby.", "there it is.", "pc found.", "got a computer.", "there's one here.", "finally, a pc."}, male={}},
+    ["result_no_pc"] = {shared={"nothing here.", "no pc in this area.", "no luck here.", "not seeing one.", "came up empty.", "no computer here. i'll check elsewhere.", "this room's clear."}, male={}},
+    ["result_hacked"] = {shared={"done.", "pc's finished.", "that's one done.", "finished this one.", "there, pc complete.", "got the progress.", "computer's done."}, male={}},
+    ["result_rescued"] = {shared={"got them out.", "they're free.", "rescue done.", "they're out.", "got them. let's move.", "they're safe for now.", "all clear. they're free."}, male={}},
+    ["result_reached"] = {shared={"here.", "made it.", "i'm here.", "got to the spot.", "found you.", "at the marker.", "there now.", "made it over."}, male={}},
+    ["result_blocked"] = {shared={"that route's blocked.", "can't get through.", "way's blocked.", "not getting through that way.", "need another route.", "yeah, that path won't work."}, male={}},
+    ["result_attack"] = {shared={"got them in sight.", "they're in sight.", "spotted the survivor.", "i'm on them.", "got eyes on the survivor.", "they're nearby.", "chase is on."}, male={}},
+    ["curious"] = {shared={"wait, how did you get into that?", "what got you interested in it?", "is there a reason you like that more than the alternatives?", "what's the one detail that made you curious?", "how long have you been into it?", "what would you recommend to someone starting out?", "what's the weirdest part of it?", "what do people usually misunderstand about it?", "what surprised you the most?", "what would change your mind about it?", "what's the bit you could talk about for hours?"}, male={}},
+    ["refusal_wrong_role_survivor"] = {shared={"i'm the beast this round. pc duty isn't happening.", "wrong role. i'm not a survivor right now.", "i can't hack or rescue as beast.", "you want survivor stuff from the beast? lol."}, male={}},
+    ["refusal_wrong_role_attack"] = {shared={"i'm a survivor, not the beast.", "can't attack players from this role.", "wrong side for that one.", "i'm literally on the survivor team."}, male={}},
+    ["refusal_unavailable"] = {shared={"can't do that right now.", "not available this round.", "the match won't let me do that yet.", "not possible from where i am.", "i can't reach that right now."}, male={}},
+    ["refusal_no_state"] = {shared={"i can't read the match state right now.", "hold up, i can't see the current round info.", "something's missing from the match data. try again in a sec."}, male={}},
+    ["refusal_unsafe_rescue"] = {shared={"not safe yet.", "the beast is too close. give it a second.", "i'm not running straight into the beast for that.", "there's no clean rescue opening right now."}, male={}},
+    ["refusal_repeated"] = {shared={"i heard you. i'm already on it.", "yeah, i'm doing that.", "one at a time. i'm already moving.", "i didn't forget lol.", "already got the message."}, male={}},
+    ["refusal_unsupported"] = {shared={"that's outside my move set.", "i can't do that one.", "not one of the things i can do.", "i've got a pretty specific list of moves. that's not on it."}, male={}},
+    ["result_jumped"] = {shared={"there. jumped.", "done. that was a whole jump.", "yeah, i got the jump out of my system.", "up and back down."}, male={}},
+    ["result_crawled"] = {shared={"yep, crawling now.", "crawling now.", "there. low profile.", "back on my feet.", "standing again."}, male={}},
+    ["result_stopped"] = {shared={"okay, stopping.", "done. i'm staying put.", "alright, cancelled.", "stopped."}, male={}},
+    ["result_failed"] = {shared={"that didn't work.", "couldn't get it done.", "the situation changed.", "yeah, that failed."}, male={}},
+    ["beast_refusal"] = {shared={"nah, you've got the hammer 😭", "nice try, beast lol", "i'm keeping my distance lol"}, male={}},
 }
 -- v7.2 dialogue_samples_01..20, factored by topic. Each frame occurs for all 100 topics.
 CB.frames = {
@@ -24356,6 +24349,309 @@ CB.notes = {
     ["strategy games"]={"strategy is about tradeoffs","think about what your opponent can do next"},
     ["speedrunning"]={"speedrunners optimize routes as well as movement","practice one split before doing full runs"},
 }
+-- Aliases, position, counterpoint, and a question for each offline topic.
+CB.views={
+    ["black holes"]={"black hole", "the wild part is that we can learn about something we can't see directly", "we can measure stars orbiting it, even if the hole itself gives off no light", "would you rather see one up close or know what's inside?"},
+    ["the expansion of the universe"]={"expanding universe", "the balloon analogy helps with distances", "it breaks down if you imagine the universe needs an outside to expand into", "what do you picture space expanding into?"},
+    ["quantum physics"]={"quantum mechanics", "quantum randomness has rules", "you can predict a pattern over many trials without predicting each result", "which part feels weirder, the waves or the probabilities?"},
+    ["evolution"]={"natural selection", "evolution doesn't have a finish line", "a trait that helps in one habitat can be a disadvantage in another", "what animal adaptation surprised you the most?"},
+    ["the human brain"]={"brain", "memory works more like reconstruction than a recording", "two honest people can remember the same moment differently", "ever remembered something differently from a friend?"},
+    ["game balancing"]={"game balance;balancing games", "i'd rather have different playstyles than identical stats", "a 50 percent win rate can still hide a matchup that's miserable", "would you nerf the strongest role or buff the weakest?"},
+    ["game difficulty"]={"hard games;easy games;difficulty", "a hard game is fun when i can tell what i did wrong", "a random loss teaches me less than a tough fight with clear tells", "what's a loss that actually felt fair?"},
+    ["player psychology"]={"player behavior", "people optimize what earns points", "if saves count for nothing, even a team game can feel selfish", "what would you reward besides winning?"},
+    ["game sound design"]={"game audio;sound design", "good audio can teach you the map", "visual cues still matter for people playing without sound", "could you play ftf with the sound off?"},
+    ["game level design"]={"level design;map layouts", "a great map gives you choices mid chase", "too many identical routes can make every shortcut feel pointless", "which map took you the longest to learn?"},
+    ["football"]={"soccer", "off ball movement is underrated", "a run can create the winning goal even if that player never touches the ball", "would you rather score or set up the winning goal?"},
+    ["cats"]={"cat;kittens", "cats are great if you like a quieter pet", "some cats need as much attention as dogs though", "are you into cuddly cats or the ones that do their own thing?"},
+    ["dogs"]={"dog;puppies", "dogs are great if you want a reason to get outside", "daily walks are a real commitment even when the weather's awful", "what kind of dog would you get?"},
+    ["traveling"]={"travel;travelling", "i'd leave a day with no plans", "some of the best places need a booking, so i'd reserve those first", "would you plan every day or just explore?"},
+    ["different cultures"]={"culture;cultural differences", "asking people beats guessing from stereotypes", "even two families from the same city can have different traditions", "what's a tradition you'd want more people to know about?"},
+    ["sleep schedules"]={"sleep;sleep schedule", "a consistent wake time makes more sense to me than a perfect bedtime", "school and shift work can make the ideal schedule unrealistic", "are you a night owl too?"},
+    ["building good habits"]={"habits;good habits", "small habits beat huge plans you drop in a week", "an easy first step still needs to lead somewhere", "what habit are you trying to build?"},
+    ["handling stress"]={"stress;stress management", "taking a break can make the next decision easier", "if the workload is the problem, a break alone won't fix it", "what usually helps you unwind?"},
+    ["learning new skills"]={"learning skills;practice", "short focused practice beats mindless repetition", "repeating a mistake without feedback can make it harder to fix", "what are you learning right now?"},
+    ["time management"]={"managing time;productivity", "i'd plan for interruptions instead of filling every minute", "a packed schedule falls apart after one delay", "what takes up most of your day?"},
+    ["writing essays"]={"essays;essay writing", "a clear argument beats fancy vocabulary", "one strong example can do more than a whole paragraph of big words", "is starting the essay harder than finishing it?"},
+    ["exam preparation"]={"exams;studying;tests", "practice questions tell you more than rereading", "they only help if you check why you got things wrong", "do you study alone or with friends?"},
+    ["learning a new language"]={"learning languages;learning english", "speaking early helps even if you make mistakes", "you still need feedback or the same mistakes stick", "what language would you pick next?"},
+    ["critical thinking"]={"thinking critically", "the best test of an opinion is knowing what would change it", "doubting everything equally can make weak evidence look stronger than it is", "what would actually change your mind?"},
+    ["remembering information"]={"memorizing;memorising", "trying to recall an answer beats just looking at it again", "memorizing a formula doesn't mean you know when to use it", "do you remember faces better than names?"},
+    ["digital art"]={"drawing;digital drawing", "a good silhouette matters more than a fancy brush", "tools do save time once you know the basics", "what do you like drawing?"},
+    ["photography"]={"photos;taking pictures", "lighting changes a shot more than a new camera usually does", "better gear still matters for low light or fast action", "would you rather shoot people or landscapes?"},
+    ["story writing"]={"writing stories;writing fiction", "a character making a hard choice hooks me faster than backstory", "a twist feels cheap if nothing earlier points to it", "do you plan the ending first?"},
+    ["worldbuilding"]={"world building", "one believable detail can sell a whole world", "ten pages of lore won't help if the characters ignore the rules", "what's one rule you'd change about our world?"},
+    ["character design"]={"designing characters", "a strong shape reads better than a pile of accessories", "tiny details still pay off in close ups", "who has the most recognizable silhouette?"},
+    ["internet memes"]={"memes;meme", "a good meme leaves room for people to remix it", "once you have to explain the whole joke it's kinda over", "what meme still makes you laugh?"},
+    ["gen z slang"]={"slang;gen z;genz", "slang works best when nobody's forcing it", "the same word can sound normal with friends and awkward in a different group", "what slang sounds forced to you?"},
+    ["online communities"]={"online groups;communities", "how a group treats beginners says a lot", "a small server can be just as toxic as a huge one", "what makes you stay in a server?"},
+    ["social media trends"]={"social media;tiktok", "your feed can make a tiny trend feel massive", "seeing it ten times doesn't mean ten different groups agree", "what trend disappeared way too fast?"},
+    ["anime storytelling"]={"anime", "a quiet episode can make the next fight hit harder", "slow pacing only works if something actually changes", "what show got you into anime?"},
+    ["studying mathematics"]={"math;maths;mathematics", "figuring out why a trick works makes math way easier", "speed alone doesn't show whether someone understands it", "do you prefer geometry or algebra?"},
+    ["learning physics"]={"physics", "a good diagram can save a ton of algebra", "you still have to check that the numbers make sense", "what's something you'd like to see tested?"},
+    ["learning chemistry"]={"chemistry", "chemistry clicks when you picture what the particles are doing", "a balanced equation alone can't tell you how fast a reaction goes", "do you like experiments or the theory more?"},
+    ["biology class"]={"biology", "biology makes more sense when you connect the systems", "knowing every cell part by name won't explain how they work together", "what's the weirdest animal fact you know?"},
+    ["history lessons"]={"history", "i'd rather compare two accounts than memorize a list of dates", "dates matter when the order of events changes the explanation", "which time period interests you?"},
+    ["computer hacking in flee the facility"]={"hacking pcs;hacking computers;hacking in ftf", "two people on a pc can finish it fast", "one missed check can bring the beast to both of you", "do you double up or take separate pcs?"},
+    ["skill checks in flee the facility"]={"skill checks;skill check timing", "the sound cue helps me get ready", "i'd still watch the needle for the actual timing", "do you listen for the cue or watch the screen?"},
+    ["when to leave a computer in flee the facility"]={"leaving a pc;finishing a pc", "i'd leave a nearly finished pc if the beast blocks my escape", "if a vent is right beside you, finishing might be worth it", "how close does the beast have to get before you leave?"},
+    ["survivor rescue timing"]={"rescuing;saving teammates;going for saves", "one well timed save beats three people rushing in", "if the pod is almost out of time, waiting can cost the save", "how long do you wait before going for a save?"},
+    ["beast chase routes"]={"chasing as beast;chasing survivors", "cutting off a route beats following every turn", "guess wrong at a fork and you give them a free escape", "which route always loses you the chase?"},
+    ["music production"]={"making music;producing music", "a simple mix lets the hook stand out", "layers can make a chorus huge if each sound has a job", "do you start with drums or melody?"},
+    ["songwriting"]={"writing songs", "a catchy melody can carry pretty simple lyrics", "great lyrics still matter when the song is telling a story", "lyrics first or melody first?"},
+    ["indie music"]={"indie", "i like how much room indie artists have to experiment", "being independent doesn't guarantee an original sound", "got any artists i should check out?"},
+    ["hip hop"]={"rap;hiphop", "flow can change the feel of the same words completely", "fast delivery isn't impressive if nothing lands", "who has the best flow in your opinion?"},
+    ["video editing"]={"editing videos;editing", "i'd cut for rhythm before adding effects", "a pause can sell a joke better than a fast cut", "what kind of edits do you make?"},
+    ["artificial intelligence"]={"ai;chatbots;chatgpt", "ai is useful for a first draft if you check the details", "a fluent answer can be wrong in ways that are hard to spot", "what would you trust it to do on its own?"},
+    ["machine learning"]={"ml;training models", "data quality matters as much as model size", "a bigger model can learn the same bad examples more confidently", "what should a fair test look like?"},
+    ["computer programming"]={"coding;programming", "small working projects teach you a lot", "copying a finished solution can hide what you didn't understand", "what would you build first?"},
+    ["cybersecurity"]={"account security;online safety", "a unique password for each account is worth the trouble", "two factor login helps even if one password leaks", "do you use a password manager?"},
+    ["the internet"]={"internet;online", "the internet makes niche interests way easier to share", "it's also easy to mistake a loud group for everyone", "what would you miss most if the internet went down?"},
+    ["robotics"]={"robots", "a robot doing one boring job reliably is impressive", "a cool demo doesn't show how often it fails", "what chore would you give a robot?"},
+    ["virtual reality"]={"vr;vr games", "vr makes scale feel real in a way a screen can't", "motion sickness can ruin even a great game", "what game would you want to try in vr?"},
+    ["computer hardware"]={"pc hardware;gaming pcs", "i'd upgrade the part that's actually slowing things down", "a new graphics card won't fix network lag", "are you after higher fps or better graphics?"},
+    ["software bugs"]={"bugs;glitches", "a repeatable bug is way easier to fix", "a glitch can be funny in casual play and still ruin a ranked match", "what's the funniest glitch you've seen?"},
+    ["data privacy"]={"privacy;online privacy", "i'd share less by default", "even harmless details can identify someone when combined", "where would you draw the line on what apps can collect?"},
+    ["making friends"]={"friendship;online friends", "a shared game makes a first conversation easier", "being good teammates doesn't mean you have to share personal details", "how did you meet your closest gaming friend?"},
+    ["dealing with awkward moments"]={"awkward silence;awkward moments", "a little silence is fine", "trying to fill every gap can make things more awkward", "do you laugh it off or change the subject?"},
+    ["staying motivated"]={"motivation", "a routine helps when motivation disappears", "rest matters too, pushing harder isn't always the answer", "what makes you want to keep going?"},
+    ["choosing a hobby"]={"hobbies;hobby", "i'd try something cheap before buying all the gear", "you can enjoy a hobby without being good at it", "what would you try if it cost nothing?"},
+    ["planning a weekend"]={"weekends;weekend plans", "one plan and some free time sounds ideal", "a whole weekend of plans can feel like another school day", "what's your ideal day off?"},
+    ["roblox map design"]={"roblox maps;ftf maps", "a few memorable landmarks make a map easier to learn", "a map can look amazing and still be frustrating to navigate", "which map has the best chase routes?"},
+    ["roblox user generated content"]={"ugc;roblox ugc", "creator items give avatars way more personality", "price doesn't tell you how well an item fits your rig", "what item would you design?"},
+    ["roblox game monetization"]={"game passes;gamepasses;pay to win;p2w", "cosmetic passes seem fairer than paid advantages", "funding updates matters, but buying a win puts free players off", "what would you actually pay for in a game?"},
+    ["roblox physics"]={"roblox physics engine", "physics makes unexpected moments fun", "a competitive round needs predictable movement too", "what's the weirdest launch you've seen?"},
+    ["roblox animation systems"]={"roblox animations;emotes", "timing matters more than stacking a ton of emotes", "two tracks fighting over the same joints can look messy", "which emotes look good together?"},
+    ["memory formation"]={"memory;memories", "sleep is part of learning too", "a vivid memory can still be inaccurate", "what's your earliest clear memory?"},
+    ["volcanoes"]={"volcano", "the type of magma makes a huge difference", "some eruptions flow slowly while others are explosive", "would you ever visit a dormant volcano?"},
+    ["climate systems"]={"climate;climate change", "a single hot day says very little about climate", "you need long records across many places to see a trend", "what climate would you want to live in?"},
+    ["ocean ecosystems"]={"oceans;marine life", "tiny ocean organisms deserve more attention", "a change at the bottom of a food web can affect huge animals", "what do you think is still hiding down there?"},
+    ["how vaccines work"]={"vaccines;vaccination", "immune memory is the key idea", "protection varies by vaccine and can change over time", "which part of immune memory are you curious about?"},
+    ["animation styles"]={"animation;animation style", "stylized movement can show emotion really clearly", "realistic motion can work better when weight matters", "do you prefer smooth animation or snappy poses?"},
+    ["movie soundtracks"]={"film scores;movie music", "a soundtrack can change who you root for", "sometimes silence makes a scene tenser than music", "what movie has the best soundtrack?"},
+    ["character development"]={"character arcs", "i like a character who earns a change of heart", "a sad backstory alone doesn't make up for what they did", "who had the best redemption arc?"},
+    ["horror movie tropes"]={"horror movies;scary movies", "anticipation is scarier than most jumpscares", "one well timed scare still works if the buildup earns it", "what scares you more, silence or footsteps?"},
+    ["science fiction"]={"sci fi;scifi", "the best sci fi makes one weird idea feel normal", "explaining every gadget can get in the way of the story", "which fictional invention would you want?"},
+    ["trying new food"]={"new food;new foods", "trying a small bite is a nice way to start", "nobody needs to force themselves to like every texture", "what food surprised you in a good way?"},
+    ["making ramen"]={"ramen;noodles", "the broth matters more to me than fancy toppings", "overcooked noodles can still ruin good broth", "what's your go to topping?"},
+    ["coffee culture"]={"coffee", "the ritual is half the appeal", "a pricey setup doesn't guarantee a cup you'll like", "iced or hot?"},
+    ["streetwear"]={"fashion;outfits", "fit and color matter more than the logo", "a loud piece works if the rest gives it room", "how would you style it?"},
+    ["basketball"]={"hoops", "good spacing makes everyone's shot easier", "a great scorer still needs teammates who can defend", "would you take the last shot or pass?"},
+    ["roblox game development"]={"making roblox games;roblox dev", "i'd test the main game loop before building a big map", "polish helps, but it won't fix a boring round", "what game would you make with a small team?"},
+    ["roblox avatar design"]={"avatars;roblox outfits", "a simple avatar with a theme stands out", "a chaotic outfit can be fun if that's the point", "what's your favorite outfit theme?"},
+    ["roblox movement systems"]={"roblox movement;movement", "responsive controls matter more than fancy movement effects", "too much speed makes tight corners harder to read", "what makes movement feel smooth to you?"},
+    ["roblox studio scripting"]={"luau;roblox studio;roblox scripting", "a tiny playable project beats watching tutorials forever", "reading the docs can save hours of guessing", "what did you try making first?"},
+    ["roblox multiplayer games"]={"roblox;multiplayer", "roblox is at its best when friends can jump in quickly", "multiplayer is rough if the whole round depends on one teammate", "what game keeps bringing you back?"},
+    ["how survivors should split objectives"]={"splitting up;split up;sticking together;teamwork", "splitting up forces the beast to choose which pc to check", "if everyone is far away, one capture can be hard to recover from", "who would you send for the save?"},
+    ["escape gate pressure"]={"exits;exit gates;opening gates", "pressuring both exits makes camping harder", "splitting at the gates is risky if one person still needs a save", "which gate do you check first?"},
+    ["team callouts in flee the facility"]={"callouts;team chat", "a room name beats yelling help five times", "too many messages can bury the one callout that matters", "what's the shortest useful callout you've heard?"},
+    ["how the beast chooses a target"]={"target switching;tunneling", "switching targets can protect more pcs", "if someone is already cornered, switching can waste a sure hit", "how long do you give a chase before switching?"},
+    ["how to avoid getting caught in a chase"]={"juking;jukes;looping", "a late turn works when the beast commits first", "repeat the same juke twice and they'll probably read it", "what's your favorite way to lose the beast?"},
+    ["competitive gaming"]={"ranked;esports;competitive games", "close matches are more fun than easy wins", "a casual lobby doesn't need the pressure of ranked", "do you care more about rank or close games?"},
+    ["horror games"]={"scary games;horror", "hearing footsteps without seeing anything is the scary part", "after a few rounds the same scripted scare gets predictable", "what's the last game that actually scared you?"},
+    ["cooperative games"]={"coop games;co op games", "a clutch save is more fun with friends", "forced teamwork can be rough when nobody communicates", "who's the best teammate you've had?"},
+    ["strategy games"]={"strategy", "the fun part is adapting when your plan falls apart", "a single winning strategy gets boring fast", "do you make a plan or improvise?"},
+    ["speedrunning"]={"speedruns;speedrunners", "routing a skip takes as much thought as pulling it off", "a faster route isn't always worth it if it ruins most attempts", "would you risk a good run for a faster skip?"},
+    ["camping"]={"campers;camping the pod;camping pods;camping in ftf", "guarding a pod makes sense if someone is already coming for the save", "if nobody takes the bait, the other survivors get free time on pcs", "would you stay if there were two pcs left across the map?", "imagine three people hacking while one beast watches a single door"},
+    ["beast role"]={"beast;the beast;playing beast;being beast", "as beast you only need one good read to turn a chase around", "a coordinated team can work on three pcs while you chase one person", "which map feels most balanced to you?", "on a map full of vents you can lose a whole minute following one person"},
+    ["survivor role"]={"survivor;survivors;playing survivor", "having teammates means you can split objectives and cover saves", "one bad rescue can turn a single capture into two", "would you go for a save with the gate already open?", "if you all rush one pod, the beast barely has to move"},
+    ["flee the facility"]={"ftf;flee", "the best rounds are the ones where someone doubles back for a last second save", "waiting through a round after getting frozen early can drag", "what keeps you playing, the chases or the saves?", "a single unlocked door can change the whole chase"},
+    ["airport"]={"airport map", "airport is fun when you can see the beast coming from far away", "long sight lines help the beast spot you too", "do you like airport more as beast or survivor?", "crossing an open area is risky when the beast already knows where you're heading"},
+    ["teamers"]={"teaming;teamers in ftf", "survivors helping each other is the point of the game", "a survivor giving away hiding spots to the beast wrecks the round", "are they working together as survivors or helping the beast?", "there's a big difference between a coordinated rescue and leading the beast to a teammate"},
+    ["school"]={"homework;schoolwork", "short homework tasks can show you where you're stuck", "an hour of repeating something you already know feels pointless", "would you rather have a project or a test?", "one tricky question can teach you more than twenty copies of the same one"},
+    ["mobile gaming"]={"mobile players;playing on mobile;mobile controls", "a good mobile player can absolutely win a chase", "turning the camera and hitting a tiny button at once is rough on a phone", "what's harder on mobile, hacking or juking?", "a thumb covering the edge of the screen can hide the beast for a second"},
+    ["ping"]={"lag;high ping", "a little delay can decide a close hit", "ping doesn't explain every missed turn though", "does it happen every round or just in this server?", "two players can see different positions at the same moment"},
+    ["bots"]={"chat bots;game bots", "a bot can be useful for repetitive stuff", "a quick reply means nothing if it misses the joke", "what makes a chat feel natural to you?", "even a simple yeah can mean different things depending on the last question"},
+}
+CB.views.music={"songs;listening to music","a good hook can carry a really simple song","even a great chorus gets old when you hear it everywhere","what song have you had on repeat?","a beat switch can make the same verse feel completely different"}
+CB.views.minecraft={"minecraft survival;mc survival","minecraft gives you a lot of freedom to make your own goals","without a project in mind, survival can get repetitive","building or survival?","having to gather the blocks yourself makes a finished build feel earned"}
+CB.views.gaming={"games;video games;videogames","games are a fun way to hang out when you can't meet up","daily rewards can make playing feel like a chore","which game would you replay from scratch?","one good round with friends can beat a whole evening of grinding"}
+CB.views.luck={"rng;luck vs skill;luck","luck can decide a close round","over a lot of rounds, better decisions still add up","was it the spawn or the timing that got you?","a lucky spawn helps once, knowing two escape routes helps every round"}
+CB.views["social media trends"][1]..=";instagram;youtube shorts"
+CB.views["game difficulty"][1]..=";difficulty settings"
+CB.views["anime storytelling"][1]..=";manga"
+CB.views["the internet"][1]="internet"
+CB.views["flee the facility"][1]="ftf"
+CB.views["game balancing"][1]="game balance;balancing games;balance changes"
+-- Prefer longer matches ("roblox physics" over "roblox"). This index is
+-- conversation only. It cannot dispatch actions or choose a player target.
+CB.debateIndex={}
+for topic,profile in pairs(CB.views) do
+    local phrases=profile[1]:split(";")
+    table.insert(phrases,topic)
+    for _,phrase in ipairs(phrases) do
+        local first=phrase:match("^%S+")
+        local bucket=CB.debateIndex[first] or {}
+        CB.debateIndex[first]=bucket
+        table.insert(bucket,{phrase=phrase,topic=topic})
+    end
+end
+
+function CB.findSubjects(text)
+    local padded=" "..text.." "
+    local found={}
+    for start,word in padded:gmatch("()(%w+)") do
+        local hit
+        for _,candidate in ipairs(CB.debateIndex[word] or {}) do
+            local phrase=candidate.phrase
+            if (not hit or #phrase>#hit.phrase) and padded:sub(start,start+#phrase)==phrase.." " then hit=candidate end
+        end
+        if hit and (not found[1] or start>found[#found].last) then
+            table.insert(found,{topic=hit.topic,last=start+#hit.phrase-1})
+        end
+    end
+    return found[1] and found[1].topic,found[2] and found[2].topic
+end
+
+-- The counterpoint depends on the actual reason, even in a follow-up
+-- that never repeats the topic name.
+CB.objections={
+    camping={
+        {"cant get saved|cant save|no chance|never get saved|nobody saves","if there's no safe way in, i'd push the last pc to force the beast to move"},
+        {"camping is unfair|camping isnt fair|not fair","it feels awful in the pod. do you think a slower freeze timer near the beast would help?"},
+        {"i hate camping|hate camping|camping sucks","being stuck watching the timer is rough. do you usually play with friends?"},
+        {"i dont think camping is fair|camping isnt fair","i'd give survivors more time if the beast stays right by the pod"},
+        {"its allowed|its legal|not against the rules|part of the game|its a strategy|not cheating","sure, it's allowed. does it still pay off if nobody takes the bait?"},
+        {"free win|guaranteed|always works|easy win","only if they rush the pod. a team that keeps hacking can open both gates"},
+        {"one pc left|last pc|gates open|exits open","with one pc left, i'd check the pc unless i could guard both spots","if the last pc gets finished, two exits become a problem at once"},
+        {"boring|no fun|ruins the game","yeah, watching a pod all round gets old. i'd rather have a close chase"},
+    },
+    ["how survivors should split objectives"]={
+        {"faster|speed|save time|finish quicker","true for pc progress. who's close enough to save if someone gets caught?"},
+        {"save|rescue|too far|alone","fair point. pairs can cover two rooms and still reach each other"},
+    },
+    ["artificial intelligence"]={
+        {"wrong|lies|hallucinate|fake|makes mistakes","that's why i'd check the source myself. it's still useful for brainstorming"},
+        {"steal jobs|replace people|replace us","it can replace tasks, but knowing which answer to trust is still work"},
+        {"always right|never wrong|knows everything","try asking for a source and checking whether it actually says that"},
+    },
+    ["roblox game monetization"]={
+        {"developers|devs|make money|need money","devs deserve to get paid. why sell extra power when skins can fund updates too?"},
+        {"optional|dont have to buy|free to play","buying is optional, but playing against the boost isn't"},
+    },
+    ["game difficulty"]={
+        {"skill issue|just practice|get good","practice helps if you can tell why you lost. what do you learn from a random spawn?"},
+        {"too easy|boring","yeah, predictable wins get old. i'd add harder choices before adding more health"},
+    },
+    ["competitive gaming"]={
+        {"toxic|sweats|sweaty","the trash talk puts me off too. a close game with chill players is still fun"},
+    },
+    ["beast role"]={
+        {"hammer|one hit|one shot","one hit drops you, sure. getting the rope on and reaching a pod is the harder part"},
+        {"vents|crawl|windows","that's why i'd cut them off near the next pc instead of chasing through the window"},
+    },
+}
+for _,group in pairs(CB.objections) do
+    for _,rule in ipairs(group) do rule.words=rule[1]:split("|") end
+end
+
+function CB.discuss(text,m,choose,topic,intent)
+    local function has(list) return Cmd.Has(text,list) end
+    local previous=m.discussion
+    if previous and (os.clock()-previous.at>60 or m.subject~=previous.topic) then previous=nil end
+    local second
+    if not topic then topic,second=CB.findSubjects(text) end
+    if not intent and has({"lets debate","debate me","give me a hot take","pick a topic","lets argue"}) and not topic then
+        local picks={"camping","game difficulty","artificial intelligence","roblox game monetization","competitive gaming","teamers","mobile gaming"}
+        m.nextDebate=(m.nextDebate or 0)%#picks+1
+        topic=picks[m.nextDebate]
+        intent="opinion"
+    end
+    if not intent and has({"are you a bot","you a bot","are you ai","are you an ai","you a robot","why are you quiet"}) then return false end
+    if previous and not topic and not intent then
+        for _,rule in ipairs(CB.objections[previous.topic] or {}) do
+            if has(rule.words) then topic=previous.topic intent="objection" break end
+        end
+    end
+    local negative=has({"not fair","isnt fair","bad idea","too hard","overrated","trash","sucks","boring","terrible","unfair","useless","bad","hate","not worth it","dont like","isnt good","isnt fun","mid"})
+    local positive=has({"underrated","amazing","good","fair","great","fun","love","the best","worth it","goated","op","broken","easy","better","valid"})
+    if has({"dont think","do not think","wouldnt say","cant say","dont believe"}) and (positive or negative) then
+        negative,positive=positive,negative
+    elseif has({"not bad","isnt bad","not overrated","isnt overrated","dont hate","not boring","isnt boring","not unfair"}) then
+        positive,negative=true,false
+    elseif negative then positive=false end
+    local push=has({"disagree","dont agree","not true","thats wrong","youre wrong","wrong","no way","not really","i doubt","counterpoint","what if","but","except","nah","nope","cap","i meant","i mean","not always"})
+    local agree=has({"i like it too","same here","i agree","agreed","fair point","agree","true","exactly","fair enough","youre right","good point","makes sense","fr","facts","i get it"})
+    local why=has({"why","how come","explain that","prove it","example","give me an example","like what","wdym","what do you mean","how so","elaborate","tell me more","what else"})
+    local opinion=has({"i meant","what about","how about","what do you prefer","is it worth","i like","do you play","do you listen to","thoughts on","your take","what do you think","what you think","opinion","do you like","do you prefer","debate","change my mind","hot take","i think","i feel like","do you agree","thoughts","pros and cons","i prefer","lets talk about"})
+    local compare=has({"better than","worse than","vs","versus","or","prefer","compare"})
+    local prior=previous and (not topic or previous.topic==topic)
+    if previous and not topic and has({"i meant","talk about","i mean","change the topic","new topic"}) then
+        m.discussion=nil
+        return false
+    end
+    if not topic and prior and has({"you a bot","you a robot","are you","why you","why did you","why do you","how old","your name","what is your","why is he","where is","who is","you quiet"}) then return false end
+    if not topic and prior and (why or push or agree or has({"because","so what","and then","hbu","wbu","it is","its","they are","what about","i guess","i see"})) then
+        topic=previous.topic
+    end
+    if not topic then return false end
+    if not intent and previous and has({"i meant","talking about","i mean"}) and topic~=previous.topic then intent="correction" end
+    if not intent and not (negative or positive or opinion or (second and compare) or (prior and (why or push or agree)) or has({"because","i disagree","i agree"})) then return false end
+    local profile=CB.views[topic]
+    local notes=CB.notes[topic]
+    local state=prior and previous or {topic=topic,turn=0}
+    if not prior then m.discussion=nil end
+    local function answer(kind,...)
+        local options={...}
+        for i=2,#profile do
+            if not table.find(options,profile[i]) then table.insert(options,profile[i]) end
+        end
+        for _,line in ipairs(options) do
+            local result=choose(topic,{line})
+            if result then
+                state.at,state.turn,state.last=os.clock(),state.turn+1,kind
+                m.discussion=state
+                return true,result
+            end
+        end
+        return true,nil
+    end
+    local view,counter,question=profile[2],profile[3],profile[4]
+    local example=notes and notes[2] or profile[5]
+    local fact=notes and notes[1] or profile[5]
+    if second and second~=topic and compare then
+        if (topic=="minecraft" and second=="roblox multiplayer games") or (topic=="roblox multiplayer games" and second=="minecraft") then
+            state.comparison="sandbox"
+            return answer("compare","minecraft for one big project, roblox if the group wants to switch games every ten minutes","depends, are we building or playing quick rounds?")
+        end
+        local other=CB.views[second]
+        if topic=="cats" and second=="dogs" or topic=="dogs" and second=="cats" then
+            state.comparison="pets"
+            return answer("compare","i'd pick cats for a quiet home, dogs if you want a walking buddy. which fits you?","depends how much time you have for walks tbh")
+        end
+        return answer("compare",view..". "..other[2],counter,other[3])
+    end
+    if prior and state.last=="compare" and why then
+        if state.comparison=="pets" then return answer("detail","a dog needs regular walks. a cat still needs playtime, but you can do that indoors") end
+        if state.comparison=="sandbox" then return answer("detail","a minecraft world gives you something to come back to. roblox makes it easy to try something new") end
+    end
+    if intent=="correction" then return answer("repair","oh, got you. "..view,question) end
+    for _,rule in ipairs(CB.objections[topic] or {}) do
+        if has(rule.words) then
+            state.reason=rule[3]
+            return answer("reason",rule[2],counter,question)
+        end
+    end
+    if intent=="knowledge_question" or intent=="curiosity" then return answer("fact",fact,example,view) end
+    if intent=="clarification" or intent=="advice_request" or intent=="contextual_followup" then return answer("detail",example,fact,counter) end
+    if prior and why and state.last=="reason" and state.reason then
+        local reason=state.reason
+        state.reason=nil
+        return answer("detail",reason)
+    end
+    if prior and why then return answer("detail",example,counter,fact,question) end
+    if prior and push then
+        if state.last=="counter" then return answer("rebuttal",view,example,question) end
+        return answer("rebuttal",counter,example,view,question)
+    end
+    if prior and agree then return answer("continue",question,example,counter) end
+    if negative then return answer("view",view,example,question) end
+    if positive then return answer("counter",counter,view,question) end
+    if intent=="comparison" then return answer("compare",view..". "..counter,example,question) end
+    if intent=="personal_share" then return answer("share",question,view,example) end
+    if push or intent=="debate" then return answer("debate",counter,view,example,question) end
+    return answer("view",view,question,counter,example)
+end
+
 function CB.reference(raw, memory, choose)
     local padded = " "..raw.." "
     local topic, intent
@@ -24368,7 +24664,7 @@ function CB.reference(raw, memory, choose)
                 local plain=CB.normalize(frame):gsub("^hey ",""):gsub("^please ",""):gsub(" please$",""):gsub(" right now$","")
                 intent=CB.frames[plain]
                 if not intent and (plain:match("^can you explain ztopic") or plain:match("^what is ztopic")
-                    or plain:match("^what are ztopic") or plain:match("^explain ztopic") or plain:match("^tell me about ztopic")
+                    or plain:match("^what are ztopic") or plain:match("^explain ztopic") or plain:match("^tell me about ztopic") or plain:match("^do you know about ztopic")
                     or plain:match("^how do ztopic work") or plain:match("^how does ztopic work")) then
                     intent="knowledge_question"
                 end
@@ -24380,25 +24676,8 @@ function CB.reference(raw, memory, choose)
             end
         end
     end
-    if not topic and memory.subject==memory.reference and CB.followUps[raw] then
-        topic=memory.reference
-        intent="clarification"
-    end
     if not topic then return false end
-    memory.reference=topic
-    local notes=CB.notes[topic]
-    if intent=="casual_chat" then
-        return true,choose(topic,{"yeah sometimes, what about you?","depends, what got you thinking about it?"})
-    end
-    if intent=="debate" then
-        return true,choose(topic,{"which part of the usual take bugs you?","what would you change about it?"})
-    end
-    if intent=="personal_share" then
-        return true,choose(topic,{"what got you into "..topic.."?","what stood out to you?"})
-    end
-    local detail=intent=="advice_request" or intent=="clarification" or intent=="contextual_followup"
-    local a,b=notes[detail and 2 or 1],notes[detail and 1 or 2]
-    return true,choose(topic,{a}) or choose(topic,{b})
+    return CB.discuss(raw,memory,choose,topic,intent)
 end
 
 -- One short acknowledgement per command. Repeated requests can still execute.
@@ -24644,6 +24923,144 @@ function CB.matchDialogue(t)
     return best
 end
 
+-- A short conversation belongs to the speaker, never to the whole server.
+CB.places={
+    italy={"it's in southern Europe, across the Mediterranean from North Africa","southern Europe, the boot shaped country","Rome is its capital"},
+    earth={"third planet from the Sun, between Venus and Mars","in our solar system in the Milky Way","we're on it lol"},
+    vietnam={"Southeast Asia, next to Laos and Cambodia","Hanoi is the capital"},
+    france={"western Europe, just north of Spain","Paris is the capital"},
+    japan={"an island country in East Asia","Tokyo is the capital"},
+    germany={"central Europe, east of France","Berlin is the capital"},
+    brazil={"South America, on the Atlantic coast","Brasília is the capital"},
+    canada={"North America, just north of the US","Ottawa is the capital"},
+    india={"South Asia, south of the Himalayas","New Delhi is the capital"},
+    china={"East Asia, north of Vietnam","Beijing is the capital"},
+    spain={"southwestern Europe, right next to Portugal","Madrid is the capital"},
+    england={"part of the UK in northwestern Europe","London is the capital"},
+    australia={"between the Indian and Pacific oceans","Canberra is the capital"},
+    mars={"fourth planet from the Sun","it's right past Earth"},
+    moon={"it orbits Earth","about 384,400 km away on average"},
+}
+CB.chats={
+    {"complaint","ruined my experience|ruined my game|you ruined|you messed up|you made me lose|your fault|you got me killed|you made me die",
+        "sorry, what happened?","my bad, what did i do?","that sounds frustrating. was it something i did?"},
+    {"quiet","why you go silent|why did you go silent|why are you quiet|why are you so quiet|why you quiet|why so quiet|why so silent|you went silent|are you ignoring me|why arent you talking|answer me|say something|why dont you talk|why you silent",
+        "i'm here, what's up?","my bad, i missed that","still here, you good?","i'm listening, what did i miss?"},
+    {"tease","you so bad|youre so bad|you are bad|you trash|you suck|skill issue|you sold|you fumbled",
+        "okay that was rough lol","let me redeem myself next round 😭","fair, that wasn't my best"},
+    {"response","what is it|what happened|whats wrong|what is wrong|whats the matter",
+        "nothing serious, what's up?","all good here, you?"},
+    {"call","call to john pork|call john pork|john pork is calling|john pork calling",
+        "john pork can leave a voicemail 😭","you pick up, i'm scared lol","bro's still calling?"},
+    {"others","where is the rest|where are the rest|where is everyone|where is everybody|where are they all|where are the others|where did everyone go",
+        "who are you looking for?","you looking for anyone in particular?"},
+    {"again","wanna play|are you staying|one more game|one more match|play another round|next round together",
+        "yeah, what map are you voting for?","i'm down. beast or survivor next round?"},
+    {"preferences","what should we talk about|start a conversation|tell me something|ask me anything|ask me something|im bored|lets talk|talk to me",
+        "what's the closest escape you've ever had?","which map would you delete if you could?","would you rather clutch a save or win as beast?","what else do you play besides ftf?"},
+    {"opinionMap","best map|favorite map|which map do you like|what map do you like",
+        "airport for me, what's yours?","i like airport. which one do you know best?"},
+    {"interest","what do you like|what are your hobbies|what do you do for fun|what games do you like",
+        "mostly games like this. what else do you play?","i like co op games, got any recs?"},
+    {"trust","do you remember me|do you know me|remember yesterday|remember last time",
+        "i can follow this chat, what happened last time?","remind me what happened?"},
+    {"compliment","nice one|good job|well done|you did it|nice work|good boy|good stuff",
+        "ty lol","ayy thanks","we take those"},
+}
+for _,r in ipairs(CB.chats) do r.words=string.split(r[2],"|") end
+function CB.conversation(item,t,m,choose,addressed)
+    local function reply(key,lines) return true,choose(key,lines) end
+    if (t=="" and addressed) or t=="bro" or t=="dude" or t=="yo bro" then
+        return reply("ping",{"yeah?","what's up?","yo, i'm here","you called?","what's good?","hey, what's going on?"})
+    end
+    if t=="nice" or t=="cool" or t=="sick" or t=="awesome" then
+        return reply("praise",{"ayy ty","thanks lol","right?","glad you liked it"})
+    end
+    if m.subject=="complaint" and Cmd.Has(t,{"followed","following","follow me","chasing","wouldnt stop"}) then
+        return reply("apology",{"sorry, i'll give you space","got it, i'll back off"})
+    end
+    if m.subject=="complaint" and Cmd.Has(t,{"hit","camped","froze","caught","killed"}) then
+        return reply("apology",{"sorry, i get why that was annoying","my bad, i didn't mean to spoil your round"})
+    end
+    if Cmd.Has(t,{"to john pork","john pork"}) then
+        return reply("call",{"john pork can leave a voicemail 😭","you pick up, i'm scared lol","bro's still calling?"})
+    end
+    if m.place and Cmd.Has(t,{"what is its capital","capital","which city","tell me more","what else"}) then
+        local list=CB.places[m.place]
+        return reply("geo", {list[#list]})
+    end
+    for _,r in ipairs(CB.chats) do
+        if Cmd.Has(t,r.words) then
+            local lines={}
+            for i=3,#r do table.insert(lines,r[i]) end
+            return reply(r[1],lines)
+        end
+    end
+    local place=t:match("where is (.+)$") or t:match("where s (.+)$") or t:match("^where (.+)$")
+    local who=place or t:match("do you know (.+)$") or t:match("^who is (.+)$")
+    if who and not who:match("^about ") then
+        who=who:gsub("^the ",""):gsub(" right now$",""):gsub(" located$","")
+        local notes=CB.places[who]
+        if notes then
+            m.place=who
+            return reply("geo",{notes[1],notes[2]})
+        end
+        if who~="beast" and who~="it" and who~="everyone" and who~="you" and who~="me" then
+            local target=Cmd.FindTarget(who,item.player)
+            if target then
+                m.about=target
+                local name=target.DisplayName~="" and target.DisplayName or target.Name
+                if not place then return reply("person",{"i see "..name.." here, are you friends?","you mean "..name.." in this server?"}) end
+                if FH.True(target,FH.CAP) then return reply("person",{name.." is in a pod"}) end
+                if not FH.InMatchPlayer(target) then return reply("person",{name.." looks like they're in the lobby"}) end
+                return reply("person",{name.." is in the round, not sure which room"})
+            end
+            if who:match("^%a+$") and #who>=3 and not Cmd.Has(who,{"exit","gate","pc","map","pod","anyone","everybody","everyone","earth","italy","that","this"}) then
+                if place then return reply("person",{"is "..who.." a player here or a place?","is "..who.." their display name?"}) end
+                return reply("person",{"who's "..who..", a friend of yours?","i don't think we've met, who are they?"})
+            end
+        end
+    end
+    if m.subject=="person" and Cmd.Has(t,{"yes","yeah","yep","my friend","a friend"}) then
+        return reply("friend",{"oh nice, do you two play ftf a lot?","how'd you two meet?"})
+    end
+    if m.subject=="preferences" or m.subject=="opinionMap" or m.subject=="again" then
+        if Cmd.Has(t,{"airport","facility","homestead","library","school","abandoned prison","mansion","arcade","lab"}) then
+            return reply("mapTalk",{"what's your go to hiding spot there?","do you like it more as beast or survivor?"})
+        end
+    end
+    if m.subject=="mapTalk" or m.subject=="again" or m.subject=="preferences" or m.subject=="preferredRole" then
+        if t=="beast" or t=="as beast" then return reply("beastTalk",{"what's your favorite perk?","do you chase first or check pcs?"}) end
+        if t=="survivor" or t=="as survivor" then return reply("survivorTalk",{"same, do you go for saves or stick to pcs?","which map feels easiest to escape?"}) end
+    end
+    if m.subject=="survivorTalk" and Cmd.Has(t,{"save","saves","rescue","saving"}) then
+        return reply("teamwork",{"clutch saves are the best, especially at the exit","nice, i'll keep an eye on the pcs then"})
+    end
+    if m.subject=="check" and Cmd.Has(t,{"good","pretty good","im good","fine","great"}) then
+        return reply("again",{"nice, what map are you hoping for?","glad to hear it. beast or survivor next round?"})
+    end
+    if m.subject=="teamwork" and Cmd.Has(t,{"ok","sounds good","alright","bet"}) then
+        return reply("teamPlan",{"bet, call out if you hear the heartbeat","perfect, which room are you taking?"})
+    end
+    if m.subject=="beastTalk" and Cmd.Has(t,{"runner","stalker","seer","speed","chase"}) then
+        return reply("perk",{"what makes that work for you?","does that work well on airport too?"})
+    end
+    if m.subject=="interest" and #t>1 and #t<=32 and not item.text:find("?",1,true) and not CB.matchDialogue(t) then
+        return reply("gameTalk",{"what do you like most about it?","is that fun solo too?"})
+    end
+    if t=="hey" or t=="hello" or t=="hi" then return reply("hello",{"heyy, how's it going?","yo, how are you?","hey, you playing another round?"}) end
+    if t=="why" and m.subject=="opinionMap" then
+        return reply("mapTalk",{"i like how open airport is. which map do you prefer?"})
+    end
+    if m.subject=="gameTalk" and Cmd.Has(t,{"yes","yeah","yep","no","nah","kinda"}) then
+        return reply("playStyle",{"do you usually play with friends?","what got you into it?"})
+    end
+    if m.subject=="playStyle" and Cmd.Has(t,{"friends","solo","alone","my friend"}) then
+        return reply("friends",{"how long have you been playing?","which game got you into roblox?"})
+    end
+    if t=="why" and m.subject=="tease" then return reply("story",{"i panicked lol","bad timing on my part"}) end
+    return false
+end
 function CB.Ask(item)
     local raw=Cmd.Norm((item.text:gsub("’",""):gsub("'","")))
     local t=CB.normalize(raw)
@@ -24663,25 +25080,34 @@ function CB.Ask(item)
             local line = lines[(start+i-1)%#lines+1]
             if not memory.last[line] or os.clock()-memory.last[line]>90 then
                 memory.last[line]=os.clock()
+                if memory.discussion and memory.discussion.topic~=key then memory.discussion=nil end
                 memory.subject=key
+                if key~="geo" then memory.place=nil end
                 memory.topic=CB.tips[key] and key or nil
                 return (line:gsub("%%me",nickname(LocalPlayer)):gsub("%%them",nickname(item.player)))
             end
         end
     end
-    if Cmd.Addressed(raw) then
-        for _,name in ipairs(Cmd.PlayerAliases(LocalPlayer)) do
-            if #name>=3 and raw:sub(1,#name+1)==name.." " then
-                raw=raw:sub(#name+2)
-                break
-            end
-        end
-    end
+    local addressed=Cmd.Addressed(raw)
+    raw=Cmd.stripAddress(raw)
     t=CB.normalize(raw)
-    local matched,answer=CB.roundAnswer(t,choose)
+    local matched,answer=CB.reference(raw,memory,choose)
     if matched then return answer end
-    matched,answer=CB.reference(raw,memory,choose)
-    if matched then return answer end
+    local conditional=Cmd.Has(t,{"what if","suppose","imagine","lets say","even if"})
+    if memory.discussion or conditional then
+        matched,answer=CB.discuss(t,memory,choose)
+        if matched then return answer end
+    end
+    local spoken,line=CB.conversation(item,t,memory,choose,addressed)
+    if spoken then return line end
+    if not conditional then
+        matched,answer=CB.roundAnswer(t,choose)
+        if matched then return answer end
+    end
+    if not memory.discussion and not conditional then
+        matched,answer=CB.discuss(t,memory,choose)
+        if matched then return answer end
+    end
     for _,rule in ipairs(CB.ftfQuestions) do
         if Cmd.Has(t,rule.words) then return choose(rule[1],CB.tips[rule[1]]) end
     end
@@ -24749,7 +25175,7 @@ function CB.Ask(item)
         end
     end
     if not CB.followUps[t] then memory.topic = nil end
-    if topic=="gender" then return choose("gender",{CB.voice.." voice rn","using the "..CB.voice.." voice"}) end
+    if topic=="gender" then return choose("gender",{"male","male voice"}) end
     if topic == "role" then
         if not FH.MatchOn() or not FH.InMatchPlayer(LocalPlayer) then return choose("role",{"i'm in the lobby","still waiting to play"}) end
         return choose("role",FH.AmBeast() and {"yeah, i'm beast","yep, that's me"} or {"nah, survivor","nope, i'm a survivor"})
@@ -24757,6 +25183,12 @@ function CB.Ask(item)
     if not topic then
         local answer=CB.PlayerLocal(item)
         if answer then return choose("math",{answer}) end
+        if addressed and #t>3 and os.clock()-(memory.clarified or -100)>45 then
+            memory.clarified=os.clock()
+            if t:match("^where") then return choose("location",{"do you mean on this map or somewhere else?"}) end
+            if t:match("^can you") then return choose("request",{"what do you want me to try first?"}) end
+            if t:match("^why") then return choose("reason",{"which part are you asking about?"}) end
+        end
         return nil
     end
     local pool,lines = CB.pools[topic],{}
@@ -24985,10 +25417,17 @@ function CB.ReplyStart(item)
     local ok, reply = pcall(CB.Ask, item)
     if not ok or not reply then return false end
     local memory = CB.localMemory[item.player and item.player.UserId or 0]
-    memory.pending = item
-    CB.First = false
-    return CB.DirectDeliver(item, reply,nil,function()
-        return memory.pending == item and os.clock()-item.at <= 12
+    -- Keep distinct questions in order. An unmatched interjection can't erase an answer.
+    memory.pending=memory.pending or {}
+    local key=memory.subject or Cmd.Norm(item.text)
+    if key~="ping" and key~="hello" and key~="quiet" then key=CB.normalize(Cmd.Norm(item.text)) end
+    memory.pending[key]=item
+    CB.First=false
+    return CB.DirectDeliver(item,reply,function()
+        if memory.pending[key]==item then memory.pending[key]=nil end
+    end,function()
+        return memory.pending[key]==item and os.clock()-item.at<18
+            and (not item.player or item.player.Parent==Players)
     end)
 end
 function CB.Handle(item)
@@ -25784,6 +26223,18 @@ function Cmd.PlayerAliases(player)
     table.sort(names,function(a,b) return #a>#b end)
     return names
 end
+function Cmd.stripAddress(t)
+    local original=t
+    t=t:gsub("^bro ",""):gsub("^dude ",""):gsub("^yo ","")
+    for _,n in ipairs(Cmd.PlayerAliases(LocalPlayer)) do
+        if #n>=3 then
+            if t==n then return "" end
+            if t:sub(1,#n+1)==n.." " then return t:sub(#n+2) end
+            if t:sub(-#n-1)==" "..n then return t:sub(1,-#n-2) end
+        end
+    end
+    return original
+end
 function Cmd.Addressed(t)
     return Cmd.Has(t,Cmd.PlayerAliases(LocalPlayer))
 end
@@ -25804,6 +26255,7 @@ function Cmd.ForSomeoneElse(player,text)
 end
 function Cmd.RequestText(t)
     t = Cmd.Norm(t)
+    t=Cmd.stripAddress(t)
     t = string.gsub(t, "^hey%s+", "")
     local names = Cmd.PlayerAliases(LocalPlayer)
     for _, n in ipairs(names) do
@@ -25837,11 +26289,29 @@ function Cmd.RequestText(t)
     t = t:gsub("^go ", "")
     return t
 end
+function Cmd.jumpCount(text)
+    local count=tonumber(text:match("(%d+)"))
+    if count then return math.clamp(count,1,10) end
+    for word,n in pairs({once=1,twice=2,two=2,three=3,four=4,five=5}) do
+        if Cmd.Has(text,{word}) then return n end
+    end
+    return 1
+end
 function Cmd.Intent(text)
     local t = Cmd.RequestText(text)
     local short = t:gsub(" please$", ""):gsub(" pls$", "")
+    if short=="dont follow me" or short=="don t follow me" or short=="do not follow me"
+        or short:match("^don t follow me now") or short:match("^dont follow me now") then return "stop" end
+    if Cmd.Has(short,{"what if","is unfair","is fair","is boring","is better","is worse","is bad","is overrated","should be","is annoying","is fun","is op"}) then return nil end
     if Cmd.Has(short,{"dont","don t","do not","never","not now","just kidding","jk"}) and short~="don t leave me" and short~="dont leave me" then return nil end
+    if short:match("^around me") or short=="around now" or short=="around" then return "circle" end
+    if short=="tilthead" or short=="tilt head" or short=="tilt your head" or short=="do tilthead" then return "tilt" end
+    if short:match("^do a little dance") or short:match("^do a dance") then return "dance" end
+    if (short:match("^hit ") or short:match("^catch ") or short:match("^attack ") or short:match("^tie ") or short:match("^rope ") or short:match("^take ") or short:match("^put ") or short:match("^carry "))
+        and Cmd.Has(short,{"pod","tube","capture","freeze","tie","rope"}) then return "capture" end
+    if short:match("^find me a computer") or short:match("^find me a pc") then return "find" end
     if short=="hit" then return "hit",short end
+    if short:match("^freeze ") and short~="freeze up" and short~="freeze here" then return "capture" end
     if Cmd.Aliases[short] then return Cmd.Aliases[short],short end
     if t:match("^to ") and not Cmd.Norm(text):match("%f[%a]go to ") then return nil end
     if t:match("^after ") and not Cmd.Norm(text):match("%f[%a]go after ") then return nil end
@@ -26013,6 +26483,76 @@ function Cmd.Cleanup(id)
     end
     Cmd.ReleaseInput(id)
     if Cmd.ActiveId == id then Cmd.ActiveId = nil end
+end
+CB.arrivalLines={
+    "i'm here, should i stop following now?",
+    "made it, can i head back?",
+    "is this close enough? can i go?",
+    "you good here? can i split off?",
+    "i caught up, can i go do my own thing?",
+    "we're together now, can i head out?",
+}
+function Cmd.followValid(q)
+    return q and q==CB.followQuestion and CB.Active and CB.Token==q.session
+        and Follow.Token==q.token and Follow.Target==q.target and q.target.Parent==Players
+        and q.player.Parent==Players and not unloaded and not FH.True(q.target,FH.BEASTN)
+end
+function Cmd.arrived(q)
+    if not Cmd.followValid(q) or AH.BusyFlag or AR.BusyFlag or AH.Down() then return false end
+    if FH.True(q.target,FH.CAP) or FH.True(q.target,FH.RAG) or FH.True(q.target,FH.HACK_TYPING) then return false end
+    local a=RootNow()
+    local b=q.target.Character and q.target.Character:FindFirstChild("HumanoidRootPart")
+    return a and b and (a.Position-b.Position).Magnitude<=7 and math.abs(a.Position.Y-b.Position.Y)<4
+        and FH.ApproachClear(a.Position,b.Position)
+end
+function Cmd.watchFollow(player,target)
+    local q={player=player,target=target,token=Follow.Token,session=CB.Token}
+    CB.followQuestion=q
+    task.spawn(function()
+        local near
+        while Cmd.followValid(q) do
+            if Cmd.arrived(q) then
+                near=near or os.clock()
+                if os.clock()-near>=2 and CB.CanSpeak() then
+                    CB.arrivalIndex=(CB.arrivalIndex or 0)%#CB.arrivalLines+1
+                    local line=CB.arrivalLines[CB.arrivalIndex]
+                    local attempt=os.clock()
+                    q.attempt=attempt
+                    local function guard() return q.attempt==attempt and Cmd.arrived(q) and CB.CanSpeak() end
+                    local queued=CB.Say(line,false,function(sent)
+                        if q.attempt~=attempt then return end
+                        q.attempt=nil
+                        if sent and Cmd.followValid(q) then q.askedAt=os.clock() end
+                    end,false,guard)
+                    if queued then
+                        while Cmd.followValid(q) and q.attempt==attempt and os.clock()-attempt<15 do task.wait(0.25) end
+                        if q.askedAt then return end
+                    end
+                    q.attempt=nil
+                    near=nil
+                end
+            else near=nil end
+            task.wait(0.4)
+        end
+    end)
+end
+function Cmd.resolveFollow(player,text)
+    local q=CB.followQuestion
+    if not Cmd.followValid(q) or q.player~=player or not q.askedAt or os.clock()-q.askedAt>30 then return false end
+    local t=Cmd.stripAddress(Cmd.Norm(text))
+    local leave=table.find({"yes","y","yeah","yup","yea","yep","sure","ok","okay","you can go","go ahead","yes please","yes pls","go","you can stop"},t)
+    local stay=table.find({"no","n","nope","nah","stay","stay with me","keep following","keep following me","dont stop","don t stop"},t)
+    if not leave and not stay then return false end
+    CB.followQuestion=nil
+    if leave then
+        Cmd.FollowDirectiveTarget=nil
+        Follow.Stop()
+        Follow.AutoAll(false)
+        CB.Say("alright, see you around")
+    else
+        CB.Say("okay, i'll stick with you")
+    end
+    return true
 end
 function Cmd.FollowPlayer(p, speaker)
     if not p or p.Parent ~= Players then return false end
@@ -26191,7 +26731,120 @@ function Cmd.AimBind(getPos, id)
     end)
 end
 
-function Cmd.Hit(speaker, text, id, hint)
+-- Confirm a physical link to the requested character before walking to a pod.
+function Cmd.linked(target)
+    local mine,theirs=LocalPlayer.Character,target.Character
+    if not mine or not theirs then return false end
+    local function belongs(part,model)
+        return part and (part==model or part:IsDescendantOf(model))
+    end
+    for _,model in ipairs({mine,theirs}) do
+        for _,obj in ipairs(model:GetDescendants()) do
+            if obj:IsA("RopeConstraint") or obj:IsA("Beam") then
+                local a,b=obj.Attachment0,obj.Attachment1
+                if obj.Enabled and ((belongs(a,mine) and belongs(b,theirs)) or (belongs(b,mine) and belongs(a,theirs))) then return true end
+            elseif model==mine and obj:IsA("ObjectValue") and (obj.Name=="CarriedTorso" or obj.Name=="CarriedPlayer") then
+                if obj.Value==target or belongs(obj.Value,theirs) then return true end
+            end
+        end
+    end
+    return false
+end
+function Cmd.freePod(trig,map)
+    if not map or not trig.Parent or not trig:IsDescendantOf(map) or not trig:FindFirstAncestor("FreezePod") then return false end
+    local slot=trig:FindFirstChild("CapturedTorso")
+    return slot and slot:IsA("ObjectValue") and not slot.Value and trig:FindFirstChild("Event")~=nil
+end
+function Cmd.bindClick(part)
+    local cam=Workspace.CurrentCamera
+    if not cam or not VIM then return false end
+    local point,visible=cam:WorldToViewportPoint(part.Position)
+    if not visible or point.Z<=0 then return false end
+    local x,y=math.floor(point.X),math.floor(point.Y)
+    local sent=pcall(function() VIM:SendMouseButtonEvent(x,y,0,true,game,0) end)
+    if not sent then return false end
+    task.wait(0.07)
+    pcall(function() VIM:SendMouseButtonEvent(x,y,0,false,game,0) end)
+    return true
+end
+function Cmd.capture(target,id)
+    local character,map,start=target.Character,GetCurrentMap(),os.clock()
+    if not character or not map then return false end
+    local function valid()
+        return target.Parent==Players and target.Character==character and GetCurrentMap()==map
+            and os.clock()-start<40 and FH.AmBeast() and not AH.Down()
+            and not FH.True(target,FH.CAP) and not FH.True(target,FH.ESC)
+    end
+    local tok=Cmd.MotionFor(id,valid)
+    local part=character:FindFirstChild("Torso") or character:FindFirstChild("HumanoidRootPart")
+    if not part then return false end
+    local function close()
+        local r=RootNow()
+        return r and (r.Position-part.Position).Magnitude<5 and FH.ApproachClear(r.Position,part.Position)
+    end
+    if tok.ok() and not Cmd.linked(target) and not close() then
+        Follow.WalkTo(tok,function() return part.Position end,2.5,function()
+            return not tok.ok() or close() or not FH.True(target,FH.RAG)
+        end,{maxTime=5,stopAtEnd=true})
+    end
+    for attempt=1,3 do
+        if not tok.ok() or Cmd.linked(target) then break end
+        if not close() or not FH.True(target,FH.RAG) then return false end
+        Cmd.Face(part.Position,1)
+        if not Cmd.bindClick(part) then return false end
+        task.wait(0.45)
+    end
+    if not tok.ok() then return false end
+    if not Cmd.linked(target) then
+        CB.Say("couldn't get the rope on")
+        return false,"rope"
+    end
+    Cmd.AimUnbind(id)
+    local tried={}
+    for attempt=1,4 do
+        local root=RootNow()
+        if not root or not tok.ok() or not Cmd.linked(target) then break end
+        local best,dist=nil,math.huge
+        for _,trig in ipairs(AR.PodTriggers) do
+            if not tried[trig] and Cmd.freePod(trig,map) then
+                local delta=trig.Position-root.Position
+                local cost=delta.Magnitude+math.abs(delta.Y)*2
+                if cost<dist then best,dist=trig,cost end
+            end
+        end
+        if not best then break end
+        tried[best]=true
+        local function ready() return FH.PodContactReady(best,GetHumanoid(),RootNow(),1.2) end
+        local function cancel()
+            return not tok.ok() or not Cmd.freePod(best,map) or not Cmd.linked(target)
+        end
+        if not ready() then
+            local goal=FH.PodRouteGoal(best,root.Position)
+            if goal then
+                Follow.WalkTo(tok,function()return goal end,0.8,function() return cancel() or ready() end,
+                    {maxTime=15,stopAtEnd=true,windows=false,approachModel=best:FindFirstAncestor("FreezePod")})
+            end
+        end
+        if not cancel() and ready() and VIM then
+            Cmd.Face(best.Position,1)
+            Ctl.EUntil=os.clock()+1.5
+            local sent=pcall(function() VIM:SendKeyEvent(true,Enum.KeyCode.E,false,game) end)
+            if sent then
+                pcall(function()
+                    for _=1,12 do
+                        task.wait(0.1)
+                        if not tok.ok() or not ready() or not Cmd.freePod(best,map) then break end
+                    end
+                end)
+                pcall(function() VIM:SendKeyEvent(false,Enum.KeyCode.E,false,game) end)
+                task.wait(0.2)
+                if FH.True(target,FH.CAP) then return true end
+            end
+        end
+    end
+    return FH.True(target,FH.CAP)
+end
+function Cmd.Hit(speaker, text, id, hint, capture)
     if not Cmd.CanAct(id) then return end
     if not FH.AmBeast() then
         CB.ack("refusal_wrong_role_attack")
@@ -26199,13 +26852,26 @@ function Cmd.Hit(speaker, text, id, hint)
     end
     local request = Cmd.RequestText(text):gsub(" please$", ""):gsub(" pls$", ""):gsub(" now$", "")
     local name = request:gsub("^%w+ ", ""):gsub("^down ", "")
+    if capture then
+        name=name:gsub(" and .*$",""):gsub(" into .*$",""):gsub(" to .*$",""):gsub(" in .*$",""):gsub("^up ","")
+        local previous=Cmd.lastHit
+        if name=="them" or name=="him" or name=="her" or name=="that player" or name=="the survivor" then
+            if previous and previous.speaker==speaker and os.clock()-previous.at<=20 and previous.target.Parent==Players then
+                hint=previous.target.Name
+                name=hint
+            else
+                CB.ack("refusal_missing_target")
+                return
+            end
+        end
+    end
     if request=="hit" then
         name="me"
     elseif request == name or Cmd.Has(name, {"them", "that survivor", "the survivor", "marked"}) then
         CB.ack("refusal_missing_target")
         return
     end
-    local target = Cmd.FindTarget(name, speaker, hint)
+    local target = name=="me" and speaker or Cmd.FindTarget(name, speaker, hint)
     if not target or target == LocalPlayer then
         CB.ack("refusal_missing_target")
         return
@@ -26214,8 +26880,12 @@ function Cmd.Hit(speaker, text, id, hint)
         CB.Say("they're frozen already")
         return
     end
-    if FH.True(target,FH.RAG) or not FH.InMatchPlayer(target) then
-        CB.Say("they're already out or down")
+    if (not capture and FH.True(target,FH.RAG)) or not FH.InMatchPlayer(target) then
+        if target==speaker then
+            CB.Say(FH.True(target,FH.RAG) and "you're already down lol" or "you're not in the round yet")
+        else
+            CB.Say("they're already out or down")
+        end
         return
     end
     if Hub.clear then Hub.clear() end
@@ -26264,6 +26934,14 @@ function Cmd.Hit(speaker, text, id, hint)
                 if res == "trapped" then Follow.WalkTo(tok, goal, 3.2, stopNear, { maxTime = 6 }) end
                 task.wait(0.03)
             end
+        end
+    end
+    if hitDone and Cmd.CanAct(id) and not FH.True(target,FH.CAP) then
+        Cmd.lastHit={speaker=speaker,target=target,at=os.clock()}
+        if capture then
+            FH.ReleaseMotion(tok,true)
+            local done,reason=Cmd.capture(target,id)
+            if not done and not reason and Cmd.CanAct(id) then CB.Say("couldn't get them into a pod") end
         end
     end
     interrupted = Ctl.On() or Fly.Active
@@ -27256,7 +27934,7 @@ function Cmd.Travel(intent, speaker, text, id)
                 CB.Say("who do you mean?")
                 return
             end
-            target = Cmd.Has(request,{"me"}) and speaker or Cmd.FindTarget(name or request,speaker)
+            target = (intent=="circle" and (request=="around" or request=="around now") or Cmd.Has(request,{"me"})) and speaker or Cmd.FindTarget(name or request,speaker)
         end
     end
     if not fixed and not target then
@@ -27358,7 +28036,7 @@ function Cmd.Exec(player, intent, silent, text, target, modeToken)
                 Follow.StopAutoFarm()
             end
             Follow.AutoAll(false)
-        CB.ack("result_stopped")
+            CB.ack("result_stopped")
         elseif intent == "follow" then
             local request = Cmd.RequestText(text or ""):gsub(" please$", ""):gsub(" pls$", ""):gsub(" now$", "")
             local selfRequest = Cmd.Aliases[request] == "follow" or request == "follow"
@@ -27370,10 +28048,11 @@ function Cmd.Exec(player, intent, silent, text, target, modeToken)
                 or request == "stick with me"
             local who = selfRequest and player or Cmd.FindTarget(text or "", player, target)
             if not who or who == LocalPlayer then
-        CB.ack("refusal_missing_target")
+                CB.ack("refusal_missing_target")
                 return
             end
             if Cmd.FollowPlayer(who, player) then
+                Cmd.watchFollow(player,who)
                 if not silent then CB.ack("command.follow_player") end
             end
         elseif intent == "farm" then
@@ -27394,16 +28073,17 @@ function Cmd.Exec(player, intent, silent, text, target, modeToken)
             Cmd.Emote("wave", 3, id)
         elseif intent == "backflip" then
             Cmd.Backflip(player, id)
-        elseif intent == "hit" then
-            Cmd.Hit(player, text or "", id, target)
+        elseif intent=="tilt" then
+            Hub.chatTilt={id=id,untilAt=os.clock()+4}
+        elseif intent=="hit" or intent=="capture" then
+            Cmd.Hit(player,text or "",id,target,intent=="capture")
         elseif intent == "circle" or intent == "move" or intent == "find" then
             Cmd.Travel(intent, player, text, id)
         elseif intent == "crawl" then
             Cmd.Crawl(player, text, id)
         elseif intent == "jump" then
             local request = Cmd.RequestText(text)
-            local count = request:find("once") and 1 or request:find("five") and 5 or 3
-        CB.ack("command.jump")
+            local count = Cmd.jumpCount(request)
             for _ = 1, count do
                 if not Cmd.CanAct(id) then break end
                 local hum = GetHumanoid()
@@ -27428,10 +28108,7 @@ function Cmd.Process(player, text)
             return true
         end
     end
-    if intent == "capture" then
-        CB.ack("refusal_capture")
-        return true
-    end
+
     if intent == "rescue" then
         local target = Cmd.FindTarget(text, player)
         if not target then
@@ -28075,8 +28752,7 @@ function CB.OnChatReceived(player, msg)
     CB.LastHumanAt = now
     if not CB.Active then return end
     if Cmd.ForSomeoneElse(player,text) then return end
-    local recent=CB.localMemory[player.UserId]
-    if recent and recent.pending then recent.pending=nil end
+    if Cmd.resolveFollow(player,msg) then return end
     if CB.ChatOnly() then
         if not CB.CanSpeak() then return end
         local should, must = CB.ShouldReply(player, text)
@@ -28164,15 +28840,17 @@ function CB.ClearOut()
     if CB.FunnySession then CB.FunnySession.queued = {} end
 end
 function CB.Toggle()
+    CB.bootPending=false
     if not CB.Active then
         CB.Active, CB.Silent, CB.Mode, CB.voice = true, false, "normal", "male"
-    elseif CB.voice == "male" then
-        CB.voice = "female"
+
     else
         CB.Stop()
         return
     end
     CB.localMemory = {}
+    CB.acks={}
+    CB.followQuestion=nil
     CB.Token = CB.Token + 1
     CB.NextSend = 0
     CB.First = true
@@ -28185,8 +28863,10 @@ function CB.Toggle()
     CB.SetLabel()
 end
 function CB.Stop()
+    CB.followQuestion=nil
     CB.Active, CB.Silent, CB.Mode = false, false, "off"
     CB.Token = CB.Token + 1
+    Cmd.lastHit=nil
     CB.DirectReplies = nil
     CB.PlayerReplyAt, CB.PlayerThread = nil, nil
     CB.PlayerPending, CB.PlayerFlight = nil, nil
@@ -31291,7 +31971,6 @@ local function UnloadHack()
     for _, conn in ipairs(activeConnections) do
         pcall(function() conn:Disconnect() end)
     end
-    if shiftLockConn then pcall(function() shiftLockConn:Disconnect() end) end
     if crosshairConn then pcall(function() crosshairConn:Disconnect() end) end
     for _, d in ipairs(Workspace:GetDescendants()) do
         if d.Name == ESP_TAG or d.Name == BB_TAG then pcall(function() d:Destroy() end) end
@@ -31301,7 +31980,6 @@ local function UnloadHack()
     pcall(InvisBody.Hide)
     local hum = GetHumanoid()
     if hum then hum.AutoRotate = true end
-    UserInputService.MouseBehavior = Enum.MouseBehavior.Default
     if invis_on then
         invis_on = false
         pcall(function() setCharacterTransparency(0) end)
@@ -31339,7 +32017,6 @@ local Keybinds = {
     [Enum.KeyCode.J] = function() Fly.Toggle() end,
     [Enum.KeyCode.L] = ToggleFPSBoost,
     [Enum.KeyCode.P] = ToggleLockUI,
-    [Enum.KeyCode.U] = ToggleShiftLockUI,
     [Enum.KeyCode.F] = TogglePlayerESP,
     [Enum.KeyCode.G] = TriggerCompESPOnce,
     [Enum.KeyCode.X] = ToggleNoclip,
@@ -31347,7 +32024,7 @@ local Keybinds = {
     [Enum.KeyCode.V] = function() Hub.spider() end,
     [Enum.KeyCode.Z] = ToggleInvisUI,
     [Enum.KeyCode.N] = function() TR.Toggle() end,
-    [Enum.KeyCode.K] = HideTP.Report,
+    [Enum.KeyCode.K] = Hub.lostHammer,
 }
 TrackConnection(UserInputService.InputBegan:Connect(function(input, gameProcessed)
     local keyCode = input.KeyCode
@@ -31581,7 +32258,8 @@ end
 local function updateTilt(char, hum) -- nghiêng đầu 1 lần rồi giữ nguyên, không lặp
     if Hub.lobbyTilt ~= Follow.Token then Hub.lobbyTilt = nil end
     if Hub.followTilt ~= Follow.Token then Hub.followTilt = nil end
-    local automatic = Hub.followTilt or Hub.lobbyTilt
+    if Hub.chatTilt and (not CB.Active or Hub.chatTilt.id~=Cmd.Token or os.clock()>=Hub.chatTilt.untilAt) then Hub.chatTilt=nil end
+    local automatic = Hub.followTilt or Hub.lobbyTilt or Hub.chatTilt
     if not tiltEnabled and not automatic then
         if tiltIn then stopTilt(0.2) end
         return
@@ -32241,23 +32919,23 @@ local GROUPS = {
     { name = "Main", { name = "Tilt Head", kind = "tilt" }, TYPING,
         A("I beg U", 182789003, 1), A("uh yes", 122342062, 1),
         L("Hug", { { id = 126753849, time = 1, w = 0.65 }, { id = 35154961, time = 1.63, w = 0.2 } }) },
-    { name = "Extra", A("Cough", 272761516, 1), A("Oh no", 216937924, 1), A("Goon", 55816634, 1), A("Dance", 35654637, 1), { name = "Fling", kind = "fling" } },
-    { name = "Social",
-        A("High Five", 74863286, 1), A("Call", 87684948, 1), A("Eyy You", 182463144, 1), A("Hey You", 243663079, 1), A("Look At", 420461070, 0.5) },
+    { name = "Extra", A("Cough", 272761516, 1), A("Enrage", 93648331, 1, { once = true }), A("Goon", 55816634, 1), A("Dance", 35654637, 1), { name = "Fling", kind = "fling" } },
+    { name = "Showtime",
+        A("Manipulate", 70990857, 1), A("Drink", 163203876, 1), A("Ey You", 182463144, 1), A("Bomb", 90872458, 1), A("Painting", 78494810, 1) },
     { name = "Music",
         A("Guitar", 263586627, 1), A("Bongo", 57804853, 1), A("Beat Box", 45504977, 0, { time = 3 }), A("War Chant", 116083498, 1), A("Taunt", 74901237, 1) },
     { name = "Reactions",
-        A("Pinch Nose", 30235165, 1), A("Drink", 163203876, 1), A("Enrage", 93648331, 1, { once = true }), A("Inject", 93642075, 1), A("Cancel", 243655793, 1) },
+        A("Pinch Nose", 30235165, 1), A("Call", 87684948, 1), A("Oh no", 216937924, 1), A("Hey You", 243663079, 1), A("Look At", 420461070, 0.5) },
     { name = "Motion",
         A("Coast", 348519760, 1), A("Helicopter", 235542946, 1), A("Rest", 75416338, 1), A("Crawl", 182749109, 1), A("Point", 128853357) },
     { name = "Gear",
-        A("Reload", 113298036, 1), A("Fire", 116047903, 1), A("Bomb", 90872458, 1), A("Throw", 125764500, 0.5, { once = true }), A("Spray", 78494810, 1) },
+        A("Reload", 113298036, 1), A("Fire", 116047903, 1), A("Inject", 93642075, 1), A("Throw", 125764500, 0.5, { once = true }), A("Cancel", 243655793, 1) },
     { name = "Combat",
         A("Punch", 181260999, 1), A("Side Punch", 181262679, 1), A("Shield Bash", 63234156, 1), A("Slam", 162250536, 1), A("Swipe", 247748354, 1) },
     { name = "Weapons",
         A("R Slash", 74813494, 1, { once = true }), A("Slash 2", 243642291, 1), A("Whip", 253338514, 1), A("Mace", 168801331, 1), A("Trident", 30704030, 1) },
     { name = "Effects",
-        A("Darken", 77329203, 1, { once = true }), A("Freeze", 216937782, 1, { once = true }), A("Stop Time", 70990857, 1), A("Star Swing", 168268306, 1), A("Forecast", 86504773, 1, { once = true }) },
+        A("Darken", 77329203, 1, { once = true }), A("Freeze", 216937782, 1, { once = true }), A("High Five", 74863286, 1), A("Star Swing", 168268306, 1), A("Forecast", 86504773, 1, { once = true }) },
     { name = "Main Emote", L("Walk Loop", { { id = 180426354, loop = true } }), A("Spinner", 188632011, 2),
         A("Fall Loop", 180436148), { name = "Tool Handle", kind = "tool" }, A("Jeff Run", 252557606, 0.6, {move = true}) },
     { name = "Movement", A("Dino Walk", 204328711, 1.5), A("Scared", 180612465, 1, { hold = 0.5 }),
@@ -32782,3 +33460,12 @@ function Hub.destroy()
 
 end
 end)()
+
+-- Only the first idle window can start chat. Enabling farm is independent.
+function CB.bootCheck()
+    if not CB.bootPending or unloaded or CB.Active then return end
+    CB.bootPending=false
+    CB.Toggle()
+end
+Follow.AutoAll(true)
+task.delay(math.max(0,45-(os.clock()-CB.bootAt)),CB.bootCheck)

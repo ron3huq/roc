@@ -1,10 +1,21 @@
+local function runV5Tests()
 LocalPlayer.Name="TANGO_MANGLE1360S" LocalPlayer.DisplayName="TANGO_MANGLE1360S"
 local function key(name)
     UserInputService.InputBegan.callback({KeyCode=Enum.KeyCode[name]},false)
 end
 local p=node({Name="Alex",DisplayName="Alex",UserId=2,Parent=Players})
 Players.GetPlayers=function() return {LocalPlayer,p} end
-key("Five")
+assert(Follow.AutoFarm and AH.Active and AR.Active)
+CB.bootInput({UserInputType=Enum.UserInputType.MouseMovement})
+assert(CB.bootPending)
+CB.bootInput({UserInputType=Enum.UserInputType.Keyboard,KeyCode=Enum.KeyCode.P})
+CB.bootCheck()
+assert(not CB.Active and not CB.bootPending)
+-- Recreate a fresh launch with no keyboard input.
+CB.bootPending=true
+key("Zero")
+assert(not Follow.AutoFarm and not CB.Active)
+CB.bootCheck()
 assert(CB.Active and CB.voice=="male")
 assert(Cmd.Addressed("hello tango") and not Cmd.Addressed("hello tom"))
 assert(CB.ReplyWaitDuration("hi")==3 and CB.ReplyWaitDuration(string.rep("a",100))==5)
@@ -12,7 +23,11 @@ CB.OnChat(p,"hello tango")
 local first=CB.DirectReplies.queue[1]
 assert(first and first.guard())
 CB.OnChat(p,"u good?")
-assert(not first.guard() and CB.DirectReplies.queue[2].guard())
+assert(first.guard() and CB.DirectReplies.queue[2].guard())
+CB.OnChat(p,"umm")
+assert(first.guard() and CB.DirectReplies.queue[2].guard())
+CB.OnChat(p,"bro tango do you know where is italy?")
+assert(CB.DirectReplies.queue[3].text:find("Europe") and CB.DirectReplies.queue[3].guard())
 CB.localMemory={}
 local replies={}
 for _,q in ipairs({"hello tango","u good?","how old are u","whaat are u talking about","what can u do","what are u talking","are u a bot","u dont understand what i say","u good?"}) do
@@ -79,15 +94,56 @@ do
     assert(#spoken==1 and Cmd.Token==token and not Follow.Target)
     FH.MatchOn,CB.PlayerRepValue,FH.True,CB.Say=match,stat,check,say
     assert(Cmd.Intent("hit")=="hit")
-    assert(not Cmd.Intent("hit Alex jk") and not Cmd.Intent("don't follow me"))
+    assert(not Cmd.Intent("hit Alex jk") and Cmd.Intent("don't follow me")=="stop")
+    CB.localMemory={}
+    for _,q in ipairs({"tango?", "bro tango you so bad","what is it tango","nice","dude tango","why u go silent dude",
+        "do you know that yesterday u ruined my experience?", "where is the rest people", "where is blair",
+        "do you know blair?", "where is the earth","can u call to john pork", "why are u quiet"}) do
+        assert(ask(q),q)
+    end
+    assert(ask("bro tango do you know where is italy?"):find("Europe"))
+    assert(ask("what is its capital?"):find("Rome"))
+    assert(ask("how are u") and ask("good"):find("?") and ask("survivor"))
+    for q,intent in pairs({
+        ["go around now"]="circle",["go around me"]="circle",["tango jump 2x"]="jump",
+        ["can u tilthead?"]="tilt",["do a little dance for me"]="dance",["dont follow me now"]="stop",
+        ["can u find me a computer"]="find",["find me a computer pls tango"]="find",
+        ["hit Alex and tie them up and take them to a tube"]="capture",
+        ["tie Alex up and put him in a pod"]="capture",
+    }) do assert(Cmd.Intent(q)==intent,q) end
+    assert(Cmd.jumpCount("jump 2x")==2 and Cmd.jumpCount("jump twice")==2)
+    CB.localMemory={}
+    assert(ask("camping is unfair"):find("pod"))
+    assert(ask("nah it's allowed"):find("allowed"))
+    assert(ask("what if there's one pc left?"):find("one pc"))
+    assert(ask("why?"):find("exits"))
+    local other={UserId=22,Name="Blair",DisplayName="Blair"}
+    local function askOther(text) return CB.Ask({text=text,player=other}) end
+    assert(askOther("dogs vs cats"):find("cats"))
+    assert(ask("i disagree"):find("survivors"))
+    assert(askOther("why?"):find("walks"))
+    assert(ask("beast is op"):find("team"))
+    assert(ask("one hit and im down"):find("rope"))
+    assert(ask("but vents"):find("window"))
+    assert(ask("what do u think about ai"):find("draft"))
+    assert(ask("nah it makes mistakes"):find("source"))
+    assert(ask("i agree"):find("trust"))
+    assert(ask("actually i meant music"):find("hook"))
+    assert(ask("is minecraft better than roblox"):find("minecraft"))
+    assert(ask("why"):find("world"))
+    assert(ask("why are you a bot") and CB.localMemory[2].subject=="identity")
+    assert(not Cmd.Intent("camping is unfair") and not Cmd.Intent("jump is overrated"))
+    assert(askOther("i don't think camping is fair"):find("time"))
+    for name in pairs(CB.notes) do
+        assert(CB.views[name] and #CB.views[name]>=4,name)
+        assert(CB.findSubjects(name)==name,name)
+    end
+    print("debate reasons, subject changes and speaker isolation ok")
+    print("screenshot dialogue and commands ok")
     print("offline archive, followups and Beast refusal ok")
 end
-key("Five") assert(CB.voice=="female")
-assert(CB.Ask({text="boy or girl",player=p}):find("female"))
-for _, r in ipairs(CB.topics) do
-    assert(CB.Ask({text=r.words[1],player=p}))
-end
 key("Five") assert(not CB.Active)
+CB.bootCheck() assert(not CB.Active)
 print("chat ok")
 -- FTF v7.2 command samples, mapped to v5 actions. This tests classification only.
 local classified=0
@@ -204,10 +260,11 @@ assert(not Hub.multi and selected(3) and not selected(4))
 Hub.clear()
 for _,rate in ipairs({0.1,8,32,1}) do key("C") assert(EM.EmoteMult()==rate) end
 assert(uiLocked) key("P") assert(not uiLocked) key("P") assert(uiLocked)
-key("Q") assert(mainEmotes()=="Cough,Oh no,Goon,Dance,Fling")
+key("Q") assert(mainEmotes()=="Cough,Enrage,Goon,Dance,Fling")
 for i=3,16 do
     key("Q")
     local names=mainEmotes()
+    if i==3 then assert(names=="Manipulate,Drink,Ey You,Bomb,Painting",names) end
     assert(#names:split(",")==5 and names~=mainNames,names)
 end
 key("Q") assert(mainEmotes()==mainNames)
@@ -240,6 +297,38 @@ do
     local hum=node({Health=100,HipHeight=2})
     LocalPlayer.Character=node({FindFirstChild=function()return a end, FindFirstChildOfClass=function()return hum end})
     p.Character=node({FindFirstChild=function()return b end})
+    do
+        local beast,oldToggle,wait,original=FH.AmBeast,toggleInvisibility,RunService.Heartbeat.Wait,a.CFrame
+        local role,steps=false,{}
+        FH.AmBeast=function() return role end
+        toggleInvisibility=function()
+            invis_on=not invis_on
+            table.insert(steps,invis_on and "hide" or "show")
+        end
+        RunService.Heartbeat.Wait=function()
+            assert(invis_on)
+            table.insert(steps,"frame")
+            a.CFrame=vec(27,88,13)
+            Hub.lostHammer()
+        end
+        local start=vec(7,100,-12)
+        a.CFrame=start
+        key("K")
+        assert(a.CFrame==start and #steps==0)
+        role=true
+        key("K")
+        assert(a.CFrame.X==7 and a.CFrame.Y==-3750 and a.CFrame.Z==-12)
+        assert(table.concat(steps,",")=="hide,frame,show" and not Hub.losingHammer and not invis_on)
+        RunService.Heartbeat.Wait=function()role=false end
+        a.CFrame=start
+        invis_on=true
+        key("K")
+        assert(not invis_on and a.CFrame==start and not Hub.losingHammer)
+        key("U")
+        assert(#steps==4)
+        FH.AmBeast,toggleInvisibility,RunService.Heartbeat.Wait,a.CFrame=beast,oldToggle,wait,original
+        print("LostHammer role, origin, reentry and cleanup ok")
+    end
     local result,blocked,down,match
     FH.MatchOn=function()return match end
     FH.InMatchPlayer=yes
@@ -325,6 +414,7 @@ do
     a.Position=vec(0,0,0)
     print("follow dispatch ok")
     -- H must release both inputs without moving the root. All server calls are mocks.
+    do
     local oldMap,oldPods,oldInfo=GetCurrentMap,AR.Pods,AR.PodInfo
     local oldSpawn,oldWait,oldLookup=task.spawn,task.wait,RepStore.FindFirstChild
     local rootPos=a.Position
@@ -348,6 +438,34 @@ do
     GetCurrentMap,AR.Pods,AR.PodInfo=oldMap,oldPods,oldInfo
     task.spawn,task.wait,RepStore.FindFirstChild=oldSpawn,oldWait,oldLookup
     print("nested pod and help release ok")
+    end
+    CB.Active=true
+    do
+    local speak=CB.Say
+    CB.Say=none
+    b.Position=vec(4,0,0)
+    Cmd.watchFollow(p,p)
+    local q=CB.followQuestion
+    assert(Cmd.arrived(q))
+    blocked=true
+    assert(not Cmd.arrived(q))
+    blocked=false
+    assert(not Cmd.resolveFollow(p,"yes"))
+    q.askedAt=os.clock()
+    assert(not Cmd.resolveFollow(LocalPlayer,"yes"))
+    assert(Cmd.resolveFollow(p,"no") and Follow.Target==p)
+    Cmd.watchFollow(p,p)
+    q=CB.followQuestion
+    q.askedAt=os.clock()
+    local oldStop,oldAll=Follow.Stop,Follow.AutoAll
+    local stopped=false
+    Follow.Stop=function()stopped=true end
+    Follow.AutoAll=none
+    assert(Cmd.resolveFollow(p,"yes") and stopped)
+    Follow.Stop,Follow.AutoAll=oldStop,oldAll
+    CB.Say=speak
+    print("follow arrival, ownership and replies ok")
+    end
     -- Simulate an in-range Beast command. Never issue actual mouse input.
     local swings=0
     local oldSay, oldBeast, oldClick, oldAim = CB.Say,FH.AmBeast,Cmd.Click,Cmd.AimBind
@@ -369,6 +487,36 @@ do
     assert(cam.CFrame==view and CB.BeastClick==nil)
     Cmd.Hit(p,"hit",Cmd.Token)
     assert(swings==3 and not Cmd.ActiveId)
+    do
+        local oldMap,map=GetCurrentMap,node()
+        local oldVIM,oldLinked,oldBind,oldFree=VIM,Cmd.linked,Cmd.bindClick,Cmd.freePod
+        local oldContact,oldTriggers,oldTrue=FH.PodContactReady,AR.PodTriggers,FH.True
+        local oldGoal,oldRoute=FH.PodRouteGoal,Follow.WalkTo
+        local bound,near,locked,released=false,false,false,false
+        local busy=node({Position=vec(5,0,0)})
+        local empty=node({Position=vec(18,0,0)})
+        GetCurrentMap=function()return map end
+        AR.PodTriggers={busy,empty}
+        Cmd.freePod=function(trig)return trig==empty and not locked end
+        Cmd.linked=function(t)return t==p and bound end
+        Cmd.bindClick=function(part) assert(part==b and down) bound=true return true end
+        FH.PodContactReady=function(trig)return near and trig==empty end
+        FH.PodRouteGoal=function(trig)return trig.Position end
+        Follow.WalkTo=function(_,goal) assert(bound and goal()==empty.Position) near=true end
+        FH.True=function(t,f)return t==p and ((f==FH.RAG and down) or (f==FH.CAP and locked)) end
+        VIM={SendKeyEvent=function(_,pressed,key)
+            assert(key==Enum.KeyCode.E and near and bound)
+            if pressed then locked=true else released=true end
+        end}
+        Cmd.ActiveId=Cmd.Token
+        Cmd.Hit(p,"hit Alex and take him to the pod",Cmd.Token,nil,true)
+        assert(locked and released and swings==3 and not Cmd.ActiveId)
+        VIM,Cmd.linked,Cmd.bindClick,Cmd.freePod=oldVIM,oldLinked,oldBind,oldFree
+        FH.PodContactReady,AR.PodTriggers,FH.True=oldContact,oldTriggers,oldTrue
+        FH.PodRouteGoal,Follow.WalkTo=oldGoal,oldRoute
+        GetCurrentMap=oldMap
+        print("confirmed rope, empty pod selection and interaction release ok")
+    end
     CB.Say,FH.AmBeast,Cmd.Click,Cmd.AimBind=oldSay,oldBeast,oldClick,oldAim
     CB.Active=false
     print("hammer stops on ragdoll ok")
@@ -390,3 +538,6 @@ key("Zero")
 print("troll and movement transitions ok")
 _G.FTFHubUnload()
 print("unload ok")
+
+end
+runV5Tests()
