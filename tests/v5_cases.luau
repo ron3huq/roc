@@ -37,6 +37,51 @@ assert(CB.localMemory[2].topic=="hack")
 assert(CB.Ask({text="why",player=p})~=tip)
 CB.Ask({text="hi",player={UserId=3}})
 assert(CB.localMemory[2].topic=="hack" and not CB.localMemory[3].topic)
+do
+    local function ask(text) return CB.Ask({text=text,player=p}) end
+    local count,topics=0,0
+    for name in pairs(CB.notes) do
+        topics+=1
+        local found=CB.reference("explain "..name,{},function(_,lines) return lines[1] end)
+        assert(found,name)
+    end
+    for frame in pairs(CB.frames) do
+        count+=1
+        local query=frame:gsub("ztopic","black holes")
+        local found,reply=CB.reference(query,{},function(_,lines) return lines[1] end)
+        assert(found and reply,query)
+    end
+    assert(count==2000 and topics==100)
+    CB.localMemory={}
+    local note=ask("Tango can u explain black holes pls?")
+    assert(note and note:find("light"),tostring(note))
+    assert(ask("tell me more"):find("glow"))
+    assert(ask("hey how r u doing rn?"))
+    assert(ask("how do i juke the beest?"))
+    assert(CB.localMemory[2].subject=="loop")
+    assert(ask("why"))
+    assert(ask("i hear the heartbaet") and CB.localMemory[2].subject=="nearby")
+    assert(ask("what's ur fav color?") and CB.localMemory[2].subject=="color")
+    assert(ask("hey how to hack") and CB.localMemory[2].subject=="hack")
+    assert(ask("im lost"))
+    assert(ask("upstairs"))
+    assert(CB.localMemory[p.UserId].subject=="lostReply")
+    local match,stat,check,say=FH.MatchOn,CB.PlayerRepValue,FH.True,CB.Say
+    FH.MatchOn=yes
+    CB.PlayerRepValue=function()return 2 end
+    FH.True=function(t,f)return t==p and f==FH.BEASTN end
+    assert(ask("how many comps left?"):find("2"))
+    assert(ask("whos the beast?"):find("Alex"))
+    local spoken={}
+    CB.Say=function(line)table.insert(spoken,line)end
+    local token=Cmd.Token
+    assert(Cmd.Process(p,"follow me") and Cmd.Process(p,"follow me"))
+    assert(#spoken==1 and Cmd.Token==token and not Follow.Target)
+    FH.MatchOn,CB.PlayerRepValue,FH.True,CB.Say=match,stat,check,say
+    assert(Cmd.Intent("hit")=="hit")
+    assert(not Cmd.Intent("hit Alex jk") and not Cmd.Intent("don't follow me"))
+    print("offline archive, followups and Beast refusal ok")
+end
 key("Five") assert(CB.voice=="female")
 assert(CB.Ask({text="boy or girl",player=p}):find("female"))
 for _, r in ipairs(CB.topics) do
@@ -134,9 +179,32 @@ end
 local mainNames="Tilt Head,Typing,I beg U,uh yes,Hug"
 key("Tab") assert(Hub.page.Visible and mainEmotes()==mainNames)
 key("Five") assert(not CB.Active)
+local selectedColor
+local function selected(i)
+    for _,obj in ipairs(instances) do
+        if obj.Parent==Hub.page and obj.ClassName=="TextButton" and obj.Text:match("^"..i.."%. ") then
+            selectedColor=selectedColor or obj.TextColor3
+            return obj.TextColor3==selectedColor
+        end
+    end
+end
+key("C") key("C")
+assert(selected(5))
+local third=Hub.lastItem
+assert(third.mult==8)
+key("Four")
+assert(not selected(5) and selected(4) and EM.EmoteMult()==1)
+key("F") assert(Hub.multi)
+key("C") key("C")
+local previous=Hub.lastItem
+key("Three")
+assert(selected(3) and selected(4) and previous.mult==8 and Hub.lastItem.mult==1)
+key("F")
+assert(not Hub.multi and selected(3) and not selected(4))
+Hub.clear()
 for _,rate in ipairs({0.1,8,32,1}) do key("C") assert(EM.EmoteMult()==rate) end
 assert(uiLocked) key("P") assert(not uiLocked) key("P") assert(uiLocked)
-key("Q") assert(mainEmotes()=="Fling,Oh no,Goon,Dance,Cough")
+key("Q") assert(mainEmotes()=="Cough,Oh no,Goon,Dance,Fling")
 for i=3,16 do
     key("Q")
     local names=mainEmotes()
@@ -256,6 +324,30 @@ do
     FH.True=function(t,f)return down and t==p and f==FH.RAG end
     a.Position=vec(0,0,0)
     print("follow dispatch ok")
+    -- H must release both inputs without moving the root. All server calls are mocks.
+    local oldMap,oldPods,oldInfo=GetCurrentMap,AR.Pods,AR.PodInfo
+    local oldSpawn,oldWait,oldLookup=task.spawn,task.wait,RepStore.FindFirstChild
+    local rootPos=a.Position
+    local trigger=node({Name="PodTrigger",Position=vec(40,0,0)})
+    local map=node({GetDescendants=function()return {trigger} end})
+    local pod={trig=trigger,ev=node(),occupant=node()}
+    local calls={}
+    GetCurrentMap=function()return map end
+    AR.Pods=function()return {} end
+    AR.PodInfo=function(tr)if tr==trigger then return pod end end
+    RepStore.FindFirstChild=function(self,name)
+        if name=="RemoteEvent" then
+            return {FireServer=function(_,_,input,value) table.insert(calls,input..tostring(value)) end}
+        end
+    end
+    task.spawn=function(callback) callback() end
+    task.wait=function() pod=nil end
+    TriggerAutoHelpSilent()
+    assert(not Hub.helpBusy and a.Position==rootPos)
+    assert(table.concat(calls,",")=="Triggertrue,Actiontrue,Actionfalse,Triggerfalse")
+    GetCurrentMap,AR.Pods,AR.PodInfo=oldMap,oldPods,oldInfo
+    task.spawn,task.wait,RepStore.FindFirstChild=oldSpawn,oldWait,oldLookup
+    print("nested pod and help release ok")
     -- Simulate an in-range Beast command. Never issue actual mouse input.
     local swings=0
     local oldSay, oldBeast, oldClick, oldAim = CB.Say,FH.AmBeast,Cmd.Click,Cmd.AimBind
@@ -271,7 +363,11 @@ do
         if swings==3 then down=true end
     end
     task.wait=none
-    Cmd.Hit(p,"tango catch Alex",Cmd.Token)
+    local cam=Workspace.CurrentCamera
+    local view=cam.CFrame
+    Cmd.Face(b.Position,0.05)
+    assert(cam.CFrame==view and CB.BeastClick==nil)
+    Cmd.Hit(p,"hit",Cmd.Token)
     assert(swings==3 and not Cmd.ActiveId)
     CB.Say,FH.AmBeast,Cmd.Click,Cmd.AimBind=oldSay,oldBeast,oldClick,oldAim
     CB.Active=false
