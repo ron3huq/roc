@@ -2,14 +2,23 @@
 
 Dùng Windows 10/11, Python 3.9 trở lên (khuyên dùng 3.11 hoặc 3.12), Ollama và qwen2.5:3b. Không cần pip hay API key. Bản này không tự tải phần mềm. Nếu thiếu Python, cài từ [Python cho Windows](https://www.python.org/downloads/windows/) và bật Add Python to PATH. Kiểm tra bằng `py -3 --version` hoặc `python --version`.
 
-1. Giải nén toàn bộ. Mở Ollama. Nếu `ollama list` chưa có model, chạy `ollama pull qwen2.5:3b`.
-2. Chạy Start_AI.bat và đợi Ready. Lần đầu có thể mất vài phút. Giữ cửa sổ này mở.
-3. Chạy Try_AI.bat để thử hội thoại trước khi chơi. Gõ từng dòng như bên dưới. Dùng /bye để thoát. Đây là thử chat, không chạy lệnh game. Chuyển qua lại giữa cửa sổ thử và game sẽ đặt lại phiên nhớ.
-4. Với MuMu, địa chỉ loopback thuộc máy Android. Nếu muốn dùng kết nối cục bộ, tải [Android SDK Platform Tools cho Windows](https://developer.android.com/tools/releases/platform-tools), giải nén và đặt thư mục platform-tools cạnh Connect_MuMu.bat hoặc thêm thư mục đó vào PATH. Chỉ bật ADB nội bộ trên giả lập của bạn. Mở Connect_MuMu.bat, nhập số cổng ADB của đúng phiên MuMu. Xác nhận danh sách có tcp:18765 tcp:18765. Chạy lại sau khi khởi động lại giả lập. Không cần mở cổng LAN, không công khai Ollama.
-5. Dùng v5.lua trong gói mới. Bấm 5 để bật nếu chưa bật. Cơ chế cũ tự bật sau 45 giây đầu không nhấn bàn phím vẫn hoạt động. Kết nối cần môi trường hỗ trợ gửi HTTP POST tới loopback. Roblox LocalScript thông thường không có hàm request này. Nếu không thấy Chat kèm số giây trên server khi trò chuyện, hãy thử Try_AI trước, kiểm tra chuyển cổng và khả năng HTTP của môi trường. Lệnh hành động và câu hỏi trạng thái trận do v5 xử lý riêng nên không hiện trên server. Lỗi kết nối sẽ dùng thư viện cũ và thử lại sau khoảng 20 giây.
-6. Tắt bot bằng 5. Dừng server bằng Ctrl+C. Để xóa chuyển cổng, thay PORT trong `adb -s 127.0.0.1:PORT reverse --remove tcp:18765` bằng số cổng MuMu đã nhập, sau đó tắt ADB nếu không dùng nữa. Có thể chạy `ollama stop qwen2.5:3b` để nhả bộ nhớ.
+## Cập nhật một lần
+
+1. Dừng server cũ bằng Ctrl+C. Giải nén ZIP vào thư mục đang dùng, thay các file trùng tên và giữ thư mục platform-tools. Dùng v5.lua mới.
+2. Nếu chưa có ADB, tải [Android SDK Platform Tools cho Windows](https://developer.android.com/tools/releases/platform-tools), giải nén và đặt thư mục platform-tools cạnh Start_AI.bat. Chỉ bật ADB nội bộ trên giả lập của bạn. mumu_port.txt mặc định là 16384. Nếu cổng thay đổi, sửa số trong file này. Không cần mở cổng LAN hay bật root.
+3. Nếu thiếu model, chạy `ollama pull qwen2.5:3b` một lần.
+
+## Mỗi lần dùng
+
+1. Mở MuMu và chạy Start_AI.bat một lần. Giữ cửa sổ mở. Launcher kiểm tra đúng cổng cục bộ trong mumu_port.txt mỗi 12 giây và tự thử kết nối lại. Không cần mở Connect_MuMu.bat hoặc Try_AI.bat.
+2. Đợi cả `Ready on 127.0.0.1:18765` và `MuMu 16384: port ready` (số cổng theo cấu hình). Dòng đầu báo server đã sẵn sàng, dòng sau báo chuyển cổng thành công.
+3. Dùng v5.lua trong gói mới. Bấm 5 để bật nếu chưa bật. Cơ chế cũ tự bật sau 45 giây đầu không nhấn bàn phím vẫn hoạt động. Kết nối cần môi trường hỗ trợ gửi HTTP POST tới loopback. Roblox LocalScript thông thường không có hàm request này. Nếu không thấy Chat kèm số giây trên server khi trò chuyện, hãy thử Try_AI trước, kiểm tra chuyển cổng và khả năng HTTP của môi trường. Lệnh hành động và câu hỏi trạng thái trận do v5 xử lý riêng nên không hiện trên server. Lỗi kết nối sẽ dùng thư viện cũ và thử lại sau khoảng 20 giây.
+4. Tắt bot bằng 5. Dừng server bằng Ctrl+C. Để xóa chuyển cổng, thay PORT trong `adb -s 127.0.0.1:PORT reverse --remove tcp:18765` bằng số cổng MuMu đã nhập, sau đó tắt ADB nếu không dùng nữa. Có thể chạy `ollama stop qwen2.5:3b` để nhả bộ nhớ.
 
 ## Kiểm tra cài đặt
+
+- `Chat ... | qwen` là câu từ mô hình. `local` dùng quy tắc có sẵn. `skip` bỏ qua. `fallback/speaker_label` có nhãn người nói, `fallback/truncated` bị cắt, `fallback/repeat` lặp ý, `fallback/ollama` lỗi dịch vụ. Không ghi nội dung chat ra console.
+- Try_AI.bat là tùy chọn thử riêng trên Windows. Gõ /bye để thoát. Chuyển giữa thử nghiệm và game sẽ đặt lại phiên nhớ.
 
 - File adb.exe cần nằm tại `platform-tools\adb.exe` tính từ thư mục giải nén nếu chưa thêm vào PATH.
 - Dùng số cổng ADB mà MuMu hiển thị cho đúng phiên, không nhập số 18765 trừ khi chính MuMu báo như vậy. Nếu MuMu hiện 127.0.0.1:12345, chỉ nhập 12345. Đây là ví dụ.

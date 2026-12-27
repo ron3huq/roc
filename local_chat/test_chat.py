@@ -90,3 +90,37 @@ class Tests(unittest.TestCase):
                     self.assertEqual(e.exception.code,403)
             finally:
                 listener.shutdown()
+
+    def test_screenshots(self):
+        self.assertIn("france",self.ask("where is paris?")[0])
+        self.assertIn("seine",self.ask("place")[0])
+        self.assertIn("blue",self.ask("red or blue?","red always wins in games")[0])
+        self.assertIn("messi",self.ask("messi or ronaldo?", "nice pick. both are legends")[0])
+        self.assertIsNone(self.ask("yo bro", "ryan: hey man|alex: what's up"))
+        self.assertEqual(self.room.source,'fallback/speaker_label')
+        self.assertEqual(server.clean("hey man|ryan: hi",[]),["hey man"])
+        self.assertEqual(server.clean("good timing. "+"extra "*20,[]),["good timing."])
+
+    def test_generation(self):
+        with patch.object(server.http,'open') as op:
+            stream=op.return_value.__enter__.return_value
+            stream.read.return_value=b'{"message":{"content":"{\\"reply\\":\\"hey\\"}"}}'
+            self.assertEqual(server.generate([]),'hey')
+            self.assertEqual(json.loads(op.call_args.args[0].data)['format']['required'],['reply'])
+            stream.read.return_value=json.dumps(dict(done_reason="length",message=dict(content='{"reply":"fair point. my next'))).encode()
+            self.assertEqual(server.generate([]),'fair point.')
+            stream.read.return_value=json.dumps(dict(done_reason="length",message=dict(content='{"reply":"partial'))).encode()
+            with self.assertRaises(server.BadReply):
+                server.generate([])
+
+    def test_bridge(self):
+        import launcher
+        from subprocess import CompletedProcess
+        with patch.object(launcher.subprocess,'run') as run:
+            run.side_effect=[CompletedProcess([],0,out) for out in
+                ['','connected','device','','','host-16 tcp:18765 tcp:18765']]
+            self.assertTrue(launcher.bridge('adb',16384))
+            self.assertEqual(run.call_args_list[1].args[0],['adb','connect','127.0.0.1:16384'])
+            run.side_effect=[CompletedProcess([],0,out) for out in
+                ['device','host-16 tcp:18765 tcp:18765']]
+            self.assertTrue(launcher.bridge('adb',16384))

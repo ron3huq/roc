@@ -141,6 +141,7 @@ do
     end
     assert(ask("bro tango do you know where is italy?"):find("Europe"))
     assert(ask("what is its capital?"):find("Rome"))
+    assert(ask("where is paris?"):find("France"))
     assert(ask("how are u") and ask("good"):find("?") and ask("survivor"))
     for q,intent in pairs({
         ["go around now"]="circle",["go around me"]="circle",["tango jump 2x"]="jump",

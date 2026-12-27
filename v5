@@ -24985,6 +24985,7 @@ end
 
 -- A short conversation belongs to the speaker, never to the whole server.
 CB.places={
+    paris={"Paris is the capital of France","Paris is in northern France","it's on the Seine in France"},
     italy={"it's in southern Europe, across the Mediterranean from North Africa","southern Europe, the boot shaped country","Rome is its capital"},
     earth={"third planet from the Sun, between Venus and Mars","in our solar system in the Milky Way","we're on it lol"},
     vietnam={"Southeast Asia, next to Laos and Cambodia","Hanoi is the capital"},
@@ -25333,6 +25334,18 @@ function CB.Ask(item)
     local addressed=Cmd.Addressed(raw)
     raw=Cmd.stripAddress(raw)
     t=CB.normalize(raw)
+    if t=="where are you" or t=="where are you now" or t=="where are you right now" then
+        if not FH.MatchOn() or not FH.InMatchPlayer(LocalPlayer) then return "i'm in the lobby" end
+        local root=RootNow()
+        local other=item.player and item.player.Character and item.player.Character:FindFirstChild("HumanoidRootPart")
+        if root and other then
+            local diff=root.Position-other.Position
+            if diff.Magnitude<9 and FH.ApproachClear(root.Position,other.Position) then return "right next to you" end
+            local vertical=diff.Y>7 and ", above you" or diff.Y< -7 and ", below you" or ""
+            return "about "..math.floor(diff.Magnitude+0.5).." studs from you"..vertical
+        end
+        return "i'm in the round, not sure which room"
+    end
     local social,bubble=CB.social(item,t,memory,choose)
     if social then return bubble end
     local matched,answer=CB.reference(raw,memory,choose)
@@ -29183,8 +29196,13 @@ function CB.tryLocal(item)
             end
         end)
         local ok,lines=pcall(function()
+            local message=item.burst or item.text
+            if Cmd.Addressed(Cmd.Norm(message)) then
+                local stripped=Cmd.stripAddress(Cmd.Norm(message))
+                if stripped~="" and stripped~=Cmd.Norm(message) and not message:find("[^%z\1-\127]") then message=stripped end
+            end
             local body=HttpService:JSONEncode({
-                player=tostring(uid),name=item.name,text=item.burst or item.text,
+                player=tostring(uid),name=item.name,text=message,
                 session=client.session.."."..tostring(item.tok),
                 role=FH.AmBeast() and "beast" or FH.MatchOn() and "survivor" or "lobby",
             })
