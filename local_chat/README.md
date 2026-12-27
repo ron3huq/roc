@@ -47,3 +47,9 @@ Khi làm Beast, hit có nghĩa đánh người ra lệnh. Dùng hit Alex để c
 - Nếu mất nhân vật 10 giây, không rút ngắn khoảng cách đủ trong hơn 32 giây, người chơi rời server, thoát trận, trở thành Beast hay báo AFK, bot kết thúc lượt theo. AutoFarm hoạt động theo vai trò, chờ khi là Beast và dùng hành vi sảnh khi chưa vào trận.
 - Follow tự chọn bằng phím 8 không dùng giới hạn AFK trên. Tự chọn mục tiêu khác sẽ hủy quyền điều khiển của lệnh cũ. Lệnh stop chung dừng hẳn, khác stop following me.
 - Bộ mẫu examples.jsonl gồm 75 cặp đã chọn từ gói 200k. Chỉ tra mẫu có từ khóa khớp, không huấn luyện lại mô hình. Bộ lọc có thể loại câu trùng, trả lời không phù hợp vẫn có thể xảy ra.
+
+## Thử bản cập nhật
+
+Trong Try_AI, nhập từng dòng với cùng tên người chơi. Thử lần lượt `Alex: where is cebu?`, `Alex: lol bro`, `Alex: u sounds like a bot`, rồi hỏi thêm một câu. Bot có thể bỏ qua tiếng cười. Sau khi bị chê nói cứng, bot ưu tiên một dòng trong 90 giây với riêng người đó. Chuyển sang Blair để thử cuộc trò chuyện khác.
+
+Trong trận, `hit me then` và `capture me` từ cùng người đang bị đuổi có thể nối thành một yêu cầu. Khi thất bại, người vừa yêu cầu xử lý chính mình có thể nói `try again?` trong 20 giây nếu vẫn cùng nhân vật và bản đồ, chưa có lệnh mới và bot vẫn là Beast. Lệnh hành động do v5 xử lý trực tiếp, không chạy trong Try_AI.

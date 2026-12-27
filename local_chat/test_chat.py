@@ -22,6 +22,47 @@ class Tests(unittest.TestCase):
     def context(self):
         return json.loads(self.calls[-1][-1]['content'])
 
+    def test_feedback_sequence(self):
+        self.assertEqual(self.ask("where is paris tango?"),["in france"])
+        self.assertEqual(self.ask("where is cebu?"),["in the philippines"])
+        self.assertEqual(self.ask("lol bro"),[])
+        self.assertIn("geography",self.ask("u sounds like a bot")[0])
+        self.assertEqual(self.ask("you are not genz"),["what gave it away"])
+        self.assertIn("bot",self.ask("are u a bot?")[0])
+        self.assertFalse(self.calls)
+        self.assertEqual(self.ask("yo / where is cebu? / lol")[0].split()[-1],"philippines")
+        self.assertEqual(self.ask("u sound like gen z","finally"),["finally"])
+
+    def test_adapt_to_feedback(self):
+        self.ask("u talk like a bot")
+        self.assertEqual(self.ask("what map","airport | i like the layout"),["airport"])
+        self.assertIn("one short line",self.context()["guide"])
+        self.assertEqual(self.ask("what map","homestead | better chases",player="2"),["homestead","better chases"])
+        self.assertNotIn("one short line",self.context()["guide"])
+        for uid in ("1","2","3","4"):
+            self.assertEqual(self.ask("where is cebu?",player=uid),["in the philippines"])
+
+    def test_interruption(self):
+        self.ask("messi or ronaldo?", "messi tbh")
+        self.ask("where is cebu?",player="2")
+        self.ask("why tho","his passing")
+        self.assertFalse(self.context()["room"])
+        self.assertEqual(self.context()["your earlier pick"],"messi")
+        self.assertEqual(len(self.ask("nah ur tweaking")),2)
+        self.assertIn("goal",self.ask("goals win games bro")[0])
+        self.ask("i had a bad day","wanna talk about it?")
+        self.assertNotIn("Messi",self.context()["guide"])
+        self.assertNotIn("your earlier pick",self.context())
+        self.assertFalse(self.context()["room"])
+
+    def test_derailment(self):
+        self.assertEqual(self.ask("bro","got it tom, keep the human vibes going!"),[])
+        self.assertEqual(self.ask("how's it going","pretty good | let's play pictionary"),["pretty good"])
+        self.assertEqual(self.ask("wanna play pictionary","pictionary sounds fun"),["pictionary sounds fun"])
+        self.assertNotIn("Alex",str(self.calls[-1]))
+        self.assertEqual(self.ask("where is paris"),["in france"])
+        self.assertNotIn("france",self.ask("you are not gen z")[0])
+
     def test_topics(self):
         self.assertEqual(self.ask("messi or ronaldo","messi|how about you?"),['messi','how about you?'])
         self.ask("why","passing")

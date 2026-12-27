@@ -602,6 +602,12 @@ do
     CB.Say=speak
     print("follow arrival, ownership and replies ok")
     end
+    for _,phrase in ipairs({"try hit me again and put me in the pod","hit me and capture me","capture me"}) do
+        local action,target=Cmd.gameRequest(phrase)
+        assert(action=="capture" and target=="me",phrase)
+    end
+    assert(select(2,Cmd.gameRequest("hit me then"))=="me")
+    assert(not Cmd.Intent("don't try to hit me"))
     -- Simulate an in-range Beast command. Never issue actual mouse input.
     local swings=0
     local oldSay, oldBeast, oldClick, oldAim = CB.Say,FH.AmBeast,Cmd.Click,Cmd.AimBind
@@ -611,7 +617,7 @@ do
     AH.Down=function()return false end
     CB.Active=true
     Cmd.ActiveId=Cmd.Token
-    b.Position=vec(4,0,0)
+    b.Position=vec(2.5,0,0)
     Cmd.Click=function()
         swings+=1
         if swings==3 then down=true end
@@ -628,6 +634,7 @@ do
         local oldVIM,oldLinked,oldBind,oldFree=VIM,Cmd.linked,Cmd.bindClick,Cmd.freePod
         local oldContact,oldTriggers,oldTrue=FH.PodContactReady,AR.PodTriggers,FH.True
         local oldGoal,oldRoute=FH.PodRouteGoal,Follow.WalkTo
+        local oldMove,steps,presses,releases=FH.Move,0,0,0
         local bound,near,locked,released=false,false,false,false
         local busy=node({Position=vec(5,0,0)})
         local empty=node({Position=vec(18,0,0)})
@@ -636,13 +643,28 @@ do
         Cmd.freePod=function(trig)return trig==empty and not locked end
         Cmd.linked=function(t)return t==p and bound end
         Cmd.bindClick=function(part) assert(part==b and down) bound=true return true end
-        FH.PodContactReady=function(trig)return near and trig==empty end
+        FH.PodContactReady=function(trig,_,r,margin)
+            return near and trig==empty and (margin==3 or (margin<=0.12 and steps>0))
+        end
+        FH.Move=function(tok,h,goal)
+            assert(tok.ok() and bound and goal==empty.Position)
+            steps+=1
+            a.Position=vec(16,0,0)
+            return true
+        end
         FH.PodRouteGoal=function(trig)return trig.Position end
-        Follow.WalkTo=function(_,goal) assert(bound and goal()==empty.Position) near=true end
+        Follow.WalkTo=function(_,goal) assert(bound and goal()==empty.Position) a.Position=vec(13,0,0) near=true end
         FH.True=function(t,f)return t==p and ((f==FH.RAG and down) or (f==FH.CAP and locked)) end
         VIM={SendKeyEvent=function(_,pressed,key)
             assert(key==Enum.KeyCode.E and near and bound)
-            if pressed then locked=true else released=true end
+            if pressed then
+                assert(steps>0 and Cmd.chase.phase=="pod")
+                presses+=1
+                locked=presses==2
+            else
+                releases+=1
+                released=true
+            end
         end}
         Cmd.ActiveId=Cmd.Token
         down=false
@@ -650,16 +672,33 @@ do
             assert(Cmd.chase and not Cmd.chase.capture)
             assert(Cmd.Process(p,"đưa thằng bị hit đi bắt đi"))
             assert(Cmd.chase.capture)
+            assert(Cmd.Process(p,"capture me") and Cmd.chase.id==Cmd.Token)
             swings+=1
             down=true
         end
         Cmd.Hit(p,"hit Alex",Cmd.Token,nil,false)
         assert(locked and released and swings==4 and not Cmd.ActiveId)
+        assert(presses==2 and releases==2 and steps>=2)
+        FH.Move=oldMove
         assert(not Cmd.recentVictim(p))
         locked=false
         assert(Cmd.recentVictim(p)==p and not Cmd.recentVictim({}))
         Cmd.lastHit.at-=26
         assert(not Cmd.recentVictim(p))
+        local oldExec,oldSpawn=Cmd.Exec,task.spawn
+        local resumed=0
+        task.spawn=function(f,...)return f(...) end
+        Cmd.Exec=function(player,action)
+            assert(player==p and action=="capture")
+            resumed+=1
+        end
+        Cmd.retry={id=Cmd.Token,speaker=p,target=p,character=p.Character,map=map,failedAt=os.clock(),capture=true}
+        assert(Cmd.Process({},"try again?") and resumed==0)
+        Cmd.retry.failedAt-=21
+        assert(Cmd.Process(p,"try again?") and resumed==0)
+        Cmd.retry.failedAt=os.clock()
+        assert(Cmd.Process(p,"try again?") and resumed==1 and not Cmd.retry)
+        Cmd.Exec,task.spawn=oldExec,oldSpawn
         VIM,Cmd.linked,Cmd.bindClick,Cmd.freePod=oldVIM,oldLinked,oldBind,oldFree
         FH.PodContactReady,AR.PodTriggers,FH.True=oldContact,oldTriggers,oldTrue
         FH.PodRouteGoal,Follow.WalkTo=oldGoal,oldRoute
@@ -676,6 +715,7 @@ do
         down=false
         Follow.WalkTo=function(tok,goal,dist,abort,opts)
             assert(tok.ok() and FH.TraversalOwned(tok) and not abort() and opts.followPlayer)
+            assert(dist<3 and opts.nearOk<3)
             routes+=1
             assert(goal()==b.Position)
             b.Position=vec(68,12,0)
@@ -684,13 +724,31 @@ do
             assert(abort())
             return "arrived"
         end
-        Cmd.Click=function() clicks+=1 down=true end
+        Cmd.Click=function()
+            assert((a.Position-b.Position).Magnitude<=3.25)
+            clicks+=1
+            down=true
+        end
         CB.Active=true
         CB.Mode="normal"
         CB.Seen={}
         CB.OnChat(p,"hit me")
         assert(routes==1 and clicks==1 and not Cmd.ActiveId,"far chat hit me failed "..routes.." "..clicks)
         assert(not Cmd.Intent("hit me through the wall") and not Cmd.Intent("he hit me"))
+        -- Miss, then re-acquire while the hammer is still cooling down.
+        down=false
+        local before=0
+        Cmd.Click=function()
+            before+=1
+            b.Position=vec(85,12,0)
+        end
+        Follow.WalkTo=function(tok,goal)
+            assert(before==1 and goal()==b.Position and tok.ok())
+            down=true
+        end
+        Cmd.ActiveId=Cmd.Token
+        Cmd.Hit(p,"hit me",Cmd.Token)
+        assert(before==1 and down and not Cmd.ActiveId)
         Follow.WalkTo,task.spawn,Cmd.Face=walk,spawn,face
         print("chat -> moving target on another floor -> swing -> release ok")
     end

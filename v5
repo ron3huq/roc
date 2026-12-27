@@ -20071,7 +20071,7 @@ local MG = {
     BotWord = nil,
     BotAt = 0,
 }
-local Cmd = { Token = 0, LastAt = 0, HitRange = 6.5 }
+local Cmd = { Token = 0, LastAt = 0, HitRange = 3.25 }
 -- Explicit player commands temporarily own movement; enabled features resume afterwards.
 function FH.Prio()
     return CB.Active and Cmd.ActiveId ~= nil and Cmd.ActiveId == Cmd.Token
@@ -24985,6 +24985,7 @@ end
 
 -- A short conversation belongs to the speaker, never to the whole server.
 CB.places={
+    cebu={"in the Philippines","central Philippines, in the Visayas"},
     paris={"Paris is the capital of France","Paris is in northern France","it's on the Seine in France"},
     italy={"it's in southern Europe, across the Mediterranean from North Africa","southern Europe, the boot shaped country","Rome is its capital"},
     earth={"third planet from the Sun, between Venus and Mars","in our solar system in the Milky Way","we're on it lol"},
@@ -25345,6 +25346,13 @@ function CB.Ask(item)
             return "about "..math.floor(diff.Magnitude+0.5).." studs from you"..vertical
         end
         return "i'm in the round, not sure which room"
+    end
+    if memory.place and (t=="lol bro" or t=="lol" or t=="lmao") then return nil end
+    if Cmd.Has(t,{"you sounds like a bot","you sound like a bot","you talk like a robot"}) then
+        return choose("feedback",{"fair, that came out stiff","yeah, i'm a bot lol"})
+    end
+    if Cmd.Has(t,{"you are not genz","youre not genz","you are not gen z","youre not gen z"}) then
+        return choose("feedback",{"what gave it away","fair, i'll stop trying so hard"})
     end
     local social,bubble=CB.social(item,t,memory,choose)
     if social then return bubble end
@@ -26595,7 +26603,7 @@ function Cmd.gameRequest(text)
             s=s:gsub(ch,base)
         end
     end
-    local t=Cmd.RequestText(s):gsub("^then ",""):gsub("^now ",""):gsub("^and ","")
+    local t=Cmd.RequestText(s):gsub("^then ",""):gsub("^now ",""):gsub("^and ",""):gsub("^try to ",""):gsub("^try ","")
         :gsub("^di ",""):gsub("^ra ",""):gsub("^lai ",""):gsub("^go ",""):gsub(" di$",""):gsub(" pls$",""):gsub(" please$","")
     if Cmd.Has(t,{"dont","don t","do not","never","jk","if","not","dung","khong","ko","joking","j/k"}) then return nil end
     if t=="hit" or t=="hit me now" or t=="hit me again" or t=="hit me plz" then return "hit","me" end
@@ -26617,7 +26625,7 @@ function Cmd.gameRequest(text)
         local i=rest:find(sep,1,true)
         if i then rest=rest:sub(1,i-1) end
     end
-    rest=rest:gsub(" now$",""):gsub(" up$",""):gsub(" lai$",""):gsub(" di$","")
+    rest=rest:gsub(" then$",""):gsub(" again$",""):gsub(" now$",""):gsub(" up$",""):gsub(" lai$",""):gsub(" di$","")
     if rest=="toi" or rest=="tao" or rest=="minh" then rest="me" end
     if rest=="no" or rest=="him" or rest=="her" or rest=="them" or rest=="that player" or rest=="the survivor" or rest=="that guy" then rest="him" end
     return (capture or pod) and "capture" or "hit",rest
@@ -27166,7 +27174,7 @@ function Cmd.capture(target,id)
     if not part then return false end
     local function close()
         local r=RootNow()
-        return r and (r.Position-part.Position).Magnitude<5 and FH.ApproachClear(r.Position,part.Position)
+        return r and (r.Position-part.Position).Magnitude<3.6 and FH.ApproachClear(r.Position,part.Position)
     end
     if tok.ok() and not Cmd.linked(target) and not close() then
         Follow.WalkTo(tok,function() return part.Position end,2.5,function()
@@ -27186,6 +27194,7 @@ function Cmd.capture(target,id)
         return false,"rope"
     end
     Cmd.AimUnbind(id)
+    if Cmd.chase and Cmd.chase.id==id then Cmd.chase.phase="pod" end
     local tried={}
     for attempt=1,4 do
         local root=RootNow()
@@ -27200,18 +27209,35 @@ function Cmd.capture(target,id)
         end
         if not best then break end
         tried[best]=true
-        local function ready() return FH.PodContactReady(best,GetHumanoid(),RootNow(),1.2) end
+        local function ready()
+            local r=RootNow()
+            return r and Flat(best.Position-r.Position).Magnitude<=3.5
+                and FH.PodContactReady(best,GetHumanoid(),r,0.12)
+        end
         local function cancel()
             return not tok.ok() or not Cmd.freePod(best,map) or not Cmd.linked(target)
         end
         if not ready() then
             local goal=FH.PodRouteGoal(best,root.Position)
             if goal then
-                Follow.WalkTo(tok,function()return goal end,0.8,function() return cancel() or ready() end,
-                    {maxTime=15,stopAtEnd=true,windows=false,approachModel=best:FindFirstAncestor("FreezePod")})
+                Follow.WalkTo(tok,function()return goal end,0.45,function() return cancel() or ready() end,
+                    {maxTime=15,nearOk=0.45,stopAtEnd=true,windows=false,approachModel=best:FindFirstAncestor("FreezePod")})
             end
         end
-        if not cancel() and ready() and VIM then
+        -- Pathfinding ends outside the trigger. Walk the last step on this
+        -- floor only, then check actual contact before each interaction.
+        for press=1,2 do
+            if cancel() or not VIM then break end
+            for step=1,18 do
+                if cancel() or (ready() and (press==1 or step>3)) then break end
+                local r,h=RootNow(),GetHumanoid()
+                if not r or not FH.PodContactReady(best,h,r,3) then break end
+                if Flat(best.Position-r.Position).Magnitude<1.5 then break end
+                if not FH.Move(tok,h,best.Position,true,nil,true) then break end
+                task.wait(0.05)
+            end
+            FH.ReleaseMotion(tok,true)
+            if cancel() or not ready() then break end
             Cmd.Face(best.Position,1)
             Ctl.EUntil=os.clock()+1.5
             local sent=pcall(function() VIM:SendKeyEvent(true,Enum.KeyCode.E,false,game) end)
@@ -27219,7 +27245,7 @@ function Cmd.capture(target,id)
                 pcall(function()
                     for _=1,12 do
                         task.wait(0.1)
-                        if not tok.ok() or not ready() or not Cmd.freePod(best,map) then break end
+                        if cancel() or not ready() then break end
                     end
                 end)
                 pcall(function() VIM:SendKeyEvent(false,Enum.KeyCode.E,false,game) end)
@@ -27277,6 +27303,7 @@ function Cmd.Hit(speaker, text, id, hint, capture)
 
     local chase={speaker=speaker,target=target,character=target.Character,map=GetCurrentMap(),id=id,capture=capture}
     Cmd.chase=chase
+    chase.phase="chase"
     Cmd.lastHit=nil
     local started, clicks, hitDone = os.clock(), 0, false
     local interrupted = false
@@ -27287,7 +27314,7 @@ function Cmd.Hit(speaker, text, id, hint, capture)
         return true
     end)
     tok.hunt=true
-    local stalls=0
+    local stalls,nextSwing=0,0
     FH.RefreshFilter()
     while tok.ok() do
         local tr, me = troot(), RootNow()
@@ -27299,26 +27326,33 @@ function Cmd.Hit(speaker, text, id, hint, capture)
                 break
             end
             local d, dy = Flat(tr.Position - me.Position).Magnitude, math.abs(tr.Position.Y - me.Position.Y)
-            if d <= Cmd.HitRange and dy < 6 and FH.ApproachClear(me.Position,tr.Position) then
-                FH.ReleaseMotion(tok,true)
-                Cmd.Face(tr.Position,0.08)
-                Cmd.Click()
-                clicks = clicks + 1
-                task.wait(0.4)
-                if clicks >= 14 then hitDone = FH.True(target, FH.RAG) or FH.True(target, FH.CAP) break end
+            if d <= Cmd.HitRange and dy < 3.5 and FH.ApproachClear(me.Position,tr.Position) then
+                if d>2.55 then
+                    FH.Move(tok,GetHumanoid(),tr.Position,true,nil,true)
+                else
+                    FH.ReleaseMotion(tok,true)
+                end
+                -- The cooldown gates only the swing, never pursuit.
+                if os.clock()>=nextSwing then
+                    Cmd.Face(tr.Position,0.08)
+                    Cmd.Click()
+                    clicks+=1
+                    nextSwing=os.clock()+0.4
+                end
+                task.wait(0.05)
             else
                 local function stopNear()
                     if not tok.ok() or FH.True(target,FH.CAP) or FH.True(target,FH.RAG) then return true end
                     local r2, m2 = troot(), RootNow()
-                    return r2 and m2 and Flat(r2.Position - m2.Position).Magnitude <= Cmd.HitRange - 0.5
-                        and math.abs(r2.Position.Y - m2.Position.Y) < 6 and FH.ApproachClear(m2.Position,r2.Position)
+                    return r2 and m2 and Flat(r2.Position - m2.Position).Magnitude <= Cmd.HitRange - 0.15
+                        and math.abs(r2.Position.Y - m2.Position.Y) < 3.5 and FH.ApproachClear(m2.Position,r2.Position)
                 end
                 -- Use the door/stair planner from the first leg. Re-read the
                 -- target every step and replan if a moving player changes floor.
                 local origin=me.Position
                 FH.RefreshFilter()
-                Follow.WalkTo(tok,goal,3.2,stopNear,{
-                    maxTime=6,nearOk=3.2,followPlayer=true,stopAtEnd=true,windows=false,
+                Follow.WalkTo(tok,goal,2.4,stopNear,{
+                    maxTime=6,nearOk=2.4,followPlayer=true,stopAtEnd=true,windows=false,
                 })
                 if not stopNear() and RootNow()==me then
                     stalls=(me.Position-origin).Magnitude<1 and stalls+1 or 0
@@ -27331,18 +27365,23 @@ function Cmd.Hit(speaker, text, id, hint, capture)
             end
         end
     end
-    if Cmd.chase==chase then Cmd.chase=nil end
+    FH.ReleaseMotion(tok,true)
     if hitDone and Cmd.CanAct(id) and not FH.True(target,FH.CAP) and target.Character==chase.character
         and GetCurrentMap()==chase.map and FH.True(target,FH.RAG) then
         chase.at=os.clock()
         Cmd.lastHit=chase
         if chase.capture then
-            FH.ReleaseMotion(tok,true)
+            chase.phase="rope"
             local done,reason=Cmd.capture(target,id)
-            if not done and not reason and Cmd.CanAct(id) then CB.Say("couldn't get them into a pod") end
+            chase.failed=not done
+            if not done and not reason and Cmd.CanAct(id) then CB.Say(target==speaker and "couldn't get you into that pod" or "couldn't get them into that pod") end
         end
     end
     interrupted = Ctl.On() or Fly.Active
+    if (not hitDone or chase.failed) and Cmd.CanAct(id) and target==speaker then
+        chase.failedAt=os.clock()
+        Cmd.retry=chase
+    end
     Cmd.Cleanup(id)
     if Cmd.Token ~= id then return end
     if not hitDone and not interrupted and CB.Active and FH.AmBeast() and chase.map==GetCurrentMap() then
@@ -28415,6 +28454,7 @@ function Cmd.Exec(player, intent, silent, text, target, modeToken)
     if EM.ComboState then EM.Stop() end
     -- The newest explicit request wins; autonomous features keep their settings and paths.
     Cmd.Cleanup(Cmd.Token)
+    Cmd.retry=nil
     Cmd.Token = Cmd.Token + 1
     local id = Cmd.Token
     Cmd.AimUnbind()
@@ -28504,19 +28544,41 @@ function Cmd.Exec(player, intent, silent, text, target, modeToken)
 end
 function Cmd.Process(player, text)
     if CB.ChatOnly() then return false end
+    local words=CB.normalize(Cmd.RequestText(text))
+    local active=Cmd.chase
+    local retry=words=="try again" or words=="try again please" or words=="retry"
+    if active and active.speaker==player and Cmd.CanAct(active.id) and
+        (retry or Cmd.Has(words,{"what are you doing","what you doing","wyd"})) then
+        local who=active.target==player and "you" or "them"
+        CB.Say(active.phase=="pod" and "taking "..who.." to a pod" or
+            active.phase=="rope" and "trying to rope "..who or "trying to catch "..who)
+        return true
+    end
+    if retry then
+        local last=Cmd.retry
+        if not last or last.id~=Cmd.Token or Cmd.ActiveId or last.speaker~=player or last.target~=player
+            or os.clock()-last.failedAt>20 or not last.map or last.map~=GetCurrentMap()
+            or player.Character~=last.character or not FH.AmBeast() or not FH.InMatchPlayer(player)
+            or FH.True(player,FH.CAP) or FH.True(player,FH.ESC) then
+            CB.Say("try what again?")
+            return true
+        end
+        text=last.capture and "hit me and capture me" or "hit me"
+        Cmd.retry=nil
+    end
     local intent = Cmd.Intent(text)
     if not intent then return false end
     if intent=="hit" or intent=="capture" then
         local _,who=Cmd.gameRequest(text)
         local chase=Cmd.chase
         if who=="ambiguous" then CB.Say("which one?") return true end
-        if who=="him" then
+        if who=="him" or (who=="me" and chase and chase.target==player) then
             if chase and chase.speaker==player and Cmd.ActiveId==chase.id and Cmd.CanAct(chase.id)
                 and chase.target.Character==chase.character and GetCurrentMap()==chase.map and FH.AmBeast() then
                 if intent=="capture" then chase.capture=true end
                 return true
             end
-            if not Cmd.recentVictim(player) then
+            if who=="him" and not Cmd.recentVictim(player) then
                 CB.Say("who do you mean?")
                 return true
             end
@@ -29377,6 +29439,7 @@ function CB.Stop()
     if Follow.chatJob and not unloaded then Follow.finishChat(Follow.chatJob) end
     Follow.chatJob=nil
     Cmd.chase=nil
+    Cmd.retry=nil
     Cmd.lastHit=nil
     CB.DirectReplies = nil
     CB.PlayerReplyAt, CB.PlayerThread = nil, nil
