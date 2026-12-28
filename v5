@@ -21638,6 +21638,7 @@ function CB.Push(name, text, player, persona)
         t = os.clock(),
         role = player and "user" or "assistant",
         userId = player and player.UserId or nil,
+        chatSession = CB.Active and CB.Token or nil,
         mode = not player and (persona or CB.Mode) or nil,
     }
     if #h > 60 then table.remove(h, 1) end
@@ -21950,7 +21951,8 @@ function CB.StartOutPump()
                         item.text = message
                         CB.OutAt = os.clock()
                         CB.LastSend, CB.LastBotAt = CB.OutAt, CB.OutAt
-                        CB.Push(LocalPlayer.DisplayName ~= "" and LocalPlayer.DisplayName or LocalPlayer.Name, item.text, nil, item.mode)
+                        local row=CB.Push(LocalPlayer.DisplayName ~= "" and LocalPlayer.DisplayName or LocalPlayer.Name, item.text, nil, item.mode)
+                        row.to=item.to
                     end
                 end
                 if item.mode == "funny" then
@@ -22043,7 +22045,8 @@ function CB.Say(text, prio, onSent, muteNotice, sendGuard, chatKind, playerTurn,
         part = playerPart,
         readyAt = replyItem and (replyItem.outputReadyAt or CB.ReplyReadyAt(replyItem, text)) or os.clock()+CB.ReplyWaitDuration(text),
         typingDelay = CB.ReplyWaitDuration(text),
-        expiresAt = CB.ChatOnly() and (expiresAt or os.clock() + 120) or nil,
+        expiresAt = expiresAt or (CB.ChatOnly() and os.clock() + 120 or nil),
+        to = replyItem and replyItem.player and replyItem.player.UserId or nil,
     }
     if funnyMemory and not entry.turn then
         funnyMemory.serial = (funnyMemory.serial or 0) + 1
@@ -24336,7 +24339,7 @@ CB.frames = {
 }
 -- Two offline notes per topic replace the retrieval placeholders in the archive.
 CB.notes = {
-    ["black holes"]={"past the event horizon, even light can't escape","the glow in those pictures comes from hot material outside it"},
+    ["black holes"]={"a region where gravity is so strong even light can't escape","the glow in those pictures comes from hot material outside it"},
     ["the expansion of the universe"]={"space itself stretches between distant galaxies","nearby galaxies can still move toward each other"},
     ["quantum physics"]={"quantum theory predicts probabilities for measurements","the double slit experiment is a good place to start"},
     ["evolution"]={"inherited traits can become more common across generations","antibiotic resistance is a real example"},
@@ -24770,7 +24773,53 @@ end
 
 -- One short acknowledgement per command. Repeated requests can still execute.
 CB.acks={}
+-- Brief acknowledgements only while the action is still current. Completion
+-- claims never come from a randomly selected chat line.
+CB.actionReplies={
+    follow_self={"lead the way","wait up","i'm coming","omw"},
+    follow_other={"i'll follow them","going with them","i'll stick with them"},
+    rescue_self={"hold on i'm coming","omw","i'm coming for you"},
+    rescue_other={"i'll try to get them","heading over","going for the save"},
+    hit_self={"bet","coming for you","alright you asked for it"},
+    hit_other={"going after them","i'll chase them","i'm on it"},
+    capture_self={"alright straight to the pod then","bet i'll try","going for the pod too"},
+    capture_other={"i'll try to pod them","going for the capture","i'll go after them"},
+    farm={"i'll find a PC","i'll work on the PCs","i'll take PC duty"},
+    move={"omw","heading over","on my way"},
+    stop={"aight","i'll stop","ok stopping"},
+    refusal_wrong_role_attack={"i'm not the beast","wrong role for that","i don't have the hammer"},
+    refusal_missing_target={"who?","which player?","who do you mean?"},
+    result_blocked={"i can't get through","that way's blocked","i'm stuck"},
+    beast_refusal={"i'm not following the beast","nah i'm staying away from that hammer","follow the beast?"},
+}
+function CB.actionReply(intent, speaker, target, valid)
+    if CB.Mode~="normal" or not CB.CanSpeak() then return false end
+    local key=target and intent..(speaker==target and "_self" or "_other") or intent
+    local lines=CB.actionReplies[key]
+    if not lines then return false end
+    local id,at=Cmd.Token,os.clock()
+    local tag="request "..key.." "..tostring(speaker and speaker.UserId or 0)
+    if at-(CB.acks[tag] or -100)<6 then return false end
+    local function current()
+        return Cmd.Token==id and os.clock()-at<8
+            and (not speaker or speaker.Parent==Players) and (not target or target.Parent==Players)
+            and (not valid or valid())
+    end
+    if not current() then return false end
+    local first=math.random(#lines)
+    for offset=0,#lines-1 do
+        local line=lines[(first+offset-1)%#lines+1]
+        if at-(CB.acks["act "..line] or -100)>30 then
+            local queued=CB.Say(line,false,nil,false,current,"command",nil,nil,at+8)
+            if queued then CB.acks["act "..line],CB.acks[tag]=at,at end
+            return queued
+        end
+    end
+    return false
+end
 function CB.ack(key)
+    local context=CB.ReplyContext()
+    if CB.actionReplies[key] then return CB.actionReply(key,context and context.player) end
     local pool=CB.pools[key]
     if not pool then return end
     local now=os.clock()
@@ -25692,6 +25741,7 @@ function CB.DirectSend(item, text, onSent, sendGuard, state)
         item.sentCount=sentCount
         if item.turn and item.tok==CB.Token then
             CB.localChat.heard[item.player.UserId]={turn=item.turn,count=sentCount}
+            CB.localChat.last={speaker=tostring(item.player.UserId),turn=item.turn,count=sentCount,tok=item.tok}
         end
         state.nextAt = now + (item.extra and index<#parts and 0 or CB.ReplyDelay)
         CB.OutAt, CB.LastSend, CB.LastBotAt = now, now, now
@@ -25704,7 +25754,12 @@ function CB.DirectSend(item, text, onSent, sendGuard, state)
             if item.mode == "player" then pcall(CB.PlayerRememberLine, line, now) end
         end
         local name = LocalPlayer.DisplayName ~= "" and LocalPlayer.DisplayName or LocalPlayer.Name
-        CB.Push(name, line, nil, item.mode)
+        local sentEntry=CB.Push(name, line, nil, item.mode)
+        if item.mode=="normal" and item.player then
+            sentEntry.to=item.player.UserId
+            sentEntry.fromServer=item.fromServer
+            CB.localChat.threads[item.player.UserId]={at=now,tok=item.tok}
+        end
     end
     if sentCount > 0 then CB.PlayerThread = { player = item.player, at = os.clock(), mode = item.mode } end
     if onSent then pcall(onSent, sentCount > 0, table.concat(parts, "\n"), sentCount, #parts) end
@@ -26137,6 +26192,11 @@ function CB.ShouldReply(player, text, prior)
     end
     local thread=CB.PlayerThread
     local engaged=thread and thread.player==player and thread.mode==CB.Mode and os.clock()-thread.at<32
+    local previous=CB.localChat.threads[player.UserId]
+    local short=previous and previous.tok==CB.Token and os.clock()-previous.at<30
+        and (Cmd.Has(t,{"why","wdym","which one","what about","how about","then","actually","i meant","i mean","tho","wbu","hbu","you said","u said","i meant yours","i fell","i made it","my bad","you switched","u switched","but"})
+        or t=="how" or t=="who" or t=="where" or t=="name one")
+    if short then return true,true end
     local continuation=prior and prior.tok==CB.Token and os.clock()-prior.at<5
     if engaged or continuation or #Players:GetPlayers()<=2 then return true,engaged end
     -- In a crowd leave side conversations alone, but allow open questions.
@@ -26967,12 +27027,10 @@ function Cmd.Cleanup(id)
     if Cmd.ActiveId == id then Cmd.ActiveId = nil end
 end
 CB.arrivalLines={
-    "i'm here, should i stop following now?",
-    "made it, can i head back?",
-    "is this close enough? can i go?",
-    "you good here? can i split off?",
-    "i caught up, can i go do my own thing?",
-    "we're together now, can i head out?",
+    "can i go hack now?",
+    "you good if i head out?",
+    "can i go find a PC?",
+    "can i split off now?",
 }
 function Cmd.followValid(q)
     return q and q==CB.followQuestion and CB.Active and CB.Token==q.session
@@ -27082,7 +27140,7 @@ function Cmd.resolveFollow(player,text)
     else
         q.stay=true
         q.askedAt,q.anchor=nil,nil
-        CB.Say("okay, i'll stick with you")
+        CB.Say("aight i'll stay")
     end
     return true
 end
@@ -27394,7 +27452,7 @@ function Cmd.capture(chase,tok)
     end
     return FH.True(target,FH.CAP)
 end
-function Cmd.Hit(speaker, text, id, hint, capture)
+function Cmd.Hit(speaker, text, id, hint, capture, silent)
     if not Cmd.CanAct(id) then return end
     if not FH.AmBeast() then
         CB.ack("refusal_wrong_role_attack")
@@ -27417,7 +27475,7 @@ function Cmd.Hit(speaker, text, id, hint, capture)
         return
     end
     if FH.True(target, FH.CAP) then
-        CB.Say("they're frozen already")
+        CB.Say(target==speaker and "you're already in a pod" or "they're already in a pod")
         return
     end
     if (not capture and FH.True(target,FH.RAG)) or not FH.InMatchPlayer(target) then
@@ -27442,6 +27500,12 @@ function Cmd.Hit(speaker, text, id, hint, capture)
     local chase={speaker=speaker,target=target,character=target.Character,map=GetCurrentMap(),id=id,capture=capture}
     Cmd.chase=chase
     chase.phase="chase"
+    if not silent then
+        CB.actionReply(capture and "capture" or "hit",speaker,target,function()
+            return Cmd.chase==chase and Cmd.CanAct(id) and FH.AmBeast()
+                and not FH.True(target,FH.CAP) and (capture or not FH.True(target,FH.RAG))
+        end)
+    end
     Cmd.lastHit=nil
     local hitDone=false
     local actor=LocalPlayer.Character
@@ -28536,6 +28600,7 @@ function Cmd.Travel(intent, speaker, text, id)
         local pos = goal()
         return token.ok() and pos and Flat(root.Position-pos).Magnitude <= radius+2 and math.abs(root.Position.Y-pos.Y)<6
     end
+    if intent=="move" then CB.actionReply("move",speaker,nil,function() return Cmd.CanAct(id) and token.ok() end) end
     if not leg(center, 5) then
         if Cmd.CanAct(id) then CB.ack("result_blocked") end
         return
@@ -28610,7 +28675,7 @@ function Cmd.Exec(player, intent, silent, text, target, modeToken)
     local ok, err = pcall(function()
         if intent == "stop" then
             if Follow.chatJob and Cmd.Has(Cmd.RequestText(text),{"stop following","dont follow","don t follow","stop follow","do not follow"}) and Follow.finishChat(Follow.chatJob) then
-                CB.ack("result_stopped")
+                if not silent then CB.actionReply("stop",player) end
                 return
             end
             if Follow.Target or Follow.RandomActive or Follow.AutoBeastActive then
@@ -28619,7 +28684,7 @@ function Cmd.Exec(player, intent, silent, text, target, modeToken)
                 Follow.StopAutoFarm()
             end
             Follow.AutoAll(false)
-            CB.ack("result_stopped")
+            if not silent then CB.actionReply("stop",player) end
         elseif intent == "follow" then
             local request = Cmd.RequestText(text or ""):gsub(" please$", ""):gsub(" pls$", ""):gsub(" now$", "")
             local selfRequest = Cmd.Aliases[request] == "follow" or request == "follow"
@@ -28636,11 +28701,15 @@ function Cmd.Exec(player, intent, silent, text, target, modeToken)
             end
             if Cmd.FollowPlayer(who, player) then
                 Cmd.watchFollow(player,who)
-                if not silent then CB.ack("command.follow_player") end
+                if not silent then
+                    CB.actionReply("follow",player,who,function() return Follow.Target==who end)
+                end
+            elseif not silent then
+                CB.Say("can't follow them rn")
             end
         elseif intent == "farm" then
             if Cmd.Farm() then
-                if not silent then CB.ack("command.hack_pc") end
+                if not silent then CB.actionReply("farm",player,nil,function() return Follow.AutoFarm and not FH.AmBeast() end) end
             else
                 CB.Say("can't hack rn")
             end
@@ -28659,7 +28728,7 @@ function Cmd.Exec(player, intent, silent, text, target, modeToken)
         elseif intent=="tilt" then
             Hub.chatTilt={id=id,untilAt=os.clock()+4}
         elseif intent=="hit" or intent=="capture" then
-            Cmd.Hit(player,text or "",id,target,intent=="capture")
+            Cmd.Hit(player,text or "",id,target,intent=="capture",silent)
         elseif intent == "circle" or intent == "move" or intent == "find" then
             Cmd.Travel(intent, player, text, id)
         elseif intent == "crawl" then
@@ -28688,8 +28757,11 @@ function Cmd.Process(player, text)
     if active and active.speaker==player and Cmd.CanAct(active.id) and
         (retry or Cmd.Has(words,{"what are you doing","what you doing","wyd"})) then
         local who=active.target==player and "you" or "them"
-        CB.Say(active.phase=="pod" and "taking "..who.." to a pod" or
-            active.phase=="rope" and "trying to rope "..who or "trying to catch "..who)
+        local phase=active.phase
+        CB.Say(phase=="pod" and "trying to pod "..who or
+            phase=="rope" and "trying to rope "..who or "still chasing "..who,false,nil,false,
+            function() return Cmd.chase==active and active.phase==phase and Cmd.CanAct(active.id) end,
+            "command",nil,nil,os.clock()+7)
         return true
     end
     if retry then
@@ -28761,7 +28833,13 @@ function Cmd.Process(player, text)
                 end
             end
         end
-        if not target or not CB.RequestHelp(target) then CB.Say("can't reach them rn") end
+        if not target then
+            CB.ack("refusal_missing_target")
+        elseif FH.AmBeast() then
+            CB.Say("i'm the beast rn")
+        elseif not CB.RequestHelp(target,player) then
+            CB.Say(target==player and "i can't get to you rn" or "i can't get to them rn")
+        end
         return true
     end
     local now = os.clock()
@@ -29319,10 +29397,13 @@ function AR.RequestPlayer(player)
     end)
     return true
 end
-function CB.RequestHelp(player)
+function CB.RequestHelp(player,speaker)
     if CB.ChatOnly() then return false end
     if not AR.RequestPlayer(player) then return false end
-    CB.ack("command.rescue")
+    local request=AR.Request
+    CB.actionReply("rescue",speaker or player,player,function()
+        return request~=nil and request==AR.Request and request.token.ok()
+    end)
     return true
 end
 function CB.SpecialChat(player, text)
@@ -29369,7 +29450,7 @@ function CB.SpecialChat(player, text)
     return false
 end
 -- Optional local text service. Never feed model output into the command parser.
-CB.localChat={retry=0,latest={},serial=0,heard={},session=tostring(os.time()).."."..tostring(math.random(999999))}
+CB.localChat={retry=0,latest={},threads={},serial=0,heard={},session=tostring(os.time()).."."..tostring(math.random(999999))}
 function CB.localLines(data)
     if type(data)~="table" then return nil end
     if data.skip==true then return {} end
@@ -29380,6 +29461,60 @@ function CB.localLines(data)
             or line:match("^%s*[/!:]") or line:find("https?://") then return nil end
     end
     return data.lines
+end
+-- Include the short setup of a joke or correction even if Tango sat it out.
+-- The current speaker and other players have distinct, request-local labels.
+function CB.Nearby(item)
+    local result,labels,n={}, {},0
+    local uid=item.player.UserId
+    local cutoff=item.burstStart or item.inbound
+    local before=not cutoff
+    for i=#CB.History,1,-1 do
+        local row=CB.History[i]
+        if item.at-row.t>32 or #result>=8 then break end
+        if row==cutoff then
+            before=true
+        elseif before and row.t<=item.at and row.chatSession==item.tok and #row.text<=120
+            and not row.text:find("%c") and not row.text:find("@",1,true)
+            and not row.text:lower():find("https?://") and not row.text:match("^%s*[/!]")
+            and #row.text:gsub("%D","")<7 and not row.text:match("^[%s#]+$") then
+            local label
+            if row.role=="assistant" then
+                if row.mode==item.mode then
+                    label=row.to==uid and (row.fromServer and "reply" or "game") or "self"
+                end
+            elseif row.userId==uid then
+                label="speaker"
+            elseif row.userId then
+                if not labels[row.userId] then
+                    n+=1
+                    labels[row.userId]="p"..n
+                end
+                label=labels[row.userId]
+            end
+            if label then table.insert(result,1,{speaker=label,text=row.text}) end
+        end
+    end
+    if #result>0 then return result end
+end
+
+-- Keep contractions, case and punctuation intact while dropping a vocative.
+function CB.Unaddress(message)
+    if not Cmd.Addressed(Cmd.Norm(message)) then return message end
+    local clean=message:gsub("’","'")
+    local stripped=Cmd.stripAddress(Cmd.Norm(clean))
+    if stripped=="" or stripped==Cmd.Norm(clean) then return message end
+    local pieces={}
+    for i,word,ending in clean:gmatch("()(%w+)()") do
+        table.insert(pieces,{i,word:lower(),ending})
+    end
+    local count=select(2,stripped:gsub(" ",""))+1
+    local first,last=pieces[#pieces-count+1],pieces[count]
+    if first and Cmd.Norm(clean:sub(first[1]))==stripped then return clean:sub(first[1]) end
+    if last and Cmd.Norm(clean:sub(1,last[3]-1))==stripped then
+        return clean:sub(1,last[3]-1)..(clean:match("%?%s*$") and "?" or "")
+    end
+    return message
 end
 function CB.tryLocal(item)
     local client=CB.localChat
@@ -29421,17 +29556,16 @@ function CB.tryLocal(item)
             end
         end)
         local ok,lines=pcall(function()
-            local message=item.burst or item.text
-            if not item.burst and Cmd.Addressed(Cmd.Norm(message)) then
-                local stripped=Cmd.stripAddress(Cmd.Norm(message))
-                if stripped~="" and stripped~=Cmd.Norm(message) and not message:find("[^%z\1-\127]") then message=not message:find("%l") and stripped:upper() or stripped end
-            end
+            local message=item.burst or CB.Unaddress(item.text)
             client.serial+=1
             item.turn=client.serial
             local heard=client.heard[uid]
+            local last=client.last
+            if last and last.tok~=item.tok then last=nil end
             local body=HttpService:JSONEncode({
                 turn=item.turn,heardTurn=heard and heard.turn or 0,heardCount=heard and heard.count or 0,
-                player=tostring(uid),name=item.name,text=message,
+                lastSpeaker=last and last.speaker,lastTurn=last and last.turn,lastCount=last and last.count,
+                player=tostring(uid),name=item.name,text=message,nearby=CB.Nearby(item),
                 session=client.session.."."..tostring(item.tok),
                 role=FH.AmBeast() and "beast" or FH.MatchOn() and "survivor" or "lobby",
             })
@@ -29483,6 +29617,10 @@ function CB.OnChatReceived(player, msg)
     CB.LastHumanAt = now
     if not CB.Active then return end
     local priorChat=CB.localChat.latest[player.UserId]
+    if priorChat and not priorChat.sentCount and priorChat.tok==CB.Token and now-priorChat.at<3 then
+        local reaction=Cmd.Norm(text)
+        if reaction:match("^lol+$") or reaction:match("^lmao+$") or reaction=="lol bro" or reaction=="pls" then return end
+    end
     CB.localChat.latest[player.UserId]=nil
     if Cmd.ForSomeoneElse(player,text) then return end
     if Cmd.resolveFollow(player,msg) then return end
@@ -29532,14 +29670,18 @@ function CB.OnChatReceived(player, msg)
         direct = true,
     }
 
-    if priorChat and priorChat.tok==item.tok and not priorChat.sentCount and now-priorChat.at<0.9 then
-        local joined=(priorChat.burst or priorChat.text).." / "..text
-        if #joined<=210 then item.burst=joined end
+    item.inbound=inbound
+    if priorChat and priorChat.tok==item.tok and not priorChat.sentCount and now-priorChat.at<2.5 then
+        local joined=(priorChat.burst or CB.Unaddress(priorChat.text)).." / "..CB.Unaddress(text)
+        if #joined<=210 then
+            item.burst=joined
+            item.burstStart=priorChat.burstStart or priorChat.inbound
+        end
     end
     if not CB.tryLocal(item) then CB.ReplyStart(item) end
 end
 function CB.OnChat(player, msg)
-    return CB.WithReplyContext({ at = os.clock(), tok = CB.Token, mode = CB.Mode, text=msg }, CB.OnChatReceived, player, msg)
+    return CB.WithReplyContext({ at = os.clock(), tok = CB.Token, mode = CB.Mode, text=msg, player=player }, CB.OnChatReceived, player, msg)
 end
 function CB.Hook(p)
     if p == LocalPlayer then return end
@@ -29604,7 +29746,9 @@ function CB.Stop()
     CB.Active, CB.Silent, CB.Mode = false, false, "off"
     CB.Token = CB.Token + 1
     CB.localChat.latest={}
+    CB.localChat.threads={}
     CB.localChat.heard={}
+    CB.localChat.last=nil
     if Follow.chatJob and not unloaded then Follow.finishChat(Follow.chatJob) end
     Follow.chatJob=nil
     Cmd.chase=nil

@@ -1,35 +1,96 @@
+"""Try a conversation against the active local server. No game messages are sent."""
 import json
 import random
+import re
 import time
 from urllib.request import Request
 from server import http, PORT
 
-print("Start_AI must show Ready. Test before entering the game.")
-print("Type Alex: hello or Blair: yo. /bye exits.")
-session = 'test'+str(time.time_ns())
-while True:
-    line=input('> ').strip()
-    if line=='/bye':
-        break
-    if not line:
-        continue
-    name,sep,text=line.partition(':')
-    if not sep:
-        name,text='Alex',line
+# Each expectation checks one concrete property. The remaining questions are
+# deliberately open so the person testing can judge the actual installed model.
+CHECKS = (
+    ("Alex", "my favorite anime is Naruto", None),
+    ("Blair", "coffee or boba?", "boba"),
+    ("Alex", "what anime do i like?", "Naruto"),
+    ("Alex", "no i meant yours", "Haikyuu"),
+    ("Blair", "what if there were no pearls?", "tea"),
+    ("Blair", "but why tho?", "tea|sugar"),
+    ("Alex", "what anime is Goku from?", "Dragon Ball"),
+    ("Alex", "what's the capital of france / wait i meant italy", "Rome"),
+    ("Blair", "my fps dropped", None),
+    ("Blair", "my cat bumped my mouse", "cat"),
+    ("Blair", "i meant my dog", "dog"),
+    ("Alex", "messi or ronaldo?", "Messi"),
+    ("Alex", "what if it's a header in the last minute?", "Ronaldo"),
+    ("Alex", "so u switched teams now?", "Messi.*Ronaldo"),
+    ("Blair", "is cereal soup?", None),
+    ("Blair", "why do you think that?", None),
+)
+
+
+def request_turn(session,name,text):
     payload=dict(session=session,player=name[:32],name=name[:32],text=text.strip(),role='lobby')
+    req=Request(f'http://127.0.0.1:{PORT}/chat',json.dumps(payload).encode(),
+                {'Content-Type':'application/json'})
+    with http.open(req,timeout=10) as res:
+        return json.load(res)
+
+
+def show(session,name,text,pace=True):
     started=time.monotonic()
-    try:
-        req=Request(f'http://127.0.0.1:{PORT}/chat',json.dumps(payload).encode(),
-                    {'Content-Type':'application/json'})
-        with http.open(req,timeout=10) as res:
-            result=json.load(res)
-        generated=time.monotonic()-started
-        if not result['lines']:
-            print('[silent]' if result['skip'] else '[fallback]')
-        for i,part in enumerate(result['lines']):
-            if i:
-                time.sleep(2 + min(len(part),55)/55 + random.uniform(0,0.95))
-            print(part,flush=True)
-        print(f"{generated:.2f}s | {result.get('source','legacy')} | {result.get('model','')}")
-    except OSError as e:
-        print('Check Start_AI and Ollama:',e)
+    result=request_turn(session,name,text)
+    generated=time.monotonic()-started
+    if not result['lines']:
+        print('[silent]' if result['skip'] else '[fallback]')
+    for i,part in enumerate(result['lines'] or []):
+        if i and pace:
+            time.sleep(2 + min(len(part),55)/55 + random.uniform(0,0.95))
+        print(part,flush=True)
+    print(f"{generated:.2f}s | {result.get('source','legacy')} | {result.get('model','')}")
+    return result
+
+
+def check():
+    session='check'+str(time.time_ns())
+    passed=targets=generated=0
+    for name,text,expected in CHECKS:
+        print(f'\n{name}> {text}',flush=True)
+        result=show(session,name,text,pace=False)
+        if result.get("source","").startswith("qwen"):
+            generated+=1
+        if expected:
+            targets+=1
+            if re.search(expected,' '.join(result.get("lines") or []),re.I):
+                passed+=1
+            else:
+                print("Check this answer. Expected",expected)
+    print(f"\nContext checks {passed}/{targets}. Replies from Qwen {generated}/{len(CHECKS)}.")
+    print("Read the open replies above to judge tone. This does not measure game timing.")
+
+
+def main():
+    print("Start_AI must show Ready. Test before entering the game.")
+    print("Type Alex: hello or Blair: yo. /check runs a short replay. /bye exits.")
+    session = 'test'+str(time.time_ns())
+    while True:
+        line=input('> ').strip()
+        if line=='/bye':
+            break
+        if not line:
+            continue
+        try:
+            if line=="/check":
+                check()
+                session='test'+str(time.time_ns())
+                continue
+            name,sep,text=line.partition(':')
+            if not sep:
+                name,text='Alex',line
+            if name.strip() and text.strip():
+                show(session,name.strip(),text)
+        except OSError as e:
+            print('Check Start_AI and Ollama:',e)
+
+
+if __name__=="__main__":
+    main()

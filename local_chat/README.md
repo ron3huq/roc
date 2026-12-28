@@ -4,11 +4,11 @@ Dùng Windows 10/11, Python 3.9 trở lên (khuyên dùng 3.11 hoặc 3.12), Oll
 
 ## Cập nhật một lần
 
-1. Dừng server cũ bằng Ctrl+C. Giải nén toàn bộ ZIP vào thư mục đang dùng, thay các file trùng tên và giữ thư mục platform-tools cùng cổng MuMu đã cấu hình. Cần có dialogue.py và places.json bên cạnh server.py. Dùng v5.lua mới.
+1. Dừng server cũ bằng Ctrl+C. Giải nén toàn bộ ZIP vào thư mục đang dùng, thay các file trùng tên và giữ thư mục platform-tools cùng cổng MuMu đã cấu hình. Giữ tất cả tệp của gói cạnh nhau và nạp lại v5.lua mới. ZIP chỉ chứa mumu_port.example.txt để không ghi đè cổng riêng. Nếu chưa có mumu_port.txt, launcher dùng 16384. Muốn đặt cổng khác thì sao chép tệp mẫu thành mumu_port.txt và sửa số bên trong.
 2. Nếu chưa có ADB, tải [Android SDK Platform Tools cho Windows](https://developer.android.com/tools/releases/platform-tools), giải nén và đặt thư mục platform-tools cạnh Start_AI.bat. Chỉ bật ADB nội bộ trên giả lập của bạn. mumu_port.txt mặc định là 16384. Nếu cổng thay đổi, sửa số trong file này. Không cần mở cổng LAN hay bật root.
 3. Nếu chưa có cả hai model, chạy `ollama pull qwen2.5:3b` một lần.
 
-Khi khởi động, launcher thử qwen3:4b trước nếu đã cài, tắt thinking và thử một câu chào. Nếu lượt thử không dùng được hoặc mất hơn 5 giây sau khi làm nóng model, launcher thử qwen2.5:3b nếu có. Để ưu tiên bản 3B, mở CMD trong thư mục này, nhập `set ROC_MODEL=qwen2.5:3b` rồi chạy Start_AI.bat trong cùng cửa sổ. Dòng ROC dialogue 2 xác nhận đúng phiên bản. Dòng Model cho biết model đã chọn.
+Launcher chỉ dùng các model đã có trên máy. Nếu có bản Qwen3 4B Instruct 2507 được nhận diện, launcher thử bản đó trước, sau đó đến qwen3:4b với thinking tắt và qwen2.5:3b. Sau khi làm nóng, nếu câu chào thử không dùng được hoặc tốn hơn 5 giây thì launcher thử model tiếp theo nếu có. Để ưu tiên bản 3B, mở CMD trong thư mục này, nhập `set ROC_MODEL=qwen2.5:3b` rồi chạy Start_AI.bat trong cùng cửa sổ. Dòng ROC dialogue 3 xác nhận đúng phiên bản. Dòng Model cho biết model đã chọn.
 
 ## Mỗi lần dùng
 
@@ -17,6 +17,16 @@ Khi khởi động, launcher thử qwen3:4b trước nếu đã cài, tắt thin
 3. Dùng v5.lua trong gói mới. Bấm 5 để bật nếu chưa bật. Cơ chế cũ tự bật sau 45 giây đầu không nhấn bàn phím vẫn hoạt động. Kết nối cần môi trường hỗ trợ gửi HTTP POST tới loopback. Roblox LocalScript thông thường không có hàm request này. Nếu không thấy Chat kèm số giây trên server khi trò chuyện, hãy thử Try_AI trước, kiểm tra chuyển cổng và khả năng HTTP của môi trường. Lệnh hành động và câu hỏi trạng thái trận do v5 xử lý riêng nên không hiện trên server. Lỗi kết nối sẽ dùng thư viện cũ và thử lại sau khoảng 20 giây.
 4. Tắt bot bằng 5. Dừng server bằng Ctrl+C. Để xóa chuyển cổng, thay PORT trong `adb -s 127.0.0.1:PORT reverse --remove tcp:18765` bằng số cổng MuMu đã nhập, sau đó tắt ADB nếu không dùng nữa. Có thể chạy `ollama stop qwen2.5:3b` để nhả bộ nhớ.
 
+## Kiểm tra chất lượng
+
+Trước khi vào game, mở Try_AI.bat và gõ `/check`. Bài thử tự chạy 16 lượt giữa Alex và Blair, bỏ thời gian chờ giữa các dòng để dễ đọc. Có 12 mục kiểm tra bằng từ khóa. Những câu còn lại dùng để bạn tự đánh giá cách nói và lập luận. Gõ `/bye` để thoát. Chạy thử tạo phiên nhớ mới.
+
+- `ranker/...` là câu chọn bằng mạng nhỏ đã huấn luyện cho 17 tình huống trò chuyện. Tệp response_weights.json.gz chứa trọng số, không cần cài thêm thư viện.
+- `local` là câu dựa trên dữ liệu hoặc quy tắc trong máy. Một số sở thích như Haikyuu hay boba dùng để xây dựng nhân vật nhất quán.
+- `qwen` và `qwen/retry` là câu do mô hình ngôn ngữ sinh. Khi câu đầu có vấn đề và còn đủ thời gian, server có thể thử lại một lần. Gói này không thay trọng số Qwen.
+
+Script có thể gửi tối đa tám câu gần đây trong 32 giây đến server cục bộ để phân biệt người nói và nhận ra câu đùa nối tiếp. Các nhãn người khác chỉ có nghĩa trong lượt đó. Không đưa nội dung riêng tư vào chat. Các lệnh hành động do script xử lý riêng. Phản hồi nhận lệnh được kiểm tra lại trước khi gửi, nên lệnh vừa hủy hoặc hoàn tất nhanh có thể không có câu xác nhận. Không suy ra đã làm xong từ lời nhận lệnh.
+
 ## Kiểm tra cài đặt
 
 - `Chat ... | qwen` là câu từ mô hình. `local` dùng quy tắc có sẵn. `skip` bỏ qua. `fallback/speaker_label` có nhãn người nói, `fallback/truncated` bị cắt, `fallback/repeat` lặp ý, `fallback/ollama` lỗi dịch vụ. Không ghi nội dung chat ra console.
@@ -24,8 +34,8 @@ Khi khởi động, launcher thử qwen3:4b trước nếu đã cài, tắt thin
 
 - File adb.exe cần nằm tại `platform-tools\adb.exe` tính từ thư mục giải nén nếu chưa thêm vào PATH.
 - Dùng số cổng ADB mà MuMu hiển thị cho đúng phiên, không nhập số 18765 trừ khi chính MuMu báo như vậy. Nếu MuMu hiện 127.0.0.1:12345, chỉ nhập 12345. Đây là ví dụ.
-- Khi Try_AI.bat trả lời và Start_AI.bat hiện Chat kèm số giây thì Ollama và server Windows đang trao đổi được. Phép thử này chưa xác nhận kết nối từ Android.
-- Nếu phản hồi hiện [skip], mô hình chọn im lặng. [fallback] nghĩa là không có câu qua bộ lọc. Thử câu khác để kiểm tra.
+- Nhãn qwen trong Try_AI.bat xác nhận server nhận được phản hồi từ Ollama. Phép thử này chưa xác nhận kết nối từ Android.
+- Nếu hiện [silent], xem nhãn ngay dưới. skip là bỏ qua. fallback là không có câu hợp lệ, model lỗi hoặc quá hạn.
 - Không gửi lịch sử nhạy cảm. Câu hỏi và tên người chơi được xử lý cục bộ. Một số sở thích được ghi nhớ theo người nói trong phiên, không đảm bảo nhớ chính xác. Không có tìm kiếm web để xác minh thông tin mới.
 
 ## Thử hội thoại
@@ -36,7 +46,7 @@ Khi khởi động, launcher thử qwen3:4b trước nếu đã cài, tắt thin
     Alex: dude you sound like a commentator lol
     Alex: sorry, rough day
 
-Mỗi lần chỉ một phiên. Server nhận mã và tên người nói, nội dung chat và vai trò hiện tại. Lịch sử ngắn lưu trong RAM, không ghi nội dung chat ra file. Các ứng dụng cục bộ có thể truy cập cổng này. Chỉ dùng trên máy và giả lập tin cậy. Câu trả lời có thể sai, phát hiện cảm xúc chỉ là ước đoán. Phần nhớ chứa cả phản hồi đã tạo nhưng có thể chưa kịp gửi. [skip] là chủ động im lặng, [fallback] là phản hồi không đạt bộ lọc.
+Mỗi lần chỉ một phiên. Server nhận mã và tên người nói, nội dung chat và vai trò hiện tại. Lịch sử ngắn lưu trong RAM, không ghi nội dung chat ra file. Các ứng dụng cục bộ có thể truy cập cổng này. Chỉ dùng trên máy và giả lập tin cậy. Câu trả lời có thể sai, phát hiện cảm xúc chỉ là ước đoán. Các lựa chọn của bot chỉ được ghi nhớ sau khi có xác nhận gửi. Roblox vẫn có thể lọc tin sau đó. Câu hỏi ngoài dữ liệu có thể bị bỏ qua hoặc trả lời sai.
 
 ## Lệnh trong game
 
@@ -48,7 +58,7 @@ Khi làm Beast, hit có nghĩa đánh người ra lệnh. Dùng hit Alex để c
 - Nếu mục tiêu đứng yên gần bot liên tục 60 giây (kể cả nếu yêu cầu ở lại), bot quay về AutoFarm. Sau khi hack hoặc di chuyển, bộ đếm bắt đầu lại từ 0. Không tính thời gian đi tới, leo tầng, hack, cứu người, lúc mục tiêu bị ngã hay khi người dùng tự điều khiển.
 - Nếu mất nhân vật 10 giây, không rút ngắn khoảng cách đủ trong hơn 32 giây, người chơi rời server, thoát trận, trở thành Beast hay báo AFK, bot kết thúc lượt theo. AutoFarm hoạt động theo vai trò, chờ khi là Beast và dùng hành vi sảnh khi chưa vào trận.
 - Follow tự chọn bằng phím 8 không dùng giới hạn AFK trên. Tự chọn mục tiêu khác sẽ hủy quyền điều khiển của lệnh cũ. Lệnh stop chung dừng hẳn, khác stop following me.
-- Bộ mẫu examples.jsonl gồm 75 cặp đã chọn từ gói 200k. Chỉ tra mẫu có từ khóa khớp, không huấn luyện lại mô hình. Bộ lọc có thể loại câu trùng, trả lời không phù hợp vẫn có thể xảy ra.
+- Bộ mẫu examples.jsonl gồm 75 cặp đã chọn từ gói 200k. Khi có từ khóa phù hợp, server dùng mẫu làm ví dụ. Bộ chọn phản ứng được huấn luyện riêng từ các câu đã lọc trong dữ liệu. Bộ lọc có thể loại câu trùng, trả lời không phù hợp vẫn có thể xảy ra.
 
 ## Thử bản cập nhật
 

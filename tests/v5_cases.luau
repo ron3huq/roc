@@ -88,7 +88,7 @@ do
     assert(ask("how many comps left?"):find("2"))
     assert(ask("whos the beast?"):find("Alex"))
     local spoken={}
-    CB.Say=function(line)table.insert(spoken,line)end
+    CB.Say=function(line)table.insert(spoken,line) return true end
     local token=Cmd.Token
     assert(Cmd.Process(p,"follow me") and Cmd.Process(p,"follow me"))
     assert(#spoken==1 and Cmd.Token==token and not Follow.Target)
@@ -139,6 +139,73 @@ do
         assert(CB.Ask({text="who is blair?",player=p}):find("Blair"))
         assert(CB.ShouldReply(p,"tango who are u talking about"))
         Players.GetPlayers=oldPlayers
+    end
+    do
+        local say,acks,token=CB.Say,CB.acks,Cmd.Token
+        local replies={}
+        CB.Say=function(line,_,_,_,guard,kind)
+            assert(kind=="command" and guard())
+            table.insert(replies,{line=line,guard=guard})
+            return true
+        end
+        local other=node({Name="Blair",UserId=58,Parent=Players})
+        for _,intent in ipairs({"follow","rescue","hit","capture"}) do
+            for _,target in ipairs({p,other}) do
+                CB.acks={}
+                local active=true
+                assert(CB.actionReply(intent,p,target,function() return active end))
+                local reply=replies[#replies]
+                assert(table.find(CB.actionReplies[intent..(p==target and "_self" or "_other")],reply.line))
+                assert(not reply.line:find("got them out") and not reply.line:find("captured"))
+                assert(not CB.actionReply(intent,p,target))
+                assert(reply.guard())
+                active=false
+                assert(not reply.guard())
+            end
+        end
+        CB.acks={}
+        assert(CB.actionReply("move",p))
+        Cmd.Token+=1
+        assert(not replies[#replies].guard(),"stale acknowledgement after stop")
+        assert(not CB.actionReply("rescue",p,other,function() return false end))
+        CB.Say,CB.acks,Cmd.Token=say,acks,token
+        print("command addressee, deduplication and cancellation ok")
+    end
+    do
+        assert(CB.Unaddress("Tango, what's your favorite movie?")=="what's your favorite movie?")
+        assert(CB.Unaddress("yo Tango I'M BACK")=="I'M BACK")
+        assert(CB.Unaddress("where's Paris Tango?")=="where's Paris?")
+        assert(CB.Unaddress("you're good")=="you're good")
+        local roster,history,threads,thread=Players.GetPlayers,CB.History,CB.localChat.threads,CB.PlayerThread
+        local blair=node({Name="Blair_thepretty",DisplayName="Blair",UserId=44,Parent=Players})
+        local sam=node({Name="Sam",DisplayName="Sam",UserId=45,Parent=Players})
+        Players.GetPlayers=function() return {LocalPlayer,p,blair,sam} end
+        CB.History={}
+        CB.localChat.threads={[p.UserId]={at=os.clock(),tok=CB.Token}}
+        CB.PlayerThread={player=blair,at=os.clock(),mode=CB.Mode}
+        assert(CB.ShouldReply(p,"why tho"))
+        assert(not CB.ShouldReply(p,"why are u mad blair"))
+        assert(not CB.ShouldReply(sam,"what a day"))
+        CB.Push("Alex","too old",p).t-=40
+        CB.Push("Alex","other session",p).chatSession-=1
+        CB.Push("Sam","you always leak your hiding spot",sam)
+        CB.Push("Blair","fr",blair)
+        CB.Push("Sam","in global",sam)
+        CB.Push("Alex","i do not",p)
+        CB.Push("Sam","https://example.org",sam)
+        CB.Push("Sam","1234567890",sam)
+        CB.Push("Sam","####",sam)
+        local ack=CB.Push("Tango","i'm here",nil,CB.Mode)
+        ack.to=p.UserId
+        local start=CB.Push("Alex","hiding behind",p)
+        local inbound=CB.Push("Alex","double door",p)
+        CB.Push("Blair","later",blair)
+        local window=CB.Nearby({inbound=inbound,burstStart=start,at=os.clock(),tok=CB.Token,mode=CB.Mode,player=p})
+        assert(#window==5 and window[1].speaker==window[3].speaker and window[1].speaker~=window[2].speaker)
+        assert(window[4].speaker=="speaker" and window[5].speaker=="game")
+        assert(not window[1].userId and not window[1].name)
+        Players.GetPlayers,CB.History,CB.localChat.threads,CB.PlayerThread=roster,history,threads,thread
+        print("group context, session isolation, addressing and late followups ok")
     end
     do
         local delay,encode,decode,deliver,transport=task.delay,HttpService.JSONEncode,HttpService.JSONDecode,CB.DirectDeliver,request
