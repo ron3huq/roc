@@ -28,6 +28,90 @@ class Conversation(unittest.TestCase):
             self.assertNotRegex(line,r"\bskip\b")
         return result
 
+    def test_ronaldo_with_two_friends_and_mid_turn_correction(self):
+        self.assertIn("Ronaldo", " ".join(self.ask("who's ur goat")))
+        self.ask("my goat is Messi")
+        self.ask("i prefer CR7",who="B")
+        self.assertIn("Messi",self.ask("who did i pick")[0])
+        self.assertIn("Ronaldo",self.ask("who did i pick",who="B")[0])
+        self.assertIn("Ronaldo",self.ask("and yours")[0])
+        self.ask("actually i meant CR7")
+        self.assertIn("Ronaldo",self.ask("who did i pick")[0])
+        self.assertNotIn("2018",str(self.ask("why do u rate ronaldo over messi")))
+        self.assertIn("marker"," ".join(self.ask("why him")))
+        self.assertIn("tap it in"," ".join(self.ask("isnt he just a tap in merchant")))
+
+    def test_no_invented_tournament_or_stats(self):
+        self.assertIn("France"," ".join(self.ask("did Ronaldo score in the 2018 world cup final")))
+        self.assertIn("Sporting",self.ask("what club did Ronaldo start at")[0])
+        self.assertIn("2002"," ".join(self.ask("what year")))
+        self.assertIn("check"," ".join(self.ask("how many goals did Ronaldo score this season","he scored 957 goals in one season")))
+        self.assertIn("check"," ".join(self.ask("who's gonna win the game tonight")))
+        self.assertIn("can't"," ".join(self.ask("how many subs do i have")))
+        self.assertIn("sub count"," ".join(self.ask("what was i talking about earlier")))
+
+    def test_speaker_is_saved_and_not_the_rescuer(self):
+        self.ask("my duo left me in a pod")
+        self.assertIn("PC",self.ask("she went for the last pc instead")[0])
+        self.ask("i won the game","gg",who="B")
+        self.assertIn("save first",self.ask("was that the right play")[0])
+        self.assertIn("stick",self.ask("there was someone closer")[0])
+        self.assertIn("both"," ".join(self.ask("she came back for me tho")))
+        self.assertIn("risky"," ".join(self.ask("was it the right play")))
+        self.assertNotIn("rescue"," ".join(self.ask("what's your favorite band")))
+
+    def test_argument_without_prior_choice(self):
+        self.assertIn("Ronaldo",self.ask("why do u rate ronaldo over messi")[0])
+        self.assertIn("tap it in",self.ask("isnt he just a tap in merchant")[0])
+        self.assertIn("Sporting",self.ask("what club did he start at")[0])
+        self.assertIn("United"," ".join(self.ask("what year")))
+        self.assertIn("when",self.ask("wait didn't u say you loved that")[0])
+
+    def test_other_side_of_dispute(self):
+        self.assertIn("alone"," ".join(self.ask("i didn't save her cause the beast was camping")))
+        self.assertIn("caught"," ".join(self.ask("shes saying i threw on purpose")))
+        self.assertIn("right call"," ".join(self.ask("was i supposed to die too")))
+        self.assertIn("cool"," ".join(self.ask("nvm she said sorry")))
+        self.assertNotIn("story",self.room.people["A"])
+
+    def test_late_and_interleaved_payoffs(self):
+        self.ask("i have a group project and im doing everything")
+        self.ask("i have an exam tomorrow",who="B")
+        self.ask("they keep saying theyre busy")
+        self.assertIn("busy"," ".join(self.ask("theyre literally playing roblox rn")))
+        self.assertIn("taking"," ".join(self.ask("should i say smth")))
+        self.assertIn("exam"," ".join(self.ask("im actually leaving this time",who="B")))
+        self.assertIn("close",self.ask("i finally beat my friend")[0])
+        self.assertIn("win",self.ask("by one point")[0])
+        self.assertIn("rematch",self.ask("she wants a rematch")[0])
+        self.assertIn("another shot"," ".join(self.ask("should i do it")))
+
+    def test_tastes_not_fake_biography(self):
+        self.assertIn("football",self.ask("what do you do for fun")[0])
+        self.assertIn("Paramore"," ".join(self.ask("what do u usually listen to")))
+        self.assertIn("Hard Times",self.ask("whats ur fav song by them")[0])
+        self.assertIn("Misery Business"," ".join(self.ask("what about when ur mad")))
+        self.assertIn("Riot",self.ask("which album")[0])
+        self.assertIn("Misery Business",self.ask("why that album")[0])
+        self.assertNotIn("bot",self.ask("you sound like a bot")[0])
+        self.assertIn("bot",self.ask("are u a bot?")[0])
+
+    def test_no_scripted_progress_broadcasts(self):
+        for message in ("going to the pod now","im heading to the pc","going for the capture","i'm taking you to a pod"):
+            self.assertFalse(self.ask("what are you thinking about",message))
+        self.ask("tell me a story","once upon a time",who="B")
+        rendered=server.model_messages(self.calls[-1])
+        self.assertEqual([m["role"] for m in rendered],["system","user"])
+        self.assertNotIn("last round",str(rendered))
+
+    def test_knowledge_followups(self):
+        self.assertIn("gravity",self.ask("what's a black hole")[0])
+        self.assertIn("event horizon"," ".join(self.ask("why cant light get out")))
+        self.assertIn("closer"," ".join(self.ask("what happens if i fall in")))
+        self.assertIn("fusion"," ".join(self.ask("whats the difference between a planet and a star")))
+        self.assertIn("closest"," ".join(self.ask("is the sun a star then")))
+        self.assertIn("sunlight"," ".join(self.ask("how do we see the moon")))
+
     def test_anime_conversation(self):
         self.ask("my fav anime is Naruto","nice")
         self.ask("my favorite anime is Bleach","which arc?","B")
@@ -122,12 +206,12 @@ class Conversation(unittest.TestCase):
             self.assertEqual(self.ask("what anime do i like",who=who),["you said "+topic])
 
     def test_stance_and_arguments(self):
-        self.assertEqual(self.ask("messi or ronaldo","messi tbh"),["Messi tbh"])
-        self.assertIn("Messi"," ".join(self.ask("NAHH / ronaldo clears")))
+        self.assertEqual(self.ask("messi or ronaldo","messi tbh"),["Ronaldo tbh"])
+        self.assertIn("Ronaldo"," ".join(self.ask("NAHH / ronaldo clears")))
         self.assertIn("goal"," ".join(self.ask("goals win games bro")))
         self.assertIn("knockouts"," ".join(self.ask("ucl knockouts tho 5 trophies")))
         self.assertEqual(len(self.ask("u sound like a wiki page ngl")),1)
-        self.assertIn("Messi"," ".join(self.ask("ronaldo still my goat")))
+        self.assertIn("Ronaldo"," ".join(self.ask("ronaldo still my goat")))
         self.assertEqual(self.ask("do u prefer Naruto or Haikyuu"),["Haikyuu"])
         self.ask("cats or dogs","dogs")
         self.assertEqual(self.ask("why","dogs are cute but i'd pick cats"),["still dogs"])
@@ -193,10 +277,11 @@ class Conversation(unittest.TestCase):
         self.assertFalse(self.ask("what is your bank account number","[skip]"))
 
     def test_separate_overall_and_specific(self):
-        self.assertEqual(self.ask("messi or ronaldo","i think Ronaldo scores more from the spot compared to Messi"),["Messi tbh"])
-        self.assertEqual(self.ask("what if it's a header in the last minute"),["for a header?","Ronaldo"])
-        self.assertEqual(self.ask("so u switched teams now?"),["Messi overall","Ronaldo for that one chance"])
-        self.assertIn("Messi",self.ask("which one did you pick at the start")[0])
+        self.assertEqual(self.ask("messi or ronaldo","i think Ronaldo scores more from the spot compared to Messi"),["Ronaldo tbh"])
+        self.assertEqual(self.ask("what if it's a header in the last minute"),["Ronaldo","especially in the air"])
+        self.assertIn("Messi",self.ask("what about passing")[0])
+        self.assertEqual(self.ask("so u switched teams now?"),["i said Messi could pass","i'm still a Ronaldo fan"])
+        self.assertIn("Ronaldo",self.ask("which one did you pick at the start")[0])
 
     def test_ranker_memory_and_rejection(self):
         import response_ranker as net

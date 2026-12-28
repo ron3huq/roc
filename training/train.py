@@ -29,6 +29,10 @@ import response_ranker as net
 # Broad training annotations on the source only, with separate handwritten
 # utterances for less common intents. Inference does not run these rules.
 CUES={
+    "door":r"slammed the door on (?:u|ur|your|you)|door in (?:ur|your) face|closed the door on (?:u|you)",
+    "brb":r"brb|be right back|give me a sec|one sec|back in a (?:min|minute)|going afk",
+    "news":r"guess what|wanna hear|you wont believe|i have news|got some news",
+    "win":r"i (?:finally |just )?(?:won|beat|did it|made it|clutched)|my first win",
     "playtime":r"how long .*play(?:ing)?|how many .*rounds|time for .*rounds|how long .*stay(?:ing)?",
     "rematch":r"run it back|go next|one more|play again|another round|lets go again|rematch|go again",
     "last_round":r"last one|last game|last round|one last|final game",
@@ -48,6 +52,10 @@ CUES={
     "back":r"im back|i am back|just got back|i came back|i returned",
 }
 EXTRA={
+    "news":"guess what|guess what happened|you wont believe this|wanna hear something|i got some news|i have news|do u wanna hear something funny|guess what just happened|guess what happened today|u wont believe what happened|i gotta tell you something|i have something to tell you|can i tell u something|guess what i just found out|you are not gonna believe this|want to hear something crazy|wanna hear a story|i got news for you|can i tell you something funny|guess what i just did|guess what happened to me|youll never guess|wanna know something|you wont believe what i did",
+    "door":"i shut the door on you|i closed that door in your face|shut the door on u|i slammed a door in ur face|closed the door right on you|slammed the door on you|closed it in your face|shut it right in your face|i shut the door on u|slammed it on ur face|i closed that door on you|door slam right in your face|i slammed it in your face|i closed the door on u again",
+    "brb":"brb|i will be right back|going afk|ill be back in a sec|i gotta go afk|one sec guys|brb my food is here|i need a minute|i gotta go brb|hold on a second|give me a minute|brb grabbing water|im going afk for a minute|be right back guys|just a sec|ill be back in a minute|gimme a second|afk for a bit|back in a minute|hold up brb|brb need water|give me a sec|afk getting dinner|give me two minutes",
+    "win":"i won|i just won|i got my first win|i finally won|i did it|i did it guys|i actually did it|i made it|i beat that level|i finally beat him|i just won my first game|i beat my record|i just beat my high score|i won that game|i won for once|my first win|i clutched it|i clutched that|i actually won a round|i made it out|i finally beat it|i just did it|i finally did it|i just beat that obby|i finally beat that game|i finally got the win|i won the match|i beat the level|i won this time|i finally made it|i just got a win|i beat you|i won again|i did it first try|got my first win today",
     "playtime":"how long are you on for|are you staying for a few rounds|how much longer u playing|anyone up for a few more games",
     "rematch":"another game anyone|anyone down to play again|one more match|lets do that again|rematch anyone|wanna run that back",
     "last_round":"last round for me|this is my last game|final round before bed|one last game then i gotta go|ok this is my last one",
@@ -87,6 +95,7 @@ SUPPLEMENT={
 }
 for key,values in SUPPLEMENT.items():
     EXTRA[key]+="|"+values
+EXTRA["other"]+="|the door wont open|open the exit door|i closed the deal|why did you slam the door|guess who|whats the news|brb means what|did you win|we almost won|you won|i didnt win|i would have won|i wish i won|i beat my keyboard|i won nothing|so you are back|come hit me|can you come and hit me|free round|i am back from afk|why are you afk|is she afk|i lost that game|can we win|i need help with the door|he slammed it in your face|who won|what did i win|i didnt do it|you said brb|can i ask a question|did you guess|i cant hear anything|you got news|your record is good|i won but i feel terrible|where were you|how did i do it|i shut the door by mistake"
 assert set(CUES)==set(net.ACTIONS)
 RULES=[(k,re.compile(r"\b(?:"+v+r")\b")) for k,v in CUES.items()]
 

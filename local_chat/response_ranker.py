@@ -9,6 +9,10 @@ from functools import lru_cache
 # Each action offers several short, reviewed reactions. No raw training text can
 # reach the game. The network can decline to choose and leave the turn to Qwen.
 ACTIONS = {
+    "door": ("i'll remember that next time", "so that's how it is", "rude lol"),
+    "brb": ("take your time", "aight", "all good"),
+    "news": ("what happened?", "wait what?", "i'm listening"),
+    "win": ("let's go", "gg", "how close was it?"),
     "rematch": ("run it back", "same map?", "one more then"),
     "last_round": ("one last one?", "alright let's make it count", "last one fr?"),
     "stuck": ("what'd you get stuck on?", "the hitboxes are rough", "did you make it out?"),
@@ -86,6 +90,8 @@ def choose(text, recent, mood, joined, model=None):
     # A semantic guard prevents an unfamiliar question being mistaken for a
     # confession or an actual command. The anchors alone never choose an act.
     anchors={
+        "door":r"door|slam|slammed", "brb":r"brb|afk|sec|second|minute|right back",
+        "news":r"guess|news|believe|tell|hear|know something", "win":r"won|win|beat|did it|made it|clutched",
         "rematch":r"again|another|back|rematch|more|go next",
         "last_round":r"last|final","stuck":r"stuck|wedged|tripped|caught on",
         "lag":r"lag\w*|ping|fps|stutter\w*|fram\w*|rubberband\w*",
@@ -100,6 +106,14 @@ def choose(text, recent, mood, joined, model=None):
         "back":r"back|returned","playtime":r"long|rounds|time|playing"
     }
     if not re.search(r"\b(?:"+anchors[label]+r")\b",text):
+        return None
+    if label=="door" and not re.search(r"\b(?:slammed|shut|closed) (?:it|(?:a|the|that) door) (?:right )?(?:on|in) (?:you|u|ur|your)\b",text):
+        return None
+    if label=="brb" and re.search(r"\b(?:back from|was|were|is|you|ur|u|are|whats|already)\b",text):
+        return None
+    if label=="news" and not re.match(r"^(?:guess what|(?:u|you) wont believe|i (?:have|got) (?:some )?news|wanna (?:hear|know))\b",text):
+        return None
+    if label=="win" and not re.fullmatch(r"(?:i )?(?:(?:just|finally|actually) )*(?:won|won (?:the|my first|that|a) (?:game|match|round)|did it|made it|clutched it|got my first win|beat (?:that|the) (?:level|obby|game))(?: guys| today| again)?",text):
         return None
     if label=="tired" and not re.search(r"\b(?:i|im|me|my|so tired|too tired)\b",text):
         return None
@@ -123,12 +137,14 @@ def choose(text, recent, mood, joined, model=None):
         return None
     if label=="food_combo" and not re.search(r"\b(?:add|dip|mix|put|try)\b",text):
         return None
-    if label=="trade" and not re.search(r"\b(?:anyone|anybody|trading|trade me|looking for|want|wanna|you|u)\b",text):
+    if label=="trade" and not re.search(r"\b(?:anyone|anybody|trading|trade me|looking for|want|wanna|do you|do u|will you|will u)\b",text):
         return None
     if label not in ("playtime","rematch","trade","outfit") and re.search(r"^(?:what|how|are|can|do|is|did|should) ",text):
         return None
     seen={normalize(s) for s in recent}
     options=ACTIONS[label]
+    if label=="homework" and re.search(r"\b(?:tomorrow|today|tonight|monday|week|morning)\b",text):
+        options=("did you start yet?","how much is left?")
     if label=="stuck" and re.search(r"\b(?:on|inside|in|behind|between|at|over) ",text):
         options=options[1:]
     if label=="lag" and re.search(r"\b(?:fps|frames)\b",text):

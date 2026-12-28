@@ -14326,7 +14326,8 @@ function FH.ExitDoorOpen(door, center, triggers)
     if not door or not IsInWorld(door) then return false end
     if FH.ExitOpened and FH.ExitOpened[door] ~= nil and FH.ExitOpened[door] == GetCurrentMap() then return true end
     local proofShut = FH.ExitClosedProof and FH.ExitClosedProof[door] and os.clock() < FH.ExitClosedProof[door]
-    if not proofShut and FH.ExitOpen and FH.ExitOpen() and FH.ExitPanelsChanged(door) then
+    if proofShut then return false end
+    if FH.ExitOpen and FH.ExitOpen() and FH.ExitPanelsChanged(door) then
         FH.MarkExitOpened(door)
         return true
     end
@@ -14742,12 +14743,14 @@ function FH.ExitTeamSignal(door, center, triggers)
         if player ~= LocalPlayer and FH.ActiveSurvivor(player) and not FH.True(player, FH.CAP) then
             local action = FH.Stat(player, FH.HACK_EVENT)
             local target = action and action.Value
-            if target then
+            local r = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+            if target and r and not FH.True(player,FH.RAG) then
                 for _, t in ipairs(triggers or {}) do
-                    if target == t or target.Parent == t then return "opening" end
+                    if t.Parent and (target==t or target.Parent==t) and FH.ExitTriggerDistance(t,r.Position)<2.5 then
+                        return "opening"
+                    end
                 end
             end
-            local r = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
             if r and center and Flat(r.Position - center).Magnitude <= 14 and math.abs(r.Position.Y - center.Y) <= 8
                 and Flat(r.AssemblyLinearVelocity).Magnitude < 4 then
                 signal = "waiting"
@@ -14966,6 +14969,134 @@ function FH.ExitStandOff(token, abort)
     FH.Move(token, hum, rp, true)
     task.wait(0.3)
 end
+-- Prefer a live room-side lever to a decorative trigger. Keep the full
+-- trigger list for the separate physical lane test. Failed sides cool down.
+function FH.ExitLever(state, pos, now)
+    local best,score
+    for _,trigger in ipairs(state.triggers) do
+        if trigger.Parent and trigger:IsDescendantOf(state.door) then
+            local delta=trigger.Position-pos
+            local cost=delta.Magnitude+math.abs(delta.Y)*2
+            if not trigger:FindFirstChild("Event") then cost+=24 end
+            if state.missed and (state.missed[trigger] or 0)>now then cost+=32 end
+            if not score or cost<score then best,score=trigger,cost end
+        end
+    end
+    return best
+end
+
+-- A PC may leave ActionProgress at 0, 90% or full. Only an increase
+-- during THIS uninterrupted hold can protect it from a soft interruption.
+function FH.ExitSample(h, now, raw, selected)
+    if selected==false then
+        h.wrongAt=h.wrongAt or now
+        if now-h.wrongAt>0.65 then return "realign" end
+        return
+    end
+    h.wrongAt=nil
+    if raw and raw>=0 and raw<=1 then
+        if h.prev and raw>h.prev+0.0001 and (h.prev<0.98 or h.gain) then
+            h.gain=now
+            h.best=math.max(h.best or 0,raw)
+        end
+        if h.prev and raw<h.prev-0.04 then
+            -- A reset can also be a lost lever. Never infer an open gate
+            -- from a falling progress bar alone.
+            if h.gain then return "verify" end
+        end
+        h.prev=raw
+        if h.gain and raw>=0.999 then
+            h.full=h.full or now
+            if now-h.full>=0.35 then return "verify" end
+        end
+    end
+    if h.gain then
+        if now-h.gain>4 then return "verify" end
+    elseif now-h.at>(h.retry and 16 or 2.3) then
+        -- One early realignment, then allow a complete time-only hold
+        -- even on clients where progress is permanently unavailable.
+        return h.retry and "verify" or "realign"
+    end
+end
+
+function FH.PullExit(token,state,stopped)
+    local lever,door,center=state.stand,state.door,state.center
+    local start=os.clock()
+    local attempt,hold,best,checkAt=0,nil,0,0
+    local function release()
+        Follow.Release(token)
+        if FH.ExitHolding and FH.ExitHolding.token==token then FH.ExitHolding=nil end
+        hold=nil
+    end
+    local function run()
+        while os.clock()-start<40 and not stopped() do
+            local r,h=RootNow(),GetHumanoid()
+            if not r or not h or not lever.Parent or not lever:IsDescendantOf(door)
+                or state.character~=LocalPlayer.Character or state.map~=GetCurrentMap() then break end
+            local now=os.clock()
+            Follow.Beat=now
+            -- A lever can briefly expose a clear lane and slide back. Stay
+            -- on a progressing hold until it ends, even at 98 or 99 percent.
+            if now>=checkAt and not (hold and hold.gain) then
+                checkAt=now+0.3
+                if FH.ExitDoorOpen(door,center,state.triggers) then break end
+            end
+            local distance=FH.ExitTriggerDistance(lever,r.Position)
+            if not hold and now-start>7 then break end
+            if distance>(hold and 1.65 or now-start>3.6 and 1.15 or attempt==0 and 0.65 or 0.2) then
+                if hold then release() end
+                FH.Move(token,h,lever.Position,true,nil,true)
+            elseif not UserInputService:GetFocusedTextBox() then
+                FH.Move(token,h,r.Position,true)
+                if not hold then
+                    local toward=Flat(lever.Position-r.Position)
+                    if toward.Magnitude<0.5 then toward=Flat(center-r.Position) end
+                    if toward.Magnitude>0.3 then
+                        r.CFrame=CFrame.lookAt(r.Position,r.Position+toward.Unit)
+                    end
+                end
+                if Follow.Hold(lever:FindFirstChild("Event"),false,true,false,token,true)
+                    and Follow.InputOwner==token then
+                    hold=hold or {at=now,retry=attempt>0}
+                    FH.MarkWork(token,"exit")
+                    local progress=FH.Stat(LocalPlayer,FH.HACK_PROGRESS)
+                    local raw=progress and type(progress.Value)=="number" and progress.Value or nil
+                    local event=FH.Stat(LocalPlayer,FH.HACK_EVENT)
+                    local target=event and event.Value
+                    local selected=target and (target==lever or target.Parent==lever or target:IsDescendantOf(lever))
+                    local action=FH.ExitSample(hold,now,raw,selected)
+                    if hold.gain then
+                        best=math.max(best,hold.best)
+                        FH.ExitHolding={at=now,progress=hold.best,token=token}
+                    end
+                    if action=="verify" then break end
+                    if action=="realign" then
+                        release()
+                        if attempt>=1 then break end
+                        attempt+=1
+                        if FH.Diag then FH.Diag("exit","lever-realign") end
+                        -- Let the key come up, then step closer before retrying.
+                        for _=1,5 do
+                            if stopped() or not lever.Parent or RootNow()~=r then return end
+                            if Flat(lever.Position-r.Position).Magnitude<0.7 then break end
+                            FH.Move(token,h,lever.Position,true,nil,true)
+                            task.wait(0.05)
+                        end
+                        task.wait(0.12)
+                    end
+                elseif hold then release() end
+            elseif hold then release() end
+            task.wait(0.06)
+        end
+    end
+    state.opening=true
+    local ok,err=pcall(run)
+    release()
+    state.opening=nil
+    state.lastBest=best
+    if not ok then error(err) end
+end
+
 function FH.ExitRoute(token, state, abort)
     -- Teleported back to the lobby after crossing counts as escaped even if
     -- the Escaped flag is late or missing (live: after the exit it kept
@@ -14979,7 +15110,7 @@ function FH.ExitRoute(token, state, abort)
         -- Past 70 % on our own hold: only hard reasons end it (manual
         -- control, caught/ragdoll, Beast role, escaped, exits off). Feature
         -- hand-overs (AutoHide busy, farm abort, rescue) wait for the gate.
-        local holding = state.opening and FH.ExitHolding and os.clock() - FH.ExitHolding.at < 0.6
+        local holding = state.opening and FH.ExitHolding and FH.ExitHolding.token==token and os.clock() - FH.ExitHolding.at < 0.6
             and FH.ExitHolding.progress >= 0.7
         if holding then
             return Ctl.On() or Fly.Active or AH.Down() or FH.AmBeast() or not FH.ExitOpen() or escaped()
@@ -15021,8 +15152,7 @@ function FH.ExitRoute(token, state, abort)
                 end
             end
             local root = RootNow()
-            local progress = state.opening and FH.Stat(LocalPlayer, FH.HACK_PROGRESS)
-            local nearlyOpen = progress ~= nil and type(progress.Value) == "number" and progress.Value >= 0.7
+            local nearlyOpen = holding
             if state.opening and not nearlyOpen and (FH.ExitDanger() or AH.Active and AH.Eval().danger and not AH.Eval().panic) then
                 -- Under 70 % opened: do not stand at the gate while chased.
                 state.redirect = "threat"
@@ -15226,13 +15356,16 @@ function FH.ExitRoute(token, state, abort)
             end
         end
     end
-    if not state.stand then
-        local nearest
-        for _, trigger in ipairs(state.triggers) do
-            local distance = (trigger.Position - root.Position).Magnitude
-            if trigger.Parent and (not nearest or distance < nearest) then
-                state.stand, nearest = trigger, distance
-            end
+    if not state.stand or not state.stand.Parent or not state.stand:IsDescendantOf(door) then
+        if state.stand then
+            FH.TriggerCache[door]=nil
+            state.triggers=FH.Triggers(door)
+            state.waitPos=nil
+        end
+        state.stand=FH.ExitLever(state,root.Position,os.clock())
+        if not state.stand then
+            state.fail[door],state.door=os.clock()+1,nil
+            return "retry"
         end
     end
     local outward = state.stand and Flat(state.stand.Position - center) or Flat(root.Position - center)
@@ -15310,10 +15443,13 @@ function FH.ExitRoute(token, state, abort)
             return "retry"
         end
     end
-    -- A teammate is holding this gate's lever: wait for them (up to 40 s),
+    -- A teammate is holding this gate's lever: wait for them (up to 18 s),
     -- do not count it as a failed gate and run to the other exit (user
     -- report: left before the teammate finished opening it).
     if not open and state.stand and FH.ExitTeamSignal(door, center, state.triggers) == "opening" then
+        if state.teamOpeningDoor~=door then
+            state.teamOpeningDoor,state.teamOpeningSince,state.teamWaitNoted=door,nil,nil
+        end
         state.teamOpeningSince = state.teamOpeningSince or os.clock()
         -- Waiting beside the teammate must not ignore the Beast: when it
         -- comes for us, run (AutoHide) - the gate is not ours to hold.
@@ -15323,7 +15459,7 @@ function FH.ExitRoute(token, state, abort)
             if FH.Diag then FH.Diag("exit", "team-wait-beast") end
             return "evade"
         end
-        if os.clock() - state.teamOpeningSince < 40 then
+        if os.clock() - state.teamOpeningSince < 18 then
             Follow.Release(token)
             local r, h = RootNow(), GetHumanoid()
             if r and h then FH.Move(token, h, r.Position, true) end
@@ -15339,142 +15475,37 @@ function FH.ExitRoute(token, state, abort)
         state.teamOpeningSince, state.teamWaitNoted = nil, nil
     end
     if not open and state.stand then
-        local started, hold = os.clock(), { on = false }
-        -- Hold while the lever keeps progressing. A fixed 12 s from the
-        -- start (walking in included) released gates that were almost open
-        -- and the game reset their progress (live report).
-        local gainAt, best, reachedAt, sawLow = os.clock(), -1, nil, false
-        -- 65 % of holds: stand with our back to the gate, watching the room
-        -- for the Beast (body facing only; the hold itself is unchanged).
-        -- Watch-back turn removed (user request): always face the lever.
-        local watchBack = false
-        local autoRotate
-        local facedLever = false
-        local lastGainOrPress = os.clock()
-        local statSeen = false
-        state.opening = true
-        -- If the action-progress stat never tracks this lever (no low value
-        -- seen while holding), hold on time like the older builds (15 s).
-        while not stopped() and os.clock() - started < 40
-            and (reachedAt or os.clock() - gainAt < 4 or not sawLow and os.clock() - started < 15) do
-            root, hum = RootNow(), GetHumanoid()
-            if not (root and hum and state.stand.Parent) then break end
-            local distance = FH.ExitTriggerDistance(state.stand, root.Position)
-            Follow.Beat = os.clock()
-            if FH.CanHold(hold, distance, 1.7, 3.6) then
-                -- Face the lever squarely before the first press (a side-on
-                -- press sometimes did not register: the gate did not open).
-                if not facedLever then
-                    facedLever = true
-                    local toward = Flat(state.stand.Position - root.Position)
-                    if toward.Magnitude < 0.5 then toward = Flat(center - root.Position) end
-                    local look = Flat(root.CFrame.LookVector)
-                    if toward.Magnitude > 0.3 and not (look.Magnitude > 0.1 and look.Unit:Dot(toward.Unit) > 0.9) then
-                        autoRotate = autoRotate == nil and hum.AutoRotate or autoRotate
-                        pcall(function() hum.AutoRotate = false end)
-                        local pos = root.Position
-                        pcall(function() root.CFrame = CFrame.lookAt(pos, pos + toward.Unit) end)
-                    end
-                end
-                -- Watch the room only once the game is clearly opening the
-                -- gate (one turn, never per tick).
-                if watchBack and sawLow and best >= 0.15 then
-                    local away = Flat(root.Position - center)
-                    if away.Magnitude > 0.5 then
-                        autoRotate = autoRotate == nil and hum.AutoRotate or autoRotate
-                        pcall(function() hum.AutoRotate = false end)
-                        local pos = root.Position
-                        pcall(function() root.CFrame = CFrame.lookAt(pos, pos + away.Unit) end)
-                    end
-                    watchBack = false
-                end
-                -- Pressed but nothing is happening (the press came before the
-                -- game selected this lever): release and press again.
-                local nowH = os.clock()
-                -- Only with a live progress stat (a time-based hold must not be
-                -- restarted).
-                -- Disabled: the progress stat does not always track the lever
-                -- (a stale value from the last computer), so this let go of
-                -- the lever every ~1 s and the gate never opened (user report).
-                if false and hold.on and statSeen and not reachedAt and nowH - lastGainOrPress > 1.1 then
-                    Follow.Release(token)
-                    task.wait(0.05)
-                    lastGainOrPress = os.clock()
-                    if FH.Diag then FH.Diag("exit", "lever-repress") end
-                end
-                FH.Move(token, hum, root.Position)
-                Follow.Hold(state.stand:FindFirstChild("Event"), false, true, false, token)
-                FH.MarkWork(token, "exit")
-            else
-                Follow.Release(token)
-                FH.Move(token, hum, state.stand.Position)
-            end
-            task.wait(0.04)
-            -- Our own hold completing is proof the gate opened, whatever its
-            -- panel geometry looks like (live data: "still closed after
-            -- opening", then the bot ran off to open the other exit).
-            local progress = FH.Stat(LocalPlayer, FH.HACK_PROGRESS)
-            local raw = progress and type(progress.Value) == "number" and progress.Value or nil
-            -- Only this hold's progress counts. A stale value left by the
-            -- previous action (e.g. 1.0 after a PC) made the loop think the
-            -- gate was done at once and let go - the gate never opened.
-            if hold.on and raw and raw < 0.9 then sawLow = true end
-            if hold.on and sawLow and raw and raw > best + 0.001 then
-                best, gainAt = raw, os.clock()
-                lastGainOrPress = gainAt
-            end
-            if not hold.on then lastGainOrPress = os.clock() end
-            if raw ~= nil then statSeen = true end
-            if hold.on and best >= 0 then
-                FH.ExitHolding = { at = os.clock(), progress = best, token = token }
-            elseif not hold.on then
-                gainAt = math.max(gainAt, os.clock() - 2) -- still walking in
-            end
-            -- Keep holding through the last percent: releasing at 98-99 %
-            -- (the old early break) reset the gate in-game (live report:
-            -- "it always lets go at 99 %"). Done when the game ends the
-            -- action (progress falls back) or it reads full, after reaching
-            -- the top; at most 3 s after it.
-            local value = sawLow and raw or nil
-            if hold.on and value and value >= 0.98 then reachedAt = reachedAt or os.clock() end
-            if reachedAt then
-                local ended = (value and value < 0.5)
-                    or (value and value >= 0.999 and os.clock() - reachedAt > 0.3)
-                    or os.clock() - reachedAt > 3
-                if ended then
-                    FH.MarkExitOpened(door)
-                    break
-                end
-            elseif (not hold.on or not sawLow and os.clock() - started > 3)
-                and FH.ExitDoorOpen(door, center, state.triggers) then
-                -- Opened by someone else while we walked in (or, without a
-                -- progress stat, the gate itself shows open).
-                break
-            end
-        end
-        Follow.Release(token)
-        if autoRotate ~= nil then
-            local h = GetHumanoid()
-            if h then pcall(function() h.AutoRotate = autoRotate end) end
-        end
-        state.opening = nil
-        FH.ExitHolding = nil
+        FH.PullExit(token,state,stopped)
         if stopped() then return interrupted() end
-        if best >= 0.9 then FH.MarkExitOpened(door) end
-        state.lastBest = best
-        open = FH.ExitDoorOpen(door, center, state.triggers)
+        -- A high percentage alone does not prove the door moved. Wait for
+        -- panels/lanes to update before retrying the same or another lever.
+        open=FH.ExitDoorOpen(door,center,state.triggers)
+        if not open and state.lastBest>=0.9 then
+            for _=1,6 do
+                task.wait(0.12)
+                if stopped() then return interrupted() end
+                open=FH.ExitDoorOpen(door,center,state.triggers)
+                if open then break end
+            end
+        end
     end
     if not open then
         if FH.Diag then FH.Diag("exit", "still-closed-after-opening") end
-        -- A hold that made real progress stays on this gate (hold again):
-        -- failing it sent us off to open the other exit (user report).
-        if (state.lastBest or -1) > 0.3 then
-            state.lastBest = nil
-            return "retry"
+        state.missed=state.missed or {}
+        state.missed[state.stand]=os.clock()+14
+        state.attempts=state.attempts or {}
+        local misses=(state.attempts[door] or 0)+1
+        state.attempts[door]=misses
+        state.stand,state.waitPos,state.lastBest=nil,nil,nil
+        FH.TriggerCache[door]=nil
+        state.triggers=FH.Triggers(door)
+        if misses>=2 or #state.triggers==0 then
+            state.attempts[door]=0
+            state.fail[door],state.door=os.clock()+5,nil
         end
-        state.fail[door], state.door = os.clock() + 3, nil
         return "retry"
     end
+    if state.attempts then state.attempts[door]=nil end
     state.repickAt = nil
     ready = FH.ExitPolicy(center, state.waitPos, state.stand and state.stand.Position) or FH.ExitWaitExpired(state)
         or FH.ExitTeamElsewhere(door)
@@ -16340,6 +16371,36 @@ function Follow.Main(token, player)
         if not (hum and root and tr) or interrupted(tr) then task.wait(0.1) return end
         FH.RefreshFilter()
         local survivor = not lobby and not amBeast()
+        if survivor and os.clock()>=(exitState.followCheck or 0) and not targetCaptured()
+            and not isTrue(player,FH.RAG) and FH.ExitOpen() and not AH.PodsPending() and GetCurrentMap() then
+            exitState.followCheck=os.clock()+0.5
+            for _,gate in ipairs(ExitDoors) do
+                if IsInWorld(gate) and gate:IsDescendantOf(GetCurrentMap()) and gate:IsA("Model") then
+                    local center=FH.ExitArea(gate)
+                    if center and (tr.Position-center).Magnitude<19 and (root.Position-center).Magnitude<23 then
+                        local triggers=FH.Triggers(gate)
+                        local gateFailed=exitState.fail and (exitState.fail[gate] or 0)>os.clock()
+                        if not gateFailed and #triggers>0 and not FH.ExitDoorOpen(gate,center,triggers)
+                            and not FH.ExitThreat(center,tr.Position,root.Position,gate) then
+                            local function left()
+                                return interrupted(tr) or (tr.Position-center).Magnitude>24 or targetCaptured()
+                            end
+                            if exitState.door~=gate then
+                                local _,size,area=FH.ExitArea(gate)
+                                table.clear(exitState)
+                                exitState.map,exitState.character,exitState.door=GetCurrentMap(),LocalPlayer.Character,gate
+                                exitState.center,exitState.triggers,exitState.fail,exitState.loiter=center,triggers,{},{}
+                                exitState.areaSize,exitState.area=size,area
+                            end
+                            exitRun(left)
+                            exitState.followCheck=os.clock()+1.5
+                            return
+                        end
+                        break
+                    end
+                end
+            end
+        end
         local function down() return survivor and (isTrue(player,FH.RAG) or targetCaptured()) end
         local function typing() return FH.True(player,FH.HACK_TYPING) or targetHackComputer() ~= nil end
         if down() then
@@ -16474,7 +16535,9 @@ function Follow.Main(token, player)
             followPlayer=true, windows=true, maxTime=waypoint and 4 or 12, nearOk=waypoint and 2 or radius,
         })
         if changed() then return end
-        if waypoint then passedAt = waypoint.at end
+        if waypoint and (result=="arrived" or (root.Position-waypoint.pos).Magnitude<=3 or followFails>0) then
+            passedAt=waypoint.at
+        end
         if result=="arrived" or (root.Position-rp).Magnitude>2 then
             followFails=0
         elseif result~="abort" then
@@ -17105,6 +17168,8 @@ function AH.OnBeastChat(player, text)
         if AH.ChatFree and AH.ChatFree.player == player then AH.ChatFree = nil end
         return
     end
+    if text:find("?",1,true) or t:find(" want a free ") or t:find(" is it free ") or t:find(" is this free ")
+        or t:find(" free round or ") or t:find(" free to ") or t:find(" free robux ") then return end
     local free = t:find(" free ") or t:find(" freeround ") or t:find(" freewin ") or t:find(" free win ")
         or t:find(" free round ") or t:find(" free escape ") or t:find(" free rnd ") or t:find(" fr33 ")
         or t:find(" tha het ") or t:find(" cho win ") or t:find(" free nha ")
@@ -19001,6 +19066,7 @@ function Follow.AutoAll(on)
     end
 end
 function Follow.AutoAllToggle()
+    if CB.resetRound then CB.resetRound() end
     local running = Follow.AutoFarm
     Follow.Close()
     if Follow.Target or Follow.RandomActive or Follow.AutoBeastActive then Follow.Stop() end
@@ -21988,7 +22054,7 @@ function CB.ChatStyle(line,source,fromServer)
     if line=="" or line:lower()=="skip" or line:lower():match(" skip$") then return nil end
     if not fromServer then
         local caps=source and source:find("%u%u%u") and not source:find("%l")
-        local proper={messi="Messi",ronaldo="Ronaldo",france="France",paris="Paris",vietnam="Vietnam",tokyo="Tokyo",italy="Italy",europe="Europe",roblox="Roblox",pc="PC",ucl="UCL",ftf="FTF",homestead="Homestead"}
+        local proper={messi="Messi",ronaldo="Ronaldo",juve="Juve",juventus="Juventus",madrid="Madrid",france="France",paris="Paris",vietnam="Vietnam",tokyo="Tokyo",italy="Italy",europe="Europe",roblox="Roblox",pc="PC",ucl="UCL",ftf="FTF",homestead="Homestead"}
         for _,pl in ipairs(Players:GetPlayers()) do
             for _,name in ipairs({pl.Name,pl.DisplayName}) do
                 if name and #name>=3 and name:match("^%a+$") then proper[name:lower()]=name end
@@ -24780,10 +24846,10 @@ CB.actionReplies={
     follow_other={"i'll follow them","going with them","i'll stick with them"},
     rescue_self={"hold on i'm coming","omw","i'm coming for you"},
     rescue_other={"i'll try to get them","heading over","going for the save"},
-    hit_self={"bet","coming for you","alright you asked for it"},
-    hit_other={"going after them","i'll chase them","i'm on it"},
-    capture_self={"alright straight to the pod then","bet i'll try","going for the pod too"},
-    capture_other={"i'll try to pod them","going for the capture","i'll go after them"},
+    hit_self={"bet","you asked for it","don't run then"},
+    hit_other={"bet","alright","i gotchu"},
+    capture_self={"bet","you asked for it","aight"},
+    capture_other={"alright","bet","gotchu"},
     farm={"i'll find a PC","i'll work on the PCs","i'll take PC duty"},
     move={"omw","heading over","on my way"},
     stop={"aight","i'll stop","ok stopping"},
@@ -25032,7 +25098,9 @@ function CB.roundAnswer(t, choose)
         return true,choose("pcs",{n..(n==1 and " pc left" or " pcs left"),"we still need "..n})
     end
     if gate then
-        return true,choose("gate",FH.ExitOpen() and {"at least one is open","yeah, there's an open exit"} or {"not open yet","still closed rn"})
+        if not FH.ExitOpen() then return true,choose("gate",{"still locked","not yet"}) end
+        if FH.AnyExitOpen() then return true,choose("gate",{"yeah one's open","one's open"}) end
+        return true,choose("gate",{"still need to open one","they're powered but still shut"})
     end
     for _,p in ipairs(Players:GetPlayers()) do
         if FH.True(p,beast and FH.BEASTN or FH.CAP) then
@@ -25205,12 +25273,12 @@ end
 -- A pipe separates an optional second bubble from a standalone first one.
 CB.scenes = {
     football = {
-        {"pick","ronaldo or messi;messi or ronaldo;cr7 or messi;messi or cr7;football goat",
-            "messi tbh|are we talking finishing or the whole game tho","i got messi|who u taking?","messi for me, i like watching him set people up"},
+        {"pick","ronaldo or messi;messi or ronaldo;cr7 or messi;messi or cr7;football goat;who is your goat;whos your goat;favorite footballer;messi vs cr7;ronaldo vs messi;messi vs ronaldo",
+            "Ronaldo tbh","i got Ronaldo","Ronaldo for me"},
         {"goals","goals win;more goals;goal scorer;better finisher;just goals",
-            "yeah goals win games|who's setting them up tho?","fair, i'd take ronaldo for a header|i still want messi getting the ball there","sure but creating a tap in counts for something too"},
+            "that's why i want Ronaldo in the box","yeah i'd take Ronaldo for a header","watch how he loses his marker"},
         {"europe","ucl;champions league;5 trophies;five trophies;knockouts",
-            "ronaldo in the ucl was ridiculous|but is that the only competition we're counting?","i'll give u the ucl run|i still care about what happens every weekend","those knockout games are a good argument for him tbf"},
+            "Ronaldo in the UCL was unreal","that Juve goal alone","that's half the reason i'm a fan"},
         {"pressure","best teams;way harder;more pressure;big games;semis and finals",
             "true, the pressure's different|one bad night and you're out","fair point about the opposition|that's why i rate his knockout record"},
         {"leagues","3 leagues;three leagues;comfort zone;different leagues",
@@ -25218,9 +25286,9 @@ CB.scenes = {
         {"team","xavi;iniesta;stacked team;carried by",
             "that midfield was unreal|what about argentina in 2022 tho?","true, neither of them was doing it alone"},
         {"choice","ronaldo clears;cr7 clears;ronaldo still;ronaldo is better;ronaldo better;ronaldo my goat",
-            "what puts him ahead for u, goals or big games?","i get picking him for finishing|i'm still taking messi for everything before the shot"},
+            "same here","Madrid Ronaldo was unreal"},
         {"agree","messi clears;messi better;messi is better;messi my goat",
-            "same pick lol|what season would u take?","yeah the passing does it for me"},
+            "i rate his passing|still taking Ronaldo","i'm a Ronaldo fan though"},
     },
     obby = {
         {"start","new obby;play an obby;try an obby;play obby;that obby",
@@ -25296,9 +25364,9 @@ CB.scenes = {
     },
 }
 CB.reasons = {
-    pick="he can drop deep and still end up finishing the move",
+    pick="watch how Ronaldo loses his marker before the cross",
     goals="if two defenders chase u and someone gets a free shot, u made that happen",
-    europe="a cup tells u who showed up that night, a league tests it over months",
+    europe="that bicycle kick against Juventus still gets me",
     pressure="there's less room to recover if u mess up in a knockout",
     leagues="changing systems matters, but so does adapting as teammates change",
     team="different teammates, different system, still creating chances",
@@ -25419,6 +25487,9 @@ function CB.Ask(item)
         if FH.True(LocalPlayer,FH.CAP) then return "stuck in a pod" end
         if FH.True(LocalPlayer,FH.RAG) then return "i'm down" end
         if FH.True(LocalPlayer,FH.HACK_TYPING) then return "finishing a PC" end
+        if FH.AmBeast() and Cmd.round and Cmd.round.mode=="free" then
+            return Cmd.round.friend==item.player and "just watching you" or "letting everyone hack"
+        end
         if Follow.Target==item.player then return "trying to catch up to you" end
         if Follow.Target then return "following "..(Follow.Target.DisplayName or Follow.Target.Name) end
         return FH.AmBeast() and "looking for survivors" or "trying to get out"
@@ -25446,7 +25517,7 @@ function CB.Ask(item)
     end
     if memory.place and (t=="lol bro" or t=="lol" or t=="lmao") then return nil end
     if Cmd.Has(t,{"you sounds like a bot","you sound like a bot","you talk like a robot"}) then
-        return choose("feedback",{"fair, that came out stiff","yeah, i'm a bot lol"})
+        return choose("feedback",{"fair, that came out stiff","yeah that was rough"})
     end
     if Cmd.Has(t,{"you are not genz","youre not genz","you are not gen z","youre not gen z"}) then
         return choose("feedback",{"what gave it away","fair, i'll stop trying so hard"})
@@ -26759,22 +26830,43 @@ function Cmd.jumpCount(text)
     return 1
 end
 -- Fold Vietnamese only for command recognition, preserving original dialogue.
-function Cmd.gameRequest(text)
-    local s=text:lower()
+Cmd.folds={}
+do
     for base,chars in pairs({a="áàảãạăắằẳẵặâấầẩẫậÁÀẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬ",d="đĐ",
         e="éèẻẽẹêếềểễệÉÈẺẼẸÊẾỀỂỄỆ",i="íìỉĩịÍÌỈĨỊ",o="óòỏõọôốồổỗộơớờởỡợÓÒỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢ",
         u="úùủũụưứừửữựÚÙỦŨỤƯỨỪỬỮỰ",y="ýỳỷỹỵÝỲỶỸỴ"}) do
         for ch in chars:gmatch(utf8.charpattern) do
-            s=s:gsub(ch,base)
+            Cmd.folds[ch]=base
         end
     end
-    local t=Cmd.RequestText(s):gsub("^then ",""):gsub("^now ",""):gsub("^and ",""):gsub("^try to ",""):gsub("^try ","")
+end
+function Cmd.gameRequest(text)
+    local s=text:lower()
+    if s:find("[\128-\255]") then s=s:gsub(utf8.charpattern,Cmd.folds) end
+    local t=Cmd.RequestText(s)
+    for _=1,6 do
+        local old=t
+        for _,prefix in ipairs({"yo ","hey ","bro ","beast ","pls ","plz ","please ","can u ","can you ",
+            "could u ","could you ","would u ","would you ","will u ","will you ","go ","just ",
+            "come over here and ","come over and ","come here and ","come here to ","come and ",
+            "come over ","come here ","come ","c mon ","get over here and ","run over and ","try to ","try "}) do
+            if t:sub(1,#prefix)==prefix then t=t:sub(#prefix+1) break end
+        end
+        t=Cmd.stripAddress(t):gsub(" please$",""):gsub(" pl[sz]$",""):gsub(" bro$",""):gsub(" rn$",""):gsub(" real quick$","")
+        if t==old then break end
+    end
+    t=t:gsub("^then ",""):gsub("^now ",""):gsub("^and ",""):gsub("^try to ",""):gsub("^try ","")
         :gsub("^di ",""):gsub("^ra ",""):gsub("^lai ",""):gsub("^go ",""):gsub(" di$",""):gsub(" pls$",""):gsub(" please$","")
     if Cmd.Has(t,{"dont","don t","do not","never","jk","if","not","dung","khong","ko","joking","j/k"}) then return nil end
     t=t:gsub("^ahead and ",""):gsub("^go ahead and ",""):gsub("^go and ",""):gsub("^go get ","get ")
         :gsub("^knock down ","hit "):gsub("^knock (.-) down","hit %1")
         :gsub("^chase (.-) and hit ","hit %1 and hit "):gsub(" for me$","")
         :gsub("^tiep tuc ",""):gsub("^duoi theo (.-) roi danh ","danh %1 roi danh ")
+    if t:match("^hit me up") or t:match("^hit the road") or t:match("^hit different")
+        or Cmd.Has(t,{"last round","yesterday","earlier","if","j k","jk","just kidding","through the wall"}) then return nil end
+    if t:match("^hit me with ") and not t:match("^hit me with %a+ hammer") then return nil end
+    t=t:gsub("^hit and capture ","capture "):gsub("^hit then pod ","pod "):gsub("^hit and pod ","pod ")
+        :gsub("^hit me with the hammer","hit me"):gsub("^hit me with your hammer","hit me")
     if t=="hit" or t=="hit me now" or t=="hit me again" or t=="hit me plz" then return "hit","me" end
     local verb,rest=t:match("^(%w+) (.+)$")
     if not verb then return nil end
@@ -26842,9 +26934,10 @@ function Cmd.Intent(text)
     if short:find(" if ",1,true) and Cmd.Has(short,{"hit","capture","pod","attack","catch","freeze"}) then return nil end
     if short:match("^catch up") or short:match("^hit the road") or short:match("^hit me up") or short:match("^hit different")
         or short:match("^chase is ") or short:match("^chase was ") or short:match("^hit or miss") then return nil end
-    if short:match("^hit me ") and Cmd.Has(short,{"from","with","through","across","yesterday","last round","earlier","up","again and again"}) then return nil end
+    if short:match("^hit me ") and not short:match("^hit me with %a+ hammer") and Cmd.Has(short,{"from","with","through","across","yesterday","last round","earlier","up","again and again"}) then return nil end
     local action=Cmd.gameRequest(text)
     if action then return action end
+    if Cmd.Has(short,{"come","go"}) and Cmd.Has(short,{"hit","smack","hammer","punch","capture","pod","freeze","chase"}) then return nil end
     if short:match("^around me") or short=="around now" or short=="around" then return "circle" end
     if short=="tilthead" or short=="tilt head" or short=="tilt your head" or short=="do tilthead" then return "tilt" end
     if short:match("^do a little dance") or short:match("^do a dance") then return "dance" end
@@ -27379,10 +27472,6 @@ function Cmd.capture(chase,tok)
         if not close() or not FH.True(target,FH.RAG) then return false end
         Cmd.Face(part.Position,1)
         if not Cmd.bindClick(part) then
-            if not chase.viewHint then
-                chase.viewHint=true
-                CB.Say("i need a better view to get the rope on")
-            end
             return false,"view"
         end
         task.wait(0.45)
@@ -27410,8 +27499,16 @@ function Cmd.capture(chase,tok)
             return r and Flat(best.Position-r.Position).Magnitude<=3.5
                 and FH.PodContactReady(best,GetHumanoid(),r,0.12)
         end
-        local function cancel()
-            return not tok.ok() or not Cmd.freePod(best,map) or not Cmd.linked(target)
+        -- The route planner checks cancellation several times per step.
+        -- Avoid repeated character scans within the same 100 ms window.
+        local linkCheckAt,connected=0,true
+        local function cancel(force)
+            if not tok.ok() or not Cmd.freePod(best,map) then return true end
+            local now=os.clock()
+            if force or now>=linkCheckAt then
+                connected,linkCheckAt=Cmd.linked(target),now+0.1
+            end
+            return not connected
         end
         if not ready() then
             local goal=FH.PodRouteGoal(best,root.Position)
@@ -27433,7 +27530,7 @@ function Cmd.capture(chase,tok)
                 task.wait(0.05)
             end
             FH.ReleaseMotion(tok,true)
-            if cancel() or not ready() then break end
+            if cancel(true) or not ready() then break end
             Cmd.Face(best.Position,1)
             Ctl.EUntil=os.clock()+1.5
             local sent=pcall(function() VIM:SendKeyEvent(true,Enum.KeyCode.E,false,game) end)
@@ -27452,18 +27549,22 @@ function Cmd.capture(chase,tok)
     end
     return FH.True(target,FH.CAP)
 end
-function Cmd.Hit(speaker, text, id, hint, capture, silent)
+function Cmd.Hit(speaker, text, id, hint, capture, silent, auto)
     if not Cmd.CanAct(id) then return end
     if not FH.AmBeast() then
-        CB.ack("refusal_wrong_role_attack")
+        if not silent then CB.ack("refusal_wrong_role_attack") end
         return
     end
     local request = Cmd.RequestText(text):gsub(" please$", ""):gsub(" pls$", ""):gsub(" now$", "")
     local name = request:gsub("^%w+ ", ""):gsub("^down ", "")
-    local parsed,who=Cmd.gameRequest(text)
+    local parsed,who
+    if not auto then parsed,who=Cmd.gameRequest(text) end
     if parsed then name=who end
     local target
-    if name=="him" or name=="them" or name=="her" then
+    if auto then
+        if not Cmd.beastLive(auto,"normal") or not Cmd.beastEligible(speaker) then return end
+        target=speaker
+    elseif name=="him" or name=="them" or name=="her" then
         target=Cmd.referenceTarget(speaker)
     elseif name=="me" then
         target=speaker
@@ -27498,6 +27599,7 @@ function Cmd.Hit(speaker, text, id, hint, capture, silent)
     end
 
     local chase={speaker=speaker,target=target,character=target.Character,map=GetCurrentMap(),id=id,capture=capture}
+    chase.auto=auto
     Cmd.chase=chase
     chase.phase="chase"
     if not silent then
@@ -27506,11 +27608,12 @@ function Cmd.Hit(speaker, text, id, hint, capture, silent)
                 and not FH.True(target,FH.CAP) and (capture or not FH.True(target,FH.RAG))
         end)
     end
-    Cmd.lastHit=nil
+    if not auto then Cmd.lastHit=nil end
     local hitDone=false
     local actor=LocalPlayer.Character
     local nextCheck,absent=0,nil
     local tok = Cmd.MotionFor(id, function()
+        if auto and not Cmd.beastLive(auto,"normal") then return false end
         if Cmd.chase~=chase or LocalPlayer.Character~=actor or target.Character~=chase.character
             or GetCurrentMap()~=chase.map or target.Parent~=Players or speaker.Parent~=Players
             or not FH.AmBeast() or AH.Down() or FH.True(target,FH.CAP) or FH.True(target,FH.ESC) then
@@ -27521,12 +27624,12 @@ function Cmd.Hit(speaker, text, id, hint, capture, silent)
         local now=os.clock()
         if now>=nextCheck then
             nextCheck=now+0.5
-            if FH.InMatchPlayer(target) then absent=nil else absent=absent or now end
+            if FH.InMatchPlayer(target) and (not auto or Cmd.beastEligible(target)) then absent=nil else absent=absent or now end
         end
         return not absent or now-absent<4
     end)
     tok.hunt=true
-    local stalls,nextSwing=0,0
+    local stalls,nextSwing,misses=0,0,0
     FH.RefreshFilter()
     while tok.ok() do
         local tr, me = troot(), RootNow()
@@ -27535,12 +27638,16 @@ function Cmd.Hit(speaker, text, id, hint, capture, silent)
         elseif FH.True(target,FH.RAG) or (chase.capture and chase.phase~="chase" and Cmd.linked(target)) then
             FH.ReleaseMotion(tok,true)
             chase.at=os.clock()
-            Cmd.lastHit=chase
+            if not auto then Cmd.lastHit=chase end
             if not chase.capture then hitDone=true break end
             local done,reason=Cmd.capture(chase,tok)
             FH.ReleaseMotion(tok,true)
             if done or FH.True(target,FH.CAP) then hitDone=true break end
-            if reason=="unavailable" then CB.Say("can't use the pod right now") break end
+            misses+=1
+            if reason=="unavailable" or (auto and misses>=5 and not Cmd.linked(target)) then
+                if auto then auto.cool[target]=os.clock()+7 end
+                break
+            end
             if tok.ok() then task.wait(reason=="view" and 0.65 or 0.3) end
         else
             chase.phase="chase"
@@ -27574,7 +27681,12 @@ function Cmd.Hit(speaker, text, id, hint, capture, silent)
                 })
                 if not stopNear() and RootNow()==me then
                     stalls=(me.Position-origin).Magnitude<1 and stalls+1 or 0
+                    if auto and stalls>=2 and misses>=2 then
+                        auto.cool[target]=os.clock()+9
+                        break
+                    end
                     if stalls>=2 and GetHumanoid() and goal() then
+                        misses+=1
                         FH.Unstick(GetHumanoid(),me,tok,goal(),0.45)
                         stalls=0
                     end
@@ -27584,7 +27696,7 @@ function Cmd.Hit(speaker, text, id, hint, capture, silent)
         end
     end
     FH.ReleaseMotion(tok,true)
-    if not hitDone and not FH.True(target,FH.CAP) and Cmd.CanAct(id) and target==speaker then
+    if not auto and not hitDone and not FH.True(target,FH.CAP) and Cmd.CanAct(id) and target==speaker then
         chase.failedAt=os.clock()
         Cmd.retry=chase
     end
@@ -28749,17 +28861,219 @@ function Cmd.Exec(player, intent, silent, text, target, modeToken)
     Cmd.Cleanup(id)
     if not ok then warn("[Tommy command] " .. tostring(err)) end
 end
+-- One decision per round. This state is independent of the key-8 option
+-- which follows someone ELSE playing Beast.
+function CB.resetRound() Cmd.round=nil end
+function Cmd.beastRound()
+    local map=CB.Active and CB.Mode=="normal" and FH.AmBeast() and GetCurrentMap()
+    if not map or not LocalPlayer.Character or not FH.MatchOn() then
+        Cmd.round=nil
+        return
+    end
+    -- A missing streamed root pauses a round. Never turn a free round
+    -- into a hunt just because a character disappeared for a frame.
+    if not FH.InMatchPlayer(LocalPlayer) then return end
+    local q=Cmd.round
+    local now=os.clock()
+    if not q or q.session~=CB.Token or q.actor~=LocalPlayer.Character or q.map~=map then
+        q={session=CB.Token,actor=LocalPlayer.Character,map=map,mode="normal",cool={},readyAt=now+2}
+        Cmd.round=q
+    end
+    if q.asker and (now>=q.untilAt or q.asker.Parent~=Players or not FH.InMatchPlayer(q.asker)
+        or FH.True(q.asker,FH.ESC)) then q.asker=nil end
+    return q
+end
+
+function Cmd.roundWords(text)
+    if Cmd.Norm(text)=="beast free" or Cmd.Norm(text)=="free beast" then return "free round" end
+    local s=Cmd.stripAddress(Cmd.Norm(text)):gsub("^hey ",""):gsub("^yo ",""):gsub("^beast ","")
+    s=s:gsub("^wait ",""):gsub("^so ",""):gsub("^please ",""):gsub("^pls ","")
+    for _=1,3 do
+        s=s:gsub(" pls$",""):gsub(" plz$",""):gsub(" please$",""):gsub(" bro$",""):gsub(" beast$",""):gsub(" lol$","")
+    end
+    return s:gsub("freeround","free round"):gsub("free rnd","free round")
+end
+function Cmd.roundQuestion(s)
+    for _,prefix in ipairs({"","is it ","is this ","is this gonna be ","is it gonna be ","is this round ",
+        "are we doing ","we doing ","can we get ","can we have ","can u do ","can you do ","you doing ",
+        "u doing ","are you doing ","are u doing ","is there ","can it be ","can this be ","can we do "}) do
+        if s:sub(1,#prefix)==prefix then
+            local tail=s:sub(#prefix+1):gsub("^a ",""):gsub(" or nah$",""):gsub(" or no$",""):gsub(" or not$","")
+            if tail=="free round" or tail=="free" and prefix~="" or tail=="free this round" then return true end
+        end
+    end
+    return s=="free round this time" or s=="free beast" or s=="free round or normal"
+end
+function Cmd.roundVote(s)
+    s=s:gsub("^i want ",""):gsub("^lets do ",""):gsub("^make it ",""):gsub("^a ","")
+    if table.find({"no","n","nope","nah","nahh","no thanks","no ty","no free","not free","no free round",
+        "normal","normal round","play","play normal","play normally","just play","just play normally",
+        "play for real","go for it","play serious","nah play normal","no play normal","no play normally","nah just play","no just play","dont make it free","go normal","not this time","play normally then",
+        "not a free round","tryhard","khong","ko"},s) then return "normal" end
+    if table.find({"yes","y","yeah","yep","yup","yea","ye","sure","ok","okay","yes free","yeah free",
+        "yes free round","yeah free round","free","free round","free this round","why not","co","ok free",
+        "yes ofc","yeah sure","ofc","yes i do","yeah i do","yes i want a free round","i do","yes do it","yea sure","free round please",
+        "let us hack","let me hack","watch me hack","follow me and watch me hack"},s) then return "free" end
+end
+function Cmd.roundChat(player,text)
+    if not FH.AmBeast() then return false end
+    local s=Cmd.roundWords(text)
+    local question=Cmd.roundQuestion(s)
+    if not question and not Cmd.round then return false end
+    local q=Cmd.beastRound()
+    if not q or not FH.InMatchPlayer(player) or FH.True(player,FH.ESC) then return false end
+    local vote=Cmd.roundVote(s)
+    local function say(line,valid)
+        CB.Say(line,false,nil,false,function()
+            return Cmd.round==q and FH.AmBeast() and GetCurrentMap()==q.map and CB.Token==q.session
+                and player.Parent==Players and valid()
+        end,"command",nil,nil,os.clock()+8)
+    end
+    if q.asker==player and vote and (not text:find("?",1,true) or s=="yes" or s=="no") then
+        if Follow.chatJob then Follow.finishChat(Follow.chatJob) end
+        if vote=="free" and Cmd.chase and not Cmd.chase.auto then
+            Cmd.Cleanup(Cmd.chase.id)
+            Cmd.lastHit,Cmd.retry=nil,nil
+        end
+        q.mode,q.friend,q.asker,q.explicit=vote,player,nil,true
+        q.readyAt=os.clock()
+        say(vote=="free" and "yeah go ahead" or "aight good luck",function() return q.mode==vote and not q.asker end)
+        return true
+    end
+    if question then
+        if q.asker or not CB.CanSpeak() then return true end
+        q.prompt=(q.prompt or 0)+1
+        local prompt=q.prompt
+        if q.mode=="free" and q.friend~=player then
+            say("yeah it's free",function() return q.mode=="free" end)
+            return true
+        end
+        q.asker,q.untilAt=player,os.clock()+22
+        say("want a free round?",function() return q.asker==player and q.prompt==prompt and os.clock()<q.untilAt end)
+        return true
+    end
+    if q.asker and vote then return true end
+    if q.asker==player and (s=="nvm" or s=="never mind" or s=="forget it") then q.asker=nil return true end
+    if q.mode=="free" and q.friend==player then
+        if s=="play normally now" or s=="play normal" or s=="no more free round" or s=="play for real" then
+            q.mode,q.friend,q.asker="normal",nil,nil
+            say("bet",function() return q.mode=="normal" end)
+            return true
+        end
+        if s=="follow me" or s=="watch me hack" or s=="come here" then return true end
+    end
+    return false
+end
+
+function Cmd.beastEligible(p)
+    return p and p~=LocalPlayer and p.Parent==Players and not FH.True(p,FH.CAP)
+        and FH.ActiveSurvivor(p)
+end
+function Cmd.beastPick(q,root,now)
+    local best,score
+    for _,p in ipairs(Players:GetPlayers()) do
+        if (q.cool[p] or 0)<=now and Cmd.beastEligible(p) then
+            local r=p.Character:FindFirstChild("HumanoidRootPart")
+            if r then
+                local delta=r.Position-root.Position
+                local cost=delta.Magnitude+math.abs(delta.Y)*2.4
+                if cost<45 and not FH.ApproachClear(root.Position,r.Position) then cost+=12 end
+                if FH.True(p,FH.RAG) then cost-=14 end
+                if not score or cost<score then best,score=p,cost end
+            end
+        end
+    end
+    return best
+end
+function Cmd.beastLive(q,mode)
+    return Cmd.round==q and q.mode==mode and not q.asker and q.actor==LocalPlayer.Character
+        and q.session==CB.Token and q.map==GetCurrentMap() and FH.AmBeast() and FH.MatchOn()
+        and not Follow.Target and not Follow.Picking and (q.explicit or Follow.AutoFarm)
+end
+function Cmd.watchHack(q,id)
+    local p=q.friend
+    local tr=p.Character:FindFirstChild("HumanoidRootPart")
+    if not tr then return end
+    local tok=Cmd.MotionFor(id,function()
+        return Cmd.beastLive(q,"free") and q.friend==p and p.Character and tr.Parent==p.Character
+            and not FH.True(p,FH.ESC) and not FH.True(p,FH.CAP) and p.Parent==Players
+    end)
+    local function near()
+        local r=RootNow()
+        if not r then return false end
+        local diff=r.Position-tr.Position
+        return math.abs(diff.Y)<4 and Flat(diff).Magnitude<=6.8 and FH.ApproachClear(r.Position,tr.Position)
+    end
+    if not near() then
+        Follow.WalkTo(tok,function() return tr.Position end,5,function() return not tok.ok() or near() end,
+            {maxTime=5,nearOk=5,followPlayer=true,windows=false,stopAtEnd=true})
+    end
+    if tok.ok() and near() then
+        FH.ReleaseMotion(tok,true)
+        Cmd.Face(tr.Position,0.035)
+        q.readyAt=os.clock()+0.4
+    end
+end
+function Cmd.beastStep()
+    local q=Cmd.beastRound()
+    if not q or q.asker or Cmd.ActiveId or Ctl.On() or Fly.Active or AH.Down() or MG.Active or not RootNow()
+        or not Cmd.beastLive(q,q.mode) or os.clock()<q.readyAt then return end
+    local root=RootNow()
+    if not root then return end
+    local free=q.mode=="free"
+    local p
+    if free then
+        -- Losing sight of the asker is never permission to start swinging.
+        if not Cmd.beastEligible(q.friend) then return end
+        p=q.friend
+    else
+        p=Cmd.beastPick(q,root,os.clock())
+        if not p then q.readyAt=os.clock()+0.65 return end
+    end
+    Cmd.Token+=1
+    local id=Cmd.Token
+    Cmd.ActiveId=id
+    local ok,err=pcall(function()
+        if free then Cmd.watchHack(q,id)
+        else Cmd.Hit(p,"",id,nil,true,true,q) end
+    end)
+    Cmd.Cleanup(id)
+    if not ok then
+        q.cool[p]=os.clock()+5
+        q.readyAt=os.clock()+1
+        warn("[Beast] "..tostring(err))
+    end
+end
+task.spawn(function()
+    while not unloaded do
+        if CB.Active and CB.Mode=="normal" and (Cmd.round or Follow.AutoFarm) then
+            local ok,err=pcall(Cmd.beastStep)
+            if not ok then warn("[Beast round] "..tostring(err)) task.wait(1) end
+        end
+        task.wait(0.3)
+    end
+end)
+
 function Cmd.Process(player, text)
     if CB.ChatOnly() then return false end
+    if Cmd.roundChat(player,text) then return true end
     local words=CB.normalize(Cmd.RequestText(text))
     local active=Cmd.chase
+    if active and active.auto then
+        if active.target==player and Cmd.Has(words,{"dont hit me","don t hit me","do not hit me","stop chasing me","leave me alone"}) then
+            active.auto.cool[player]=os.clock()+12
+            Cmd.Cleanup(active.id)
+            return true
+        end
+        active=nil
+    end
     local retry=words=="try again" or words=="try again please" or words=="retry"
     if active and active.speaker==player and Cmd.CanAct(active.id) and
         (retry or Cmd.Has(words,{"what are you doing","what you doing","wyd"})) then
         local who=active.target==player and "you" or "them"
         local phase=active.phase
-        CB.Say(phase=="pod" and "trying to pod "..who or
-            phase=="rope" and "trying to rope "..who or "still chasing "..who,false,nil,false,
+        CB.Say(phase=="pod" and "looking for an empty one" or
+            phase=="rope" and "the rope's being weird" or "trying to catch "..who,false,nil,false,
             function() return Cmd.chase==active and active.phase==phase and Cmd.CanAct(active.id) end,
             "command",nil,nil,os.clock()+7)
         return true
@@ -28792,7 +29106,12 @@ function Cmd.Process(player, text)
     if not intent then return false end
     if intent=="hit" or intent=="capture" then
         local _,who=Cmd.gameRequest(text)
-        local chase=Cmd.chase
+        if Cmd.round and Cmd.round.mode=="free" and who~="me" and (who=="him" or Cmd.FindTarget(who or "",player)~=player) then
+            CB.Say("thought we were doing a free round?")
+            return true
+        end
+        if Cmd.round and Cmd.round.asker==player then Cmd.round.asker=nil end
+        local chase=active
         if who=="ambiguous" then CB.Say("which one?") return true end
         if chase and who and who~="me" and who~="him" and Cmd.CanAct(chase.id) then
             local named=Cmd.FindTarget(who,player)
@@ -28814,7 +29133,7 @@ function Cmd.Process(player, text)
             end
         end
     end
-    if intent=="stop" then Cmd.lastHit=nil Cmd.chase=nil end
+    if intent=="stop" then Cmd.lastHit=nil Cmd.chase=nil Cmd.round=nil end
     if intent=="follow" then
         local target=Cmd.FindTarget(Cmd.RequestText(text),player)
         if FH.True(player,FH.BEASTN) or (target and FH.True(target,FH.BEASTN)) then
@@ -29589,6 +29908,116 @@ function CB.tryLocal(item)
     end)
     return true
 end
+-- A row is a claim by one speaker. Join a real exchange, not a single
+-- complaint, a quoted insult, or a second line by the same speaker.
+function CB.groupCue(s)
+    if Cmd.Has(s,{"i was joking","im kidding","i m kidding","we re joking","jk","just kidding","my bad","mb",
+        "i m sorry","sorry","my fault","all good","we re good","nvm","never mind","we good","i forgive you"}) then return "end" end
+    if Cmd.Has(s,{"she said","he said","they said","called me","someone said","i said","you said"}) then return nil end
+    if Cmd.Has(s,{"you left me","u left me","left me to die","you didn t save","u didnt save","you didn t even try",
+        "u didnt even try","you let me die","u let me die","why didnt u save","you abandoned","you ditched","u ditched",
+        "why didn t you save","why didnt you save","you could ve saved","u couldve saved","didn t come back"}) then return "left" end
+    if Cmd.Has(s,{"last computer","last pc","final pc","i was hacking","finishing the pc","i had to hack"}) then return "pc" end
+    if Cmd.Has(s,{"i was stuck","i tried","i came back","i did try","i was coming","i was down","i got hit","i couldn t","i couldnt","i was lagging"}) then return "tried" end
+    if Cmd.Has(s,{"camping me","he was camping","she was camping","beast was camping","i was camped","camper","stop camping","you camped","u camped"}) then return "camp" end
+    if Cmd.Has(s,{"shut up","trash","ur bad","you re bad","useless","idiot","stupid","selfish","dumb","annoying","toxic","noob","you suck","u suck","nobody likes you","cry about it"}) then return "insult" end
+    if Cmd.Has(s,{"not my fault","not your fault","not ur fault"}) then return "deny" end
+    if Cmd.Has(s,{"your fault","ur fault","you sold","u sold","you threw","u threw","you ruined","you lost us","you blocked me","u blocked me","you got me killed","u got me killed","you started it","you always do this","blaming me","blame me"}) then return "blame" end
+    if Cmd.Has(s,{"not my fault","no i didn t","no i didnt","i didn t","i didnt","it was you","you did","u did","wasn t me","wasnt me","yes you did","no u","look who s talking","leave me alone","are u still mad","are you still mad","i was trying to help","why are you blaming me"}) then return "deny" end
+end
+function CB.groupTurn(player,text)
+    if CB.Mode~="normal" or #Players:GetPlayers()<3 then return false end
+    local t=Cmd.Norm(text)
+    local now=os.clock()
+    local g=CB.dispute
+    if g and (g.session~=CB.Token or now-g.at>17 or g.a.Parent~=Players or g.b.Parent~=Players) then
+        CB.dispute=nil
+        g=nil
+    end
+    local named=Cmd.Addressed(t)
+    local cue=CB.groupCue(t)
+    local function participant()
+        return g and (player==g.a or player==g.b)
+    end
+    if participant() and cue=="end" then CB.dispute=nil return not named end
+    if named and Cmd.Has(t,{"who s right","whos right","who is right","whose fault","who started","pick a side",
+        "who do u agree with","who do you agree with","who s wrong","whos wrong","is she selfish","is he selfish",
+        "what do you think","what do u think","you agree","u agree","why are they fighting"}) then
+        if g then
+            local answer=g.camp and "i get why they backed off if the beast was there"
+                or g.left and g.pc and "i'd go for the save tbh"
+                or g.tried and "trying and missing isn't throwing"
+                or g.insult and "calling names was a bit much"
+                or "i missed the start of it"
+            g.serial+=1
+            CB.Say(answer,false,nil,false,function()return CB.dispute==g end,"group",nil,nil,now+7)
+            return true
+        end
+        return false
+    end
+    if named then return false end
+    if not cue or cue=="end" then
+        if participant() and (Cmd.Has(t,{"anyway","next round","new map","gtg","gg","forget it","drop it","lets play","let s play"})
+            or text:find("?",1,true)) then CB.dispute=nil end
+        return false
+    end
+    if not participant() then
+        if g then return false end
+        local other
+        for i=#CB.History-1,1,-1 do
+            local row=CB.History[i]
+            if row.chatSession~=CB.Token or now-row.t>12 then break end
+            if row.role=="user" and CB.groupCue(Cmd.Norm(row.text))=="end" then break end
+            if row.role=="user" and row.userId~=player.UserId then
+                local previous=Cmd.Norm(row.text)
+                local old=CB.groupCue(previous)
+                if not old or old=="end" or Cmd.Addressed(previous) then break end
+                local function heated(key) return key=="left" or key=="blame" or key=="insult" end
+                if not heated(cue) and not heated(old) then break end
+                for _,p in ipairs(Players:GetPlayers()) do
+                    if p.UserId==row.userId then other=p break end
+                end
+                if not other then break end
+                g={a=other,b=player,at=now,session=CB.Token,serial=0}
+                g[old]=true
+                g.joke=Cmd.Has(previous,{"lol","lmao","haha"}) and Cmd.Has(t,{"lol","lmao","haha"})
+                CB.dispute=g
+                break
+            end
+        end
+        if not g then
+            -- A stray insult in a crowd is not a mute command for us.
+            return cue=="insult" or cue=="blame" or cue=="left"
+        end
+    end
+    g[cue]=true
+    g.at=now
+    if g.spoke or not CB.CanSpeak() then return true end
+    g.serial+=1
+    local serial=g.serial
+    local function valid()
+        return CB.dispute==g and CB.Token==g.session and serial==g.serial and CB.CanSpeak()
+            and g.a.Parent==Players and g.b.Parent==Players and os.clock()-g.at<7
+    end
+    -- Let the other person finish. Corrections replace the pending reaction.
+    task.delay(1.3,function()
+        if not valid() or os.clock()-(CB.lastDisputeAt or -100)<18 then return end
+        local options
+        if g.joke then options={"you two are so unserious","here we go again lol"}
+        elseif g.camp and g.left then options={"getting both of you caught would've been worse","i'd wait for the beast to move too"}
+        elseif g.left and g.pc then options={"the PC could've waited","ngl i'd be mad too","i'd save first tbh"}
+        elseif g.tried and g.left then options={"at least they tried","they said they tried though"}
+        elseif g.insult then options={"ok that was uncalled for","a little much over one round","that was kinda personal"}
+        elseif g.tried then options={"missing once isn't throwing","i mean they did try"}
+        else options={"it's one round guys","we're still on that?"} end
+        local line=options[math.random(#options)]
+        CB.Say(line,false,function(sent)
+            if sent then g.spoke=true CB.lastDisputeAt=os.clock() end
+        end,false,valid,"group",nil,nil,g.at+7)
+    end)
+    return true
+end
+
 function CB.OnChatReceived(player, msg)
     if unloaded or player == LocalPlayer or type(msg) ~= "string" then return end
     local text = string.match(msg, "^%s*(.-)%s*$") or ""
@@ -29622,7 +30051,9 @@ function CB.OnChatReceived(player, msg)
         if reaction:match("^lol+$") or reaction:match("^lmao+$") or reaction=="lol bro" or reaction=="pls" then return end
     end
     CB.localChat.latest[player.UserId]=nil
+    if CB.groupTurn(player,text) then return end
     if Cmd.ForSomeoneElse(player,text) then return end
+    if Cmd.round and Cmd.round.asker==player and Cmd.roundChat(player,text) then return end
     if Cmd.resolveFollow(player,msg) then return end
     if CB.ChatOnly() then
         if not CB.CanSpeak() then return end
@@ -29742,6 +30173,8 @@ function CB.Toggle()
     CB.SetLabel()
 end
 function CB.Stop()
+    Cmd.round=nil
+    CB.dispute=nil
     CB.followQuestion=nil
     CB.Active, CB.Silent, CB.Mode = false, false, "off"
     CB.Token = CB.Token + 1

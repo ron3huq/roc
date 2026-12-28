@@ -8,7 +8,7 @@ Dùng Windows 10/11, Python 3.9 trở lên (khuyên dùng 3.11 hoặc 3.12), Oll
 2. Nếu chưa có ADB, tải [Android SDK Platform Tools cho Windows](https://developer.android.com/tools/releases/platform-tools), giải nén và đặt thư mục platform-tools cạnh Start_AI.bat. Chỉ bật ADB nội bộ trên giả lập của bạn. mumu_port.txt mặc định là 16384. Nếu cổng thay đổi, sửa số trong file này. Không cần mở cổng LAN hay bật root.
 3. Nếu chưa có cả hai model, chạy `ollama pull qwen2.5:3b` một lần.
 
-Launcher chỉ dùng các model đã có trên máy. Nếu có bản Qwen3 4B Instruct 2507 được nhận diện, launcher thử bản đó trước, sau đó đến qwen3:4b với thinking tắt và qwen2.5:3b. Sau khi làm nóng, nếu câu chào thử không dùng được hoặc tốn hơn 5 giây thì launcher thử model tiếp theo nếu có. Để ưu tiên bản 3B, mở CMD trong thư mục này, nhập `set ROC_MODEL=qwen2.5:3b` rồi chạy Start_AI.bat trong cùng cửa sổ. Dòng ROC dialogue 3 xác nhận đúng phiên bản. Dòng Model cho biết model đã chọn.
+Launcher chỉ dùng các model đã có trên máy. Nếu có bản Qwen3 4B Instruct 2507 được nhận diện, launcher thử bản đó trước, sau đó đến qwen3:4b với thinking tắt và qwen2.5:3b. Sau khi làm nóng, nếu câu chào thử không dùng được hoặc tốn hơn 5 giây thì launcher thử model tiếp theo nếu có. Để ưu tiên bản 3B, mở CMD trong thư mục này, nhập `set ROC_MODEL=qwen2.5:3b` rồi chạy Start_AI.bat trong cùng cửa sổ. Dòng ROC dialogue 4 xác nhận đúng phiên bản. Dòng Model cho biết model đã chọn.
 
 ## Mỗi lần dùng
 
@@ -17,11 +17,20 @@ Launcher chỉ dùng các model đã có trên máy. Nếu có bản Qwen3 4B In
 3. Dùng v5.lua trong gói mới. Bấm 5 để bật nếu chưa bật. Cơ chế cũ tự bật sau 45 giây đầu không nhấn bàn phím vẫn hoạt động. Kết nối cần môi trường hỗ trợ gửi HTTP POST tới loopback. Roblox LocalScript thông thường không có hàm request này. Nếu không thấy Chat kèm số giây trên server khi trò chuyện, hãy thử Try_AI trước, kiểm tra chuyển cổng và khả năng HTTP của môi trường. Lệnh hành động và câu hỏi trạng thái trận do v5 xử lý riêng nên không hiện trên server. Lỗi kết nối sẽ dùng thư viện cũ và thử lại sau khoảng 20 giây.
 4. Tắt bot bằng 5. Dừng server bằng Ctrl+C. Để xóa chuyển cổng, thay PORT trong `adb -s 127.0.0.1:PORT reverse --remove tcp:18765` bằng số cổng MuMu đã nhập, sau đó tắt ADB nếu không dùng nữa. Có thể chạy `ollama stop qwen2.5:3b` để nhả bộ nhớ.
 
+## Điều khiển bản 4
+
+- Bật chế độ chat bằng phím 5 và AutoFarm bằng phím 0 nếu chúng đang tắt. Khi cả hai bật và không có mục tiêu Follow được chọn thủ công, Beast tự tìm người chơi trong trận. Phím 8 để chọn Follow vẫn là chức năng riêng.
+- Beast hỏi lại khi nghe “free round?” hoặc “is this a free round?”. Chỉ người vừa hỏi mới được chọn bằng “yes pls”, “free round”, “no” hoặc “play normal”. Sau 22 giây không có lựa chọn, bot quay lại chế độ trước câu hỏi. Việc trả lời rõ ràng có thể kích hoạt hành vi của Beast trong ván đó cả khi AutoFarm tắt.
+- Khi chơi tự do, Beast đi theo người hỏi và đứng cách họ vài bước. Nếu mất mục tiêu hoặc người đó thoát, Beast giữ thỏa thuận và ngừng đuổi. Người hỏi có thể chuyển lại bằng “play normally now”. Lệnh tự nguyện như “come hit me” vẫn dùng được. Lệnh đánh người thứ ba bị từ chối trong ván tự do.
+- Khi chơi bình thường, Beast ưu tiên người còn trong trận, ở gần, cùng tầng hoặc đã ngã. Một mục tiêu bị kẹt đường nhiều lần có thể được bỏ qua tạm thời. Sau mỗi lượt, Beast kiểm tra lại các mục tiêu. Lệnh trực tiếp có ưu tiên và có thể bị ngắt khi bạn tự điều khiển. Nhắn “stop” để dừng các lệnh và chế độ tự động, hoặc tắt chat bằng phím 5 để dừng Beast tự chơi. Chế độ Survivor của AutoFarm có công tắc riêng.
+- Cửa exit được kiểm tra riêng ở bước cấp điện, giữ cần và đi qua. Nếu tương tác không tiến triển, bot thử đứng lại gần và giữ lại, sau đó thử cần khác nếu có. Khi đang Follow, bot có thể giúp mở cửa gần người đang theo. Trạng thái bản đồ, đường đi, khả năng nhập phím và dữ liệu trò chơi có thể làm thao tác thất bại.
+- Nhân vật thích Ronaldo, nhạc Paramore và Haikyuu. Khi hai người cãi nhau, bot có thể góp một câu theo nội dung vừa nghe và rút lại câu chưa gửi nếu hai bên đã làm hòa. Không tự nhận đã chứng kiến một sự kiện chỉ vì có người kể. Nếu được hỏi trực tiếp về danh tính, bot trả lời thật.
+
 ## Kiểm tra chất lượng
 
-Trước khi vào game, mở Try_AI.bat và gõ `/check`. Bài thử tự chạy 16 lượt giữa Alex và Blair, bỏ thời gian chờ giữa các dòng để dễ đọc. Có 12 mục kiểm tra bằng từ khóa. Những câu còn lại dùng để bạn tự đánh giá cách nói và lập luận. Gõ `/bye` để thoát. Chạy thử tạo phiên nhớ mới.
+Trước khi vào game, mở Try_AI.bat và gõ `/check`. Bài thử tự chạy 21 lượt giữa Alex và Blair, bỏ thời gian chờ giữa các dòng để dễ đọc. Có 17 mục kiểm tra bằng từ khóa. Những câu còn lại dùng để bạn tự đánh giá cách nói và lập luận. Gõ `/bye` để thoát. Chạy thử tạo phiên nhớ mới.
 
-- `ranker/...` là câu chọn bằng mạng nhỏ đã huấn luyện cho 17 tình huống trò chuyện. Tệp response_weights.json.gz chứa trọng số, không cần cài thêm thư viện.
+- `ranker/...` là câu chọn bằng mạng nhỏ đã huấn luyện cho 21 tình huống trò chuyện. Tệp response_weights.json.gz chứa trọng số, không cần cài thêm thư viện.
 - `local` là câu dựa trên dữ liệu hoặc quy tắc trong máy. Một số sở thích như Haikyuu hay boba dùng để xây dựng nhân vật nhất quán.
 - `qwen` và `qwen/retry` là câu do mô hình ngôn ngữ sinh. Khi câu đầu có vấn đề và còn đủ thời gian, server có thể thử lại một lần. Gói này không thay trọng số Qwen.
 
@@ -50,13 +59,13 @@ Mỗi lần chỉ một phiên. Server nhận mã và tên người nói, nội 
 
 ## Lệnh trong game
 
-Khi làm Beast, hit có nghĩa đánh người ra lệnh. Dùng hit Alex để chọn Alex. Cùng người ra lệnh có thể nói take him to the pod hoặc đưa thằng bị hit đi bắt đi trong lúc đuổi hay trong 25 giây sau khi đánh ngã, khi mục tiêu vẫn nằm và chưa bị bắt. Lệnh gộp mẫu là đánh Alex rồi đưa nó vào pod. Gõ stop để dừng. Khi chưa rõ đối tượng hãy nhắc lại lệnh kèm tên. Dùng tên đầy đủ nếu có nhiều tên gần giống. Cần trạng thái game, đường đi, dây và pod khả dụng. Câu nói do LLM tạo không chạy như lệnh.
+Khi làm Beast, hit, come hit me và can u come here and hit me đều yêu cầu đánh người ra lệnh. Dùng hit Alex để chọn Alex. Cùng người ra lệnh có thể nói take him to the pod hoặc đưa thằng bị hit đi bắt đi trong lúc đuổi hay trong 25 giây sau khi đánh ngã, khi mục tiêu vẫn nằm và chưa bị bắt. Lệnh gộp mẫu là đánh Alex rồi đưa nó vào pod. Gõ stop để dừng. Khi chưa rõ đối tượng hãy nhắc lại lệnh kèm tên. Dùng tên đầy đủ nếu có nhiều tên gần giống. Cần trạng thái game, đường đi, dây và pod khả dụng. Câu nói do LLM tạo không chạy như lệnh.
 
 ## Hành vi của lệnh follow
 
 - Follow qua chat là tạm thời. Khi đã ở gần và có đường nhìn, bot có thể hỏi một lần xem có thể rời đi chưa. Trả lời yes để quay lại AutoFarm, no để tiếp tục đi theo.
 - Nếu mục tiêu đứng yên gần bot liên tục 60 giây (kể cả nếu yêu cầu ở lại), bot quay về AutoFarm. Sau khi hack hoặc di chuyển, bộ đếm bắt đầu lại từ 0. Không tính thời gian đi tới, leo tầng, hack, cứu người, lúc mục tiêu bị ngã hay khi người dùng tự điều khiển.
-- Nếu mất nhân vật 10 giây, không rút ngắn khoảng cách đủ trong hơn 32 giây, người chơi rời server, thoát trận, trở thành Beast hay báo AFK, bot kết thúc lượt theo. AutoFarm hoạt động theo vai trò, chờ khi là Beast và dùng hành vi sảnh khi chưa vào trận.
+- Nếu mất nhân vật 10 giây, không rút ngắn khoảng cách đủ trong hơn 32 giây, người chơi rời server, thoát trận, trở thành Beast hay báo AFK, bot kết thúc lượt theo. Khi trở lại AutoFarm, hành vi Beast phụ thuộc chế độ chat và lựa chọn trong ván. Ở sảnh, bot quay về hành vi chờ trận.
 - Follow tự chọn bằng phím 8 không dùng giới hạn AFK trên. Tự chọn mục tiêu khác sẽ hủy quyền điều khiển của lệnh cũ. Lệnh stop chung dừng hẳn, khác stop following me.
 - Bộ mẫu examples.jsonl gồm 75 cặp đã chọn từ gói 200k. Khi có từ khóa phù hợp, server dùng mẫu làm ví dụ. Bộ chọn phản ứng được huấn luyện riêng từ các câu đã lọc trong dữ liệu. Bộ lọc có thể loại câu trùng, trả lời không phù hợp vẫn có thể xảy ra.
 

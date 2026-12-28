@@ -1,14 +1,14 @@
 {
   "messages": 200000,
   "sessions": 5544,
-  "unique_source": 6107,
-  "added": 307,
-  "groups": 4058,
-  "train": 5132,
-  "holdout": 1282,
-  "epochs": 33,
-  "macro_f1": 0.7697,
-  "non_other": 188,
-  "selected": 75,
-  "selected_correct": 75
+  "unique_source": 6105,
+  "added": 441,
+  "groups": 4169,
+  "train": 5237,
+  "holdout": 1309,
+  "epochs": 39,
+  "macro_f1": 0.8253,
+  "non_other": 219,
+  "selected": 109,
+  "selected_correct": 108
 }

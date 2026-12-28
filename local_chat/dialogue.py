@@ -100,15 +100,15 @@ VIEWS = {
     "music": ("alt rock", "i like the drums a little too loud", "Paramore mostly", "try Hard Times by Paramore"),
     "movie": ("Coco", "that last song with his grandma got me", "the song means something totally different by the end", "the way she starts singing along"),
     "drink": ("boba", "i want a snack with my drink", "brown sugar with less ice", "the pearls are half the point"),
-    "football": ("Messi", "he can play the final pass or finish it himself", "think about that run against Croatia", "he drew the defenders in before the cutback"),
+    "football": ("Ronaldo", "watch how he loses his marker before the pass", "that bicycle kick against Juventus", "he makes those runs look so easy"),
     "color": ("blue", "navy goes with almost everything", "red's too loud for me"),
     "game": ("Minecraft", "i like building stuff with friends", "you start with a house and end up building a whole town"),
     "map": ("Homestead", "i like chasing people around the barn", "there's more than one way to lose the beast"),
 }
 TITLES = ("Tokyo", "Karasuno", "Nekoma", "Kenma", "Haikyuu", "Tsukishima", "Ushijima", "Coco", "Remember Me", "Paramore", "Hard Times", "Messi",
-          "Ronaldo", "Neymar", "Croatia", "Barcelona", "Seine", "Cebu", "Visayas", "La Paz", "The Hague",
+          "Ronaldo", "Cristiano", "Juventus", "Moon", "Sun", "After Laughter", "Riot", "Sporting CP", "Sporting", "United", "CR7", "World Cup", "Misery Business", "Neymar", "Croatia", "Barcelona", "Seine", "Cebu", "Visayas", "La Paz", "The Hague",
           "Tango", "Roblox", "Minecraft", "Valorant", "Fortnite", "Homestead", "UCL", "PC", "FTF", "NBA", "PCs",
-          "Flee the Facility", "Naruto", "One Piece", "Attack on Titan", "Death Note", "Shippuden", "Luffy", "Goku", "Dragon Ball", "Shoto", "Spotify", "Madrid", "Real Madrid", "Barca", "Barça", "Bachira", "Blue Lock", "Jujutsu Kaisen", "Gojo", "Eren", "Levi", "Hinata", "Kageyama", "Bokuto", "Demon Slayer", "Bleach", "FIFA")
+          "Flee the Facility", "Rocket League", "Naruto", "One Piece", "Attack on Titan", "Death Note", "Shippuden", "Luffy", "Goku", "Dragon Ball", "Shoto", "Spotify", "Madrid", "Real Madrid", "Barca", "Barça", "Bachira", "Blue Lock", "Jujutsu Kaisen", "Gojo", "Eren", "Levi", "Hinata", "Kageyama", "Bokuto", "Demon Slayer", "Bleach", "FIFA")
 # Avoid capitalizing common English words such as 'nice' or 'reading'.
 CANON = {s.lower(): s for s in [*(x for row in PLACES.values() for x in row if x), *TITLES]}
 PROPER = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(CANON, key=len, reverse=True))) + r")\b", re.I)
@@ -164,6 +164,10 @@ def resolve_view(t):
     # Never confuse a request about the speaker or a third party with our taste.
     if re.search(r"\b(?:my|his|her|their|he|she|they|we|our|me and|(?:do|did|would|should|am|can|could) i|i (?:like|love|picked|prefer|said)|who made|came out|released|written|real life|irl|actually live|right now)\b",t):
         return None
+    if re.search(r"\bwhat would you listen to\b",t):
+        return "music"
+    if re.search(r"\b(?:what|who|which) (?:music |band |song )?(?:do )?you (?:normally |usually )?listen to|\b(?:favou?rite|fav) song\b", t):
+        return "music"
     if re.fullmatch(r"(?:(?:whats|what is|tell me) )?(?:(?:your|ur) )?(?:favou?rite|fav) (?:video )?game(?: of all time)?",t):
         return "game"
     if re.search(r"\b(?:favou?rite|fav|best|what|which) (?:ftf )?map\b",t) and not re.search(r"\b(?:where|is this|are we|is it|has|sided|most|vote|voting|next|left|for)\b",t) and ("fav" in t or "best" in t or "like" in t):
@@ -208,10 +212,10 @@ def related(t,kind):
     return bool(re.search(r"\b(?:"+{
         "anime":r"anime|teams?|characters?|block|players?|volleyball|recommend it|watch it|kenma|nekoma|tsukishima|karasuno|ushijima|who (?:do )?(?:u|you) like",
         "movie":r"movie|film|song|grandma|scene|ending|part|remember me",
-        "music":r"music|rock|band|song|paramore|genre|album|drums|listen",
+        "music":r"music|rock|band|song|paramore|genre|album|drums|listen|when ur mad|when youre mad|when you are mad",
         "drink":r"drink|flavou?r|coffee|tea|ice|sugar|pearls|milk",
         "city":r"city|japan|country|trains|ramen|move there|live there|there|desert|oasis",
-        "football":r"ronaldo|cr7|football|goals?|headers?|passing|knockouts|ucl|assists?|finishing|trophies|better|barca|playmaking|finisher|in the air|striker|penalty|penalties|at the start|switched teams|overall",
+        "football":r"messi|ronaldo|cr7|football|goat|world cup|him|he|club|tap in|united|what year|switch|switched|soccer|and yours|who did i pick|mine|goals?|headers?|passing|knockouts|ucl|assists?|finishing|trophies|better|barca|playmaking|finisher|in the air|striker|penalty|penalties|at the start|switched teams|overall",
         "color":r"colou?r|shade|navy|red",
         "map":r"map|barn|airport|prison|loop|chase",
         "game":r"game|minecraft|build|survival|creative|server|roblox",
@@ -229,7 +233,7 @@ def commit(memory, words, lines, now):
         memory.pop("note",None)
     kind = resolve_view(words)
     if not kind:
-        if re.search(r"\b(?:messi|ronaldo|cr7)\b",words):
+        if re.search(r"\b(?:messi|ronaldo|cr7|goat|footballer)\b",words):
             kind = "football"
         elif words in ("red or blue", "blue or red"):
             kind = "color"
@@ -251,6 +255,8 @@ def commit(memory, words, lines, now):
         memory.pop("detail",None)
     if kind=="football" and "ronaldo" in text and re.search(r"\b(?:header|headers|striker|finisher|penalty|penalties|in the air)\b",words):
         memory["detail"]="finisher"
+    if kind=="football" and "messi" in text and re.search(r"\b(?:passer|passing|playmaking|final pass|through ball)\b",words):
+        memory["detail"]="passer"
     if kind=="drink":
         if "milk tea" in text and re.search(r"\b(?:no|without|ran out of) (?:the )?(?:pearls|boba)\b",words):
             memory["detail"]="plain"
@@ -258,6 +264,8 @@ def commit(memory, words, lines, now):
             memory["detail"]="flavor"
     if kind=="music" and "hard times" in text:
         memory["detail"]="song"
+    if kind=="music" and ("misery business" in text or text=="riot"):
+        memory["detail"]="riot"
     if kind=="anime":
         for name in ("tsukishima","kenma","nekoma"):
             if mentions(text,name):
@@ -418,6 +426,8 @@ def alternatives(words):
     """Only short preference prompts, never indirect clauses or game commands."""
     words = re.sub(r"^(?:yo |bro |would (?:u|you) (?:pick|rather|visit) |do (?:you|u) prefer |pick one |choose |pick )+", "", words)
     words=re.sub(r"^(?:have|watch|play|visit|move to|live in|go to|eat|drink) ","",words)
+    words = re.sub(r"\b(?:cr7|cristiano ronaldo|cristiano)\b","ronaldo",words)
+    words = words.replace("lionel messi","messi")
     m = re.fullmatch(r"([a-z0-9 ]{1,26}) (?:or|vs) ([a-z0-9 ]{1,26}?)(?: bro| tho)?", words)
     if not m or any(len(side.split()) > 4 for side in m.groups()):
         return None
@@ -467,7 +477,7 @@ EXCHANGES = (
     (r"camping|rescue|pod|last pc",
      ("it's called stealth", "it's called being scared", "it worked", "fair enough")),
     (r"messi|ronaldo|ucl|goals|assists",
-     ("goals win games bro", "yeah and who creates them?", "ucl has the best teams", "true | the pressure's higher")),
+     ("goals win games bro", "exactly | that's why i like Ronaldo", "ucl has the best teams", "true | the pressure's higher")),
     (r"vote|map|homestead|airport",
      ("vote Homestead pls", "ew no", "why", "we do this every round")),
     (r"fit|outfit|avatar|wearing",

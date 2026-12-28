@@ -95,6 +95,12 @@ do
     FH.MatchOn,CB.PlayerRepValue,FH.True,CB.Say=match,stat,check,say
     assert(Cmd.Intent("hit")=="hit")
     for _,sample in ipairs({
+        {"come hit me","hit","me"},{"come and hit me pls","hit","me"},
+        {"tango could u please come over here and smack Alex rn","hit","alex"},
+        {"hey beast can you come here and hit me with your hammer","hit","me"},
+        {"come and hit me then pod me","capture","me"},{"come hit and capture me","capture","me"},
+        {"come over and knock Alex down then take him to the pod","capture","alex"},
+        {"tango pls come bonk me real quick","hit","me"},{"come hit me tango","hit","me"},
         {"đánh nó","hit","him"},{"đánh Alex rồi đưa nó vào pod","capture","alex"},
         {"đưa thằng bị hit đi bắt đi","capture","him"},{"take the guy you hit to a tube","capture","him"},
         {"then drag her into the pod","capture","him"},{"bring Alex to the pod","capture","alex"},
@@ -110,7 +116,8 @@ do
         local action,who=Cmd.gameRequest(sample[1])
         assert(action==sample[2] and who==sample[3] and Cmd.Intent(sample[1])==action,sample[1].." "..tostring(who))
     end
-    for _,q in ipairs({"đừng đánh nó","tôi bị đánh","what if you hit him","don't pod him","i hit him"}) do
+    for _,q in ipairs({"đừng đánh nó","tôi bị đánh","what if you hit him","don't pod him","i hit him","don't come hit me","come hit me up",
+        "come hit me jk","he said come hit me","what if you come hit me","come hit me through the wall"}) do
         assert(not Cmd.Intent(q),q)
     end
     assert(CB.ChatStyle("Messi, for sure!", "who?")=="Messi for sure")
@@ -280,6 +287,7 @@ do
         local response=CB.Ask(item)
         assert(response and item.social and CB.localMemory[item.player.UserId].scene.point==point,line)
         assert(not response:find("|",1,true))
+        if point=="pick" and line:find("messi") then assert(response:find("Ronaldo")) end
         assert(point=="vote" or not Cmd.Intent(line),line.." triggered a command")
     end
     scene("ronaldo or messi?", "pick")
@@ -917,7 +925,7 @@ do
         CB.Active=true
         CB.Mode="normal"
         CB.Seen={}
-        CB.OnChat(p,"hit me")
+        CB.OnChat(p,"come hit me")
         assert(routes==1 and clicks==1 and not Cmd.ActiveId,"far chat hit me failed "..routes.." "..clicks)
         assert(not Cmd.Intent("hit me through the wall") and not Cmd.Intent("he hit me"))
         -- Miss, then re-acquire while the hammer is still cooling down.
@@ -936,6 +944,247 @@ do
         assert(before==1 and down and not Cmd.ActiveId)
         Follow.WalkTo,task.spawn,Cmd.Face=walk,spawn,face
         print("chat -> moving target on another floor -> swing -> release ok")
+    end
+    do
+        -- Exercise the same hold function used by both movement modes, with
+        -- physical input and gate telemetry replaced by a deterministic clock.
+        local prevClock,prevWait,oldMap=os,task.wait,GetCurrentMap
+        local open,hold,release,move,stat,mark=FH.ExitDoorOpen,Follow.Hold,Follow.Release,FH.Move,FH.Stat,FH.MarkWork
+        local oldCFrame,oldPos=a.CFrame,a.Position
+        local clock,map,door=10,node(),node()
+        local function lever(x,event)
+            return node({Parent=door,Position=vec(x,0,0),Size=vec(1,5,1),FindFirstChild=function()return event end})
+        end
+        local tr,second,decor=lever(1,node()),lever(3,node()),lever(0,nil)
+        local state={map=map,door=door,character=LocalPlayer.Character,stand=tr,triggers={decor,tr,second},center=vec(4,0,0)}
+        assert(FH.ExitLever(state,vec(0,0,0),clock)==tr)
+        state.missed={[tr]=clock+6}
+        assert(FH.ExitLever(state,vec(0,0,0),clock)==second)
+        assert(FH.ExitLever(state,vec(0,0,0),clock+8)==tr)
+        local prevOwner=Follow.InputOwner
+        local gates,any,live=FH.ExitOpen,FH.AnyExitOpen,FH.MatchOn
+        FH.MatchOn,FH.ExitOpen,FH.AnyExitOpen=yes,yes,none
+        local first=function(_,options)return options[1]end
+        assert(select(2,CB.roundAnswer("is the exit open",first))=="still need to open one")
+        FH.AnyExitOpen=yes
+        assert(select(2,CB.roundAnswer("is the exit open",first))=="yeah one's open")
+        FH.ExitOpen,FH.AnyExitOpen,FH.MatchOn=gates,any,live
+        os={clock=function()return clock end}
+        GetCurrentMap=function()return map end
+        local pressed,presses,releases,opened,begin,scenario
+        local function raw()
+            if not pressed then return 1 end
+            if scenario=="timeout" then return 0.99 end
+            if scenario=="blind" then return nil end
+            if scenario=="stale" and presses==1 then return 1 end
+            return math.min(0.99,(clock-pressed)/9)
+        end
+        FH.Stat=function(pl,key)
+            if key==FH.HACK_PROGRESS then return {Value=raw()} end
+            if key==FH.HACK_EVENT and scenario=="wrong" and presses==1 then return {Value=node({Parent=second,IsDescendantOf=function()return false end})} end
+        end
+        FH.Move=function(tok,h,pos) if pos==tr.Position then a.Position=tr.Position end end
+        FH.MarkWork=none
+        FH.ExitDoorOpen=function()return opened end
+        Follow.Hold=function(event,_,_,_,tok)
+            assert(tok==55)
+            if not pressed then
+                presses+=1
+                pressed=clock
+            end
+            Follow.InputOwner=tok
+            return true
+        end
+        Follow.Release=function(tok)
+            if pressed then releases+=1 assert(tok==55) end
+            pressed,Follow.InputOwner=nil,nil
+        end
+        task.wait=function(dt)
+            clock+=dt
+            assert(clock-begin<41,"exit hold stuck")
+            if pressed and scenario~="timeout" then
+                if scenario=="blind" and clock-pressed>=11 then opened=true end
+                if scenario~="blind" and raw()==0.99 and clock-pressed>=9.5 then opened=true end
+            end
+        end
+        for _,case in ipairs({"stale","wrong","blind","timeout","normal","interrupt","lost","error"}) do
+            scenario=case
+            a.Position=vec(0.55,0,0)
+            tr.Parent=door
+            presses,releases,opened,begin=0,0,false,clock
+            local ok=pcall(FH.PullExit,55,state,function()
+                if case=="lost" and clock-begin>0.6 then tr.Parent=nil end
+                if case=="error" and clock-begin>0.6 then error("simulated despawn") end
+                return case=="interrupt" and clock-begin>0.6
+            end)
+            assert(ok==(case~="error"),case)
+            assert(not FH.ExitHolding and not state.opening and not pressed and presses==releases,case)
+            if case=="timeout" then assert(not opened and state.lastBest==0 and presses==2)
+            elseif case=="interrupt" or case=="lost" or case=="error" then assert(not opened and presses==1)
+            else assert(opened and presses==(case=="normal" and 1 or 2),case.." "..presses) end
+        end
+        local h={at=0}
+        assert(not FH.ExitSample(h,0,0.93) and not h.best)
+        assert(not FH.ExitSample(h,1,0.93) and not h.best)
+        assert(FH.ExitSample(h,2.5,0.93)=="realign")
+        h={at=0}
+        for i=0,99 do assert(not FH.ExitSample(h,i/10,i/100)) end
+        assert(FH.ExitSample(h,10,0)=="verify")
+        -- Exercise the outer route, not just key handling. A stalled near-full
+        -- stat must never trigger a crossing. Switch to the other physical
+        -- lever on the next pass, then cross only when it really opens.
+        do
+            local hooks={InLobby=none,Prio=none,MotionValid=yes,MotionAvailable=yes,AmBeast=none,
+                ExitThreat=none,ExitDanger=none,ExitOpen=yes,ExitTeamSignal=none,ExitBeastClosing=none,
+                ExitPolicy=function()return true,2 end,Triggers=function()return {tr,second} end}
+            local crossed=false
+            hooks.ExitTraverse=function(_,s)
+                assert(opened and not pressed and s.stand==second and not s.opening)
+                crossed=true
+                return true
+            end
+            local saved={}
+            for k,v in pairs(hooks) do saved[k]=FH[k] FH[k]=v end
+            local on=AH.Active
+            AH.Active=false
+            door.Parent=map
+            tr.Parent=door
+            state.fail,state.missed,state.otherCheckAt={},nil,math.huge
+            state.waitPos=vec(-4,0,0)
+            scenario,opened,begin="timeout",false,clock
+            a.Position=vec(0.5,0,0)
+            assert(FH.ExitRoute(55,state)=="retry" and not crossed and not state.stand)
+            assert(state.missed[tr]>clock and not state.fail[door])
+            a.Position=vec(2.6,0,0)
+            scenario,begin="normal",clock
+            assert(FH.ExitRoute(55,state)=="escaped" and crossed)
+            assert(not Follow.InputOwner and not FH.ExitHolding)
+            for k in pairs(hooks) do FH[k]=saved[k] end
+            AH.Active=on
+            print("closed gate -> second lever -> verified crossing ok")
+        end
+        Follow.InputOwner=prevOwner
+        FH.ExitDoorOpen,Follow.Hold,Follow.Release,FH.Move,FH.Stat,FH.MarkWork=open,hold,release,move,stat,mark
+        os,task.wait,GetCurrentMap,a.CFrame,a.Position=prevClock,prevWait,oldMap,oldCFrame,oldPos
+        print("exit stale, wrong lever, time-only, 99%, retry, interruption, despawn and cleanup ok")
+    end
+    do
+        local getMap,oldMatch,oldTarget,oldFarm,oldNear=GetCurrentMap,FH.MatchOn,Follow.Target,Follow.AutoFarm,FH.ActiveSurvivor
+        local oldPlayers,oldHit,oldWalk,oldSay,oldFace=Players.GetPlayers,Cmd.Hit,Follow.WalkTo,CB.Say,Cmd.Face
+        local oldPos,oldB,oldParent,oldMode=a.Position,b.Position,b.Parent,CB.Mode
+        local map=node()
+        local root=node({Position=vec(11,0,0)})
+        local other=node({Name="Blair",DisplayName="Blair",UserId=35,Parent=Players,
+            Character=node({FindFirstChild=function()return root end})})
+        local spoken,watched,hits={},0,{}
+        Players.GetPlayers=function()return {LocalPlayer,p,other} end
+        GetCurrentMap=function()return map end
+        FH.MatchOn,FH.ActiveSurvivor=yes,yes
+        a.Position,b.Position,b.Parent=vec(0,0,0),vec(27,0,0),p.Character
+        CB.Mode="normal"
+        Follow.Target,Follow.AutoFarm=nil,true
+        CB.Say=function(text,_,_,_,guard)
+            assert(guard())
+            table.insert(spoken,{text,guard})
+            return true
+        end
+        Cmd.Face=none
+        Follow.WalkTo=function(tok,goal,r,stop,opts)
+            assert(tok.ok() and goal()==b.Position and not stop() and r>=4 and opts.followPlayer)
+            watched+=1
+            a.Position=vec(22,0,0)
+            assert(stop())
+        end
+        Cmd.Hit=function(target,_,id,_,capture,silent,q)
+            assert(Cmd.CanAct(id) and capture and silent and q.mode=="normal")
+            table.insert(hits,target)
+            q.cool[target]=os.clock()+6
+        end
+        for _,question in ipairs({"free round?","is this a free round?","beast free?","can we have a free round pls?",
+            "tango is this free round","free round or nah?","free round beast?"}) do
+            assert(Cmd.roundQuestion(Cmd.roundWords(question)),question)
+        end
+        for _,s in ipairs({"he said free round","we got a free round last game","free robux?","did u get a free round"}) do
+            assert(not Cmd.roundQuestion(Cmd.roundWords(s)),s)
+        end
+        CB.OnChat(p,"is this a free round?")
+        local q=Cmd.round
+        assert(q and q.asker==p and spoken[1][1]=="want a free round?")
+        CB.OnChat(other,"yes")
+        assert(q.asker==p and q.mode=="normal")
+        Cmd.beastStep()
+        assert(not hits[1])
+        CB.OnChat(p,"yes pls")
+        assert(q.mode=="free" and q.friend==p and not spoken[1][2]())
+        Cmd.beastStep()
+        assert(watched==1 and not hits[1] and not Cmd.ActiveId)
+        local live=FH.InMatchPlayer
+        FH.InMatchPlayer=none
+        Cmd.beastStep()
+        assert(Cmd.round==q and q.mode=="free")
+        FH.InMatchPlayer=live
+        p.Parent=nil
+        Cmd.beastStep()
+        assert(not hits[1] and q.mode=="free")
+        p.Parent=Players
+        CB.OnChat(p,"play normally now")
+        q.readyAt=0
+        Cmd.beastStep()
+        Cmd.beastStep()
+        assert(hits[1]==p and hits[2]==other and not Cmd.ActiveId)
+        CB.OnChat(p,"free round?")
+        assert(q.asker==p)
+        q.untilAt=0
+        assert(not Cmd.roundChat(p,"yeah") and q.mode=="normal")
+        Cmd.roundChat(p,"can we do a free round?")
+        assert(Cmd.roundChat(p,"nah play normal") and not q.asker and q.mode=="normal")
+        map=node()
+        assert(Cmd.beastRound()~=q and not Cmd.beastLive(q,"normal"))
+        FH.MatchOn=none
+        assert(not Cmd.beastRound() and not Cmd.round)
+        print("free round, speaker ownership, spectator follow, nearest survivor, next target and reset ok")
+        -- Two claims from the same person don't make an argument.
+        local oldDelay,hist,oldTime=task.delay,CB.History,CB.lastDisputeAt
+        local pending={}
+        task.delay=function(_,f)table.insert(pending,f)end
+        CB.History={}
+        CB.Say=function(line,_,sent,_,valid,kind)
+            assert(kind=="group" and valid())
+            table.insert(spoken,{line,valid})
+            if sent then sent(true) end
+        end
+        local function chat(who,line)
+            CB.Push(who.Name,line,who)
+            return CB.groupTurn(who,line)
+        end
+        chat(p,"you left me in a pod")
+        chat(p,"you sold")
+        assert(#pending==0)
+        chat(other,"i was hacking the last pc")
+        assert(#pending==1)
+        chat(p,"all good")
+        local before=#spoken
+        pending[1]()
+        assert(#spoken==before and not CB.dispute)
+        chat(p,"you left me")
+        chat(other,"i was on the last pc")
+        pending[2]()
+        assert(#spoken==before+1 and CB.dispute.spoke)
+        chat(p,"ur selfish")
+        assert(#pending==2)
+        chat(p,"tango who's right?")
+        assert(spoken[#spoken][1]:find("save"))
+        chat(other,"my bad")
+        assert(not CB.dispute and not spoken[#spoken][2]())
+        CB.History={}
+        chat(p,"my friend called me trash")
+        chat(other,"i tried")
+        assert(not CB.dispute)
+        print("two-speaker argument, callback, apology, one reaction, no quoted insults ok")
+        task.delay,CB.History,CB.lastDisputeAt=oldDelay,hist,oldTime
+        GetCurrentMap,FH.MatchOn,Follow.Target,Follow.AutoFarm,FH.ActiveSurvivor=getMap,oldMatch,oldTarget,oldFarm,oldNear
+        Players.GetPlayers,Cmd.Hit,Follow.WalkTo,CB.Say,Cmd.Face=oldPlayers,oldHit,oldWalk,oldSay,oldFace
+        a.Position,b.Position,b.Parent,CB.Mode=oldPos,oldB,oldParent,oldMode
     end
     CB.Say,FH.AmBeast,Cmd.Click,Cmd.AimBind=oldSay,oldBeast,oldClick,oldAim
     CB.Active=false

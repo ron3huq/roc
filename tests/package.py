@@ -9,7 +9,7 @@ root=Path(__file__).resolve().parents[1]
 base=root/"local_chat"
 # Never package private chat logs, platform-tools, or overwrite a saved ADB port.
 names="""README.md Start_AI.bat Connect_MuMu.bat Try_AI.bat
-server.py launcher.py dialogue.py conversation.py try_chat.py response_ranker.py
+server.py launcher.py dialogue.py conversation.py continuity.py try_chat.py response_ranker.py
 response_weights.json.gz examples.jsonl places.json countries-LICENSE.txt
 test_chat.py test_dialogue.py test_conversation.py""".split()
 files={name:base/name for name in names}

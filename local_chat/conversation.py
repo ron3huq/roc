@@ -190,25 +190,6 @@ def callback(words, prior, rows, person, now, mood):
             return "which show?"
         if re.search(r"\b(?:weather|year)\b",w):
             return "fall | hoodie weather"
-    if re.fullmatch(r"(?:ronaldo|cr7) (?:clears|is better|over messi)(?: messi| bro| easily| tho| fr| lol)*",w):
-        return "at finishing? | i'm still taking Messi overall"
-    view=d.focus(person,now)
-    if view=="football" or person.get("topic",(None,))[0]=="football":
-        if view=="football" and re.search(r"\b(?:header|headers|in the air|striker|finisher|just finishing|penalty|penalties)\b",w) and not re.search(r"\b(?:how many|trophies|when did|scored|stats)\b",w):
-            if re.search(r"\b(?:header|headers|in the air)\b",w):
-                return "for a header? | Ronaldo"
-            return "Ronaldo if all i need is a finish"
-        if person.get("detail")=="finisher":
-            if re.search(r"\b(?:switch(?:ed|ing)?|changed|earlier|overall|at the start|pick a side)\b",w):
-                return "Messi overall | Ronaldo for that one chance"
-            if d.short_followup(w):
-                return "he's so good at losing his marker"
-        if re.search(r"\b(?:ronaldo|cr7) (?:can )?(?:create|pass|dribble|playmake)s? too\b",w):
-            return "he can | i'd still rather have Messi playing the final pass"
-        if re.search(r"\b(?:ucl|knockouts)\b",w) and re.search(r"\b(?:trophies|knockouts|finals|titles|goals)\b",w) and not re.search(r"\b(?:how|what|when|who|which|many)\b",w):
-            return "i'll give him knockouts | i'm picking for a whole season"
-        if re.fullmatch(r"(?:ronaldo|cr7)(?: is|s)? (?:still )?my (?:goat|fav|favorite)(?: tho| bro| lol)*",w):
-            return "fair | i'm still taking Messi"
     return None
 
 
@@ -241,10 +222,12 @@ def tighten(lines, words, mood, detailed, recent):
             break
         if re.match(r"(?:in|at|by|near|next to|im (?:at|near|by|inside|in)) (?:the )?(?:pod|pc|exit|barn|airport|library|kitchen|office|school|house|main room|blue room|red room|lobby)\b",t) and re.search(r"\bwhere\b",words):
             break
-        if re.search(r"\b(?:omw|im on my way|on the way|just rescued|i saved|i got the rescue|ill follow|im following|im coming|i caught|i captured|ill go (?:get|save|help)|i got you out|i hit him|i hit her)\b",t):
+        if re.search(r"\b(?:going to (?:a |the )?pod|going for (?:the )?(?:capture|pod)|im taking (?:you|them|her|him) to|im heading to|im going to capture|omw|im on my way|on the way|just rescued|i saved|i got the rescue|ill follow|im following|im coming|i caught|i captured|ill go (?:get|save|help)|i got you out|i hit him|i hit her)\b",t):
             break
         if q and re.fullmatch(r"(?:yeah|oh|lol|nice|cool|haha|thats cool|for sure|yeah for sure|ok then|good question|so true|idk bro|it depends|depends|you tell me|what about you|you decide)",t):
             continue
+        if result and not detailed and re.search(r"\b(?:if it was real|if it were real|thats just weird|last round was wild|good for you|just saying|its a vibe|just a solid one|you know what i mean)\b",t):
+            break
         if result and not detailed and (re.fullmatch(r"(?:u|you|hbu|wbu|right|ya know|you know|thoughts|agree|any thoughts|what do you think|dont you think|how about you|what about you)",t) or t in FILLERS):
             break
         if result and line.endswith("?") and any(x.endswith("?") for x in result):
@@ -302,7 +285,7 @@ def samples(words, mood, prior):
 
 def subject_change(words, followup):
     """An independent question shouldn't inherit an old punchline or game role."""
-    if followup or words.startswith("what if ") or re.search(r"\b(?:it|its|that|this|those|these|yourself|him|her|them|one|there|they|again|my|his|she|he|their|about|instead|earlier|too|then|else|called|said|chat|everyone|yall|you guys|happened)\b",words):
+    if followup or words.startswith(("what if ","why would ","why cant ","what happened next","what about ","how about ","why him","and yours","what else","should i ","why didnt ")) or re.search(r"\b(?:it|its|that|this|those|these|yourself|him|her|them|one|there|they|again|my|his|she|he|their|about|instead|earlier|too|then|else|called|said|chat|everyone|yall|you guys|happened)\b",words):
         return False
     return bool(re.match(r"^(?:what|whats|where|which|who|when|how|is|are|does|do|did|can|would|could)\b",words))
 
