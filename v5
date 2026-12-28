@@ -14230,12 +14230,15 @@ function FH.ExitLane(trigger, center, area, params)
         lo, hi = math.max(lo, alo), math.min(hi, ahi)
     end
     lo, hi = math.clamp(math.min(lo, 0), -12, 0), math.clamp(math.max(hi, 0), 0, 12)
+    -- A lever can overlap the closed panel. A ray starting inside that
+    -- panel misses it and sends us straight into the crossing routine.
+    local lead = delta.Unit * 1.5
     local step, reach = 0.325, 2
     local first, last = math.floor((lo - reach) / step), math.ceil((hi + reach) / step)
     local blocked = {}
     for k = first, last do
         for _, height in ipairs({ -1, 1 }) do
-            local hit = Workspace:Raycast(origin + Vector3.new(0, height, 0) + across * (k * step), delta, params)
+            local hit = Workspace:Raycast(origin - lead + Vector3.new(0, height, 0) + across * (k * step), delta + lead, params)
             if hit and hit.Instance.CanCollide and hit.Normal.Y < 0.6 then
                 blocked[k] = true
                 break
@@ -14509,7 +14512,7 @@ function FH.ExitTraverse(token, state, stopped)
                 while not stopped() and os.clock() - start < seconds and not FH.True(LocalPlayer, FH.ESC) do
                     if RootNow() ~= root then return end
                     Follow.Beat = os.clock()
-                    if Flat(point - root.Position).Magnitude <= 0.8 then return end
+                    if Flat(point - root.Position).Magnitude <= 0.8 then return "arrived" end
                     FH.Move(token, hum, point, true)
                     if Flat(root.Position - lastPos).Magnitude > 0.3 then
                         lastPos, lastAt = root.Position, os.clock()
@@ -14526,16 +14529,13 @@ function FH.ExitTraverse(token, state, stopped)
                     task.wait(0.03)
                 end
             end
-            -- Game bug: sometimes the volume does not register us. Like a
-            -- player: walk back out in front of the gate, then run in again.
-            for attempt = 1, 3 do
+            -- Only re-enter a volume we actually reached. A blocked or
+            -- timed-out approach must not start a loop back to the lever.
+            for attempt = 1, 2 do
                 if FH.Diag then FH.Diag("exit", "forced-run-in:" .. attempt) end
-                local blockedIn = runTo(inside, 2.5)
-                if blockedIn == "shut" then break end -- go back and open it
-                if FH.True(LocalPlayer, FH.ESC) or stopped() or RootNow() ~= root or attempt == 3 then break end
-                if blockedIn == "blocked" and AH.Eval and AH.Eval().danger then break end
-                runTo(outside, 2)
+                if runTo(inside, 2.5) ~= "arrived" or attempt == 2 then break end
                 if FH.True(LocalPlayer, FH.ESC) or stopped() or RootNow() ~= root then break end
+                if runTo(outside, 2) ~= "arrived" then break end
             end
         end
     end
@@ -14972,14 +14972,21 @@ end
 -- Prefer a live room-side lever to a decorative trigger. Keep the full
 -- trigger list for the separate physical lane test. Failed sides cool down.
 function FH.ExitLever(state, pos, now)
-    local best,score
+    local best,rank,score
+    local room=Flat(pos-state.center)
     for _,trigger in ipairs(state.triggers) do
         if trigger.Parent and trigger:IsDescendantOf(state.door) then
             local delta=trigger.Position-pos
+            -- A failed press must not turn a decoration or a trigger on the
+            -- far side of the shut gate into a better destination.
+            local side=Flat(trigger.Position-state.center)
+            local otherSide=room.Magnitude>0.5 and side:Dot(room.Unit)<-0.5
+            local priority=(trigger:FindFirstChild("Event") and 0 or 2)+(otherSide and 1 or 0)
             local cost=delta.Magnitude+math.abs(delta.Y)*2
-            if not trigger:FindFirstChild("Event") then cost+=24 end
             if state.missed and (state.missed[trigger] or 0)>now then cost+=32 end
-            if not score or cost<score then best,score=trigger,cost end
+            if not rank or priority<rank or priority==rank and cost<score then
+                best,rank,score=trigger,priority,cost
+            end
         end
     end
     return best
@@ -15012,10 +15019,12 @@ function FH.ExitSample(h, now, raw, selected)
     end
     if h.gain then
         if now-h.gain>4 then return "verify" end
-    elseif now-h.at>(h.retry and 16 or 2.3) then
-        -- One early realignment, then allow a complete time-only hold
-        -- even on clients where progress is permanently unavailable.
-        return h.retry and "verify" or "realign"
+    elseif now-h.at>16 then
+        return "verify"
+    elseif not h.retry and now-(h.ackAt or h.at)>2.3 then
+        -- Some clients show the selected lever and active input but never
+        -- update ActionProgress. Re-press only an unconfirmed first attempt.
+        return "realign"
     end
 end
 
@@ -15023,15 +15032,18 @@ function FH.PullExit(token,state,stopped)
     local lever,door,center=state.stand,state.door,state.center
     local start=os.clock()
     local attempt,hold,best,checkAt=0,nil,0,0
+    local contact,parkedAt,pressAfter={},nil,start
+    local hum,root=GetHumanoid(),RootNow()
+    local autoRotate=hum and hum.AutoRotate
     local function release()
         Follow.Release(token)
         if FH.ExitHolding and FH.ExitHolding.token==token then FH.ExitHolding=nil end
-        hold=nil
+        hold,contact,parkedAt=nil,{},nil
     end
     local function run()
         while os.clock()-start<40 and not stopped() do
             local r,h=RootNow(),GetHumanoid()
-            if not r or not h or not lever.Parent or not lever:IsDescendantOf(door)
+            if not r or not h or r~=root or h~=hum or not lever.Parent or not lever:IsDescendantOf(door)
                 or state.character~=LocalPlayer.Character or state.map~=GetCurrentMap() then break end
             local now=os.clock()
             Follow.Beat=now
@@ -15042,12 +15054,36 @@ function FH.PullExit(token,state,stopped)
                 if FH.ExitDoorOpen(door,center,state.triggers) then break end
             end
             local distance=FH.ExitTriggerDistance(lever,r.Position)
-            if not hold and now-start>7 then break end
-            if distance>(hold and 1.65 or now-start>3.6 and 1.15 or attempt==0 and 0.65 or 0.2) then
-                if hold then release() end
-                FH.Move(token,h,lever.Position,true,nil,true)
-            elseif not UserInputService:GetFocusedTextBox() then
+            if distance==math.huge or not hold and now-start>7 then break end
+            if UserInputService:GetFocusedTextBox() then
                 FH.Move(token,h,r.Position,true)
+                return "paused"
+            end
+            local event=FH.Stat(LocalPlayer,FH.HACK_EVENT)
+            local target=event and event.Value
+            local selected=target and (target==lever or target.Parent==lever or target:IsDescendantOf(lever))
+            -- WalkTo can hand off at speed. Brake before trying a shorter
+            -- approach, and latch the old v5 reach once we have contact.
+            local arriving=not contact.since and distance<=3.6 and Flat(r.AssemblyLinearVelocity).Magnitude>4
+            local close=selected and 3.6 or attempt==0 and 1.7 or 0.6
+            local ready=FH.CanHold(contact,distance,close,3.6)
+            if not ready and not arriving then
+                if hold then release() end
+                parkedAt=nil
+                -- Aim at the near edge, including on a re-press. The centre
+                -- can be behind the frame or several strides past the lever.
+                local goal=FH.ContactGoal(lever,r.Position,attempt==0 and 0.6 or 0.15)
+                FH.SetContactApproach(token,h,r,lever,door,goal,"exit")
+                if FH.Move(token,h,goal,false,nil,true)==false then break end
+            else
+                if FH.Move(token,h,r.Position,not parkedAt)==false then break end
+                parkedAt=parkedAt or now
+                if not ready or now-parkedAt<0.04 or now<pressAfter
+                    or not hold and now-parkedAt<0.18 and Flat(r.AssemblyLinearVelocity).Magnitude>3 then
+                    task.wait(0.04)
+                    continue
+                end
+                h.AutoRotate=false
                 if not hold then
                     local toward=Flat(lever.Position-r.Position)
                     if toward.Magnitude<0.5 then toward=Flat(center-r.Position) end
@@ -15055,15 +15091,13 @@ function FH.PullExit(token,state,stopped)
                         r.CFrame=CFrame.lookAt(r.Position,r.Position+toward.Unit)
                     end
                 end
-                if Follow.Hold(lever:FindFirstChild("Event"),false,true,false,token,true)
+                if Follow.Hold(lever:FindFirstChild("Event"),false,true,false,token)
                     and Follow.InputOwner==token then
                     hold=hold or {at=now,retry=attempt>0}
                     FH.MarkWork(token,"exit")
                     local progress=FH.Stat(LocalPlayer,FH.HACK_PROGRESS)
                     local raw=progress and type(progress.Value)=="number" and progress.Value or nil
-                    local event=FH.Stat(LocalPlayer,FH.HACK_EVENT)
-                    local target=event and event.Value
-                    local selected=target and (target==lever or target.Parent==lever or target:IsDescendantOf(lever))
+                    if selected and FH.True(LocalPlayer,FH.HACK_INPUT) then hold.ackAt=now end
                     local action=FH.ExitSample(hold,now,raw,selected)
                     if hold.gain then
                         best=math.max(best,hold.best)
@@ -15074,27 +15108,23 @@ function FH.PullExit(token,state,stopped)
                         release()
                         if attempt>=1 then break end
                         attempt+=1
+                        pressAfter=now+0.12
                         if FH.Diag then FH.Diag("exit","lever-realign") end
-                        -- Let the key come up, then step closer before retrying.
-                        for _=1,5 do
-                            if stopped() or not lever.Parent or RootNow()~=r then return end
-                            if Flat(lever.Position-r.Position).Magnitude<0.7 then break end
-                            FH.Move(token,h,lever.Position,true,nil,true)
-                            task.wait(0.05)
-                        end
-                        task.wait(0.12)
                     end
                 elseif hold then release() end
-            elseif hold then release() end
-            task.wait(0.06)
+            end
+            task.wait(hold and 0.06 or 0.04)
         end
     end
     state.opening=true
-    local ok,err=pcall(run)
+    local ok,result=pcall(run)
     release()
+    FH.ReleaseMotion(token,true)
+    if hum and autoRotate~=nil then pcall(function() hum.AutoRotate=autoRotate end) end
     state.opening=nil
     state.lastBest=best
-    if not ok then error(err) end
+    if not ok then error(result) end
+    return result
 end
 
 function FH.ExitRoute(token, state, abort)
@@ -15475,15 +15505,21 @@ function FH.ExitRoute(token, state, abort)
         state.teamOpeningSince, state.teamWaitNoted = nil, nil
     end
     if not open and state.stand then
-        FH.PullExit(token,state,stopped)
+        local result=FH.PullExit(token,state,stopped)
         if stopped() then return interrupted() end
+        if result=="paused" then
+            task.wait(0.15)
+            return "waiting"
+        end
         -- A high percentage alone does not prove the door moved. Wait for
         -- panels/lanes to update before retrying the same or another lever.
         open=FH.ExitDoorOpen(door,center,state.triggers)
         if not open and state.lastBest>=0.9 then
-            for _=1,6 do
+            -- ExitPanelsChanged needs two seconds of stable geometry.
+            for _=1,(state.lastBest>=0.98 and 20 or 6) do
                 task.wait(0.12)
                 if stopped() then return interrupted() end
+                Follow.Beat=os.clock()
                 open=FH.ExitDoorOpen(door,center,state.triggers)
                 if open then break end
             end
@@ -15491,11 +15527,17 @@ function FH.ExitRoute(token, state, abort)
     end
     if not open then
         if FH.Diag then FH.Diag("exit", "still-closed-after-opening") end
-        state.missed=state.missed or {}
-        state.missed[state.stand]=os.clock()+14
         state.attempts=state.attempts or {}
         local misses=(state.attempts[door] or 0)+1
         state.attempts[door]=misses
+        if misses==1 and (state.lastBest or 0)>0.02 and state.stand.Parent then
+            -- This lever already worked. Give it one uninterrupted retry
+            -- before changing destinations after a reset.
+            state.lastBest=nil
+            return "retry"
+        end
+        state.missed=state.missed or {}
+        state.missed[state.stand]=os.clock()+14
         state.stand,state.waitPos,state.lastBest=nil,nil,nil
         FH.TriggerCache[door]=nil
         state.triggers=FH.Triggers(door)
@@ -16392,8 +16434,15 @@ function Follow.Main(token, player)
                                 exitState.center,exitState.triggers,exitState.fail,exitState.loiter=center,triggers,{},{}
                                 exitState.areaSize,exitState.area=size,area
                             end
-                            exitRun(left)
-                            exitState.followCheck=os.clock()+1.5
+                            local outcome=exitRun(left)
+                            -- Keep control beside a closed gate while waiting
+                            -- for a teammate or retrying our own lever.
+                            if exitState.door==gate and (outcome==false or outcome=="waiting") then
+                                exitState.followCheck=0
+                                task.wait(0.1)
+                            else
+                                exitState.followCheck=os.clock()+1.5
+                            end
                             return
                         end
                         break

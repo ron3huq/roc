@@ -4,6 +4,8 @@ Dùng Windows 10/11, Python 3.9 trở lên (khuyên dùng 3.11 hoặc 3.12), Oll
 
 ## Cập nhật một lần
 
+Nếu bạn đã cài bản Dialogue 4 và chỉ cần sửa ExitDoor, hãy dừng v5 cũ, thay `v5.lua` rồi nạp lại đúng một lần. Có thể giữ nguyên server AI đang chạy. Các bước dưới đây dành cho lần cài đầu hoặc khi cập nhật từ bản AI cũ hơn.
+
 1. Dừng server cũ bằng Ctrl+C. Giải nén toàn bộ ZIP vào thư mục đang dùng, thay các file trùng tên và giữ thư mục platform-tools cùng cổng MuMu đã cấu hình. Giữ tất cả tệp của gói cạnh nhau và nạp lại v5.lua mới. ZIP chỉ chứa mumu_port.example.txt để không ghi đè cổng riêng. Nếu chưa có mumu_port.txt, launcher dùng 16384. Muốn đặt cổng khác thì sao chép tệp mẫu thành mumu_port.txt và sửa số bên trong.
 2. Nếu chưa có ADB, tải [Android SDK Platform Tools cho Windows](https://developer.android.com/tools/releases/platform-tools), giải nén và đặt thư mục platform-tools cạnh Start_AI.bat. Chỉ bật ADB nội bộ trên giả lập của bạn. mumu_port.txt mặc định là 16384. Nếu cổng thay đổi, sửa số trong file này. Không cần mở cổng LAN hay bật root.
 3. Nếu chưa có cả hai model, chạy `ollama pull qwen2.5:3b` một lần.
@@ -23,7 +25,7 @@ Launcher chỉ dùng các model đã có trên máy. Nếu có bản Qwen3 4B In
 - Beast hỏi lại khi nghe “free round?” hoặc “is this a free round?”. Chỉ người vừa hỏi mới được chọn bằng “yes pls”, “free round”, “no” hoặc “play normal”. Sau 22 giây không có lựa chọn, bot quay lại chế độ trước câu hỏi. Việc trả lời rõ ràng có thể kích hoạt hành vi của Beast trong ván đó cả khi AutoFarm tắt.
 - Khi chơi tự do, Beast đi theo người hỏi và đứng cách họ vài bước. Nếu mất mục tiêu hoặc người đó thoát, Beast giữ thỏa thuận và ngừng đuổi. Người hỏi có thể chuyển lại bằng “play normally now”. Lệnh tự nguyện như “come hit me” vẫn dùng được. Lệnh đánh người thứ ba bị từ chối trong ván tự do.
 - Khi chơi bình thường, Beast ưu tiên người còn trong trận, ở gần, cùng tầng hoặc đã ngã. Một mục tiêu bị kẹt đường nhiều lần có thể được bỏ qua tạm thời. Sau mỗi lượt, Beast kiểm tra lại các mục tiêu. Lệnh trực tiếp có ưu tiên và có thể bị ngắt khi bạn tự điều khiển. Nhắn “stop” để dừng các lệnh và chế độ tự động, hoặc tắt chat bằng phím 5 để dừng Beast tự chơi. Chế độ Survivor của AutoFarm có công tắc riêng.
-- Cửa exit được kiểm tra riêng ở bước cấp điện, giữ cần và đi qua. Nếu tương tác không tiến triển, bot thử đứng lại gần và giữ lại, sau đó thử cần khác nếu có. Khi đang Follow, bot có thể giúp mở cửa gần người đang theo. Trạng thái bản đồ, đường đi, khả năng nhập phím và dữ liệu trò chơi có thể làm thao tác thất bại.
+- Khi đến ExitDoor, nhân vật dừng ở mép vùng tương tác rồi giữ E. Nếu game chưa ghi nhận, nhân vật thử nhích gần và bấm lại. Khi game đã ghi nhận thao tác, nhân vật tiếp tục giữ kể cả khi thanh tiến độ không hiện. AutoFollow có thể giúp mở cửa gần người đang theo. Bot kiểm tra cửa trước khi đi qua và ngừng chạy ra vào khi đường bị chặn. Kết quả thực tế còn tùy bản đồ, độ trễ và khả năng nhập phím của thiết bị.
 - Nhân vật thích Ronaldo, nhạc Paramore và Haikyuu. Khi hai người cãi nhau, bot có thể góp một câu theo nội dung vừa nghe và rút lại câu chưa gửi nếu hai bên đã làm hòa. Không tự nhận đã chứng kiến một sự kiện chỉ vì có người kể. Nếu được hỏi trực tiếp về danh tính, bot trả lời thật.
 
 ## Kiểm tra chất lượng

@@ -529,6 +529,7 @@ do
     end
     local result,blocked,down,match
     FH.MatchOn=function()return match end
+    local actualTrue=FH.True
     FH.InMatchPlayer=yes
     FH.True=function(t,f)return down and t==p and f==FH.RAG end
     FH.Stat=none
@@ -953,7 +954,13 @@ do
         local oldCFrame,oldPos=a.CFrame,a.Position
         local clock,map,door=10,node(),node()
         local function lever(x,event)
-            return node({Parent=door,Position=vec(x,0,0),Size=vec(1,5,1),FindFirstChild=function()return event end})
+            local pos=vec(x,0,0)
+            local frame={
+                RightVector=vec(1,0,0),UpVector=vec(0,1,0),LookVector=vec(0,0,-1),
+                PointToObjectSpace=function(_,p)return p-pos end,
+                PointToWorldSpace=function(_,p)return p+pos end,
+            }
+            return node({Parent=door,Position=pos,CFrame=frame,Size=vec(1,5,1),FindFirstChild=function()return event end})
         end
         local tr,second,decor=lever(1,node()),lever(3,node()),lever(0,nil)
         local state={map=map,door=door,character=LocalPlayer.Character,stand=tr,triggers={decor,tr,second},center=vec(4,0,0)}
@@ -961,6 +968,22 @@ do
         state.missed={[tr]=clock+6}
         assert(FH.ExitLever(state,vec(0,0,0),clock)==second)
         assert(FH.ExitLever(state,vec(0,0,0),clock+8)==tr)
+        state.triggers={decor,tr,lever(5,node())}
+        assert(FH.ExitLever(state,vec(0,0,0),clock)==tr,"miss sent us behind the door")
+        state.triggers={decor,tr,second}
+        do
+            -- Raycasts beginning inside a solid panel miss that panel.
+            local ray,solid=Workspace.Raycast,true
+            Workspace.Raycast=function(_,origin,direction)
+                if solid and origin.X<0.75 and origin.X+direction.X>1.25 then
+                    return {Instance={CanCollide=true},Normal=vec(-1,0,0)}
+                end
+            end
+            assert(not FH.ExitLane(tr,state.center,nil,{}),"walked through a closed panel")
+            solid=false
+            assert(FH.ExitLane(tr,state.center,nil,{})==0)
+            Workspace.Raycast=ray
+        end
         local prevOwner=Follow.InputOwner
         local gates,any,live=FH.ExitOpen,FH.AnyExitOpen,FH.MatchOn
         FH.MatchOn,FH.ExitOpen,FH.AnyExitOpen=yes,yes,none
@@ -1034,7 +1057,7 @@ do
         -- stat must never trigger a crossing. Switch to the other physical
         -- lever on the next pass, then cross only when it really opens.
         do
-            local hooks={InLobby=none,Prio=none,MotionValid=yes,MotionAvailable=yes,AmBeast=none,
+            local hooks={True=actualTrue,InLobby=none,Prio=none,MotionValid=yes,MotionAvailable=yes,AmBeast=none,
                 ExitThreat=none,ExitDanger=none,ExitOpen=yes,ExitTeamSignal=none,ExitBeastClosing=none,
                 ExitPolicy=function()return true,2 end,Triggers=function()return {tr,second} end}
             local crossed=false
@@ -1059,8 +1082,210 @@ do
             scenario,begin="normal",clock
             assert(FH.ExitRoute(55,state)=="escaped" and crossed)
             assert(not Follow.InputOwner and not FH.ExitHolding)
+            -- WalkTo hands off while the avatar is still running. Simulate
+            -- the final steps instead of teleporting to the lever on Move.
+            local walk,wait,push,read=Follow.WalkTo,task.wait,Follow.Hold,FH.Stat
+            local velocity,rotate,walkSpeed=a.AssemblyLinearVelocity,hum.AutoRotate,hum.WalkSpeed
+            hum.WalkSpeed=16
+            local function approach(name,frame,wall,drift,mode,speedLimit)
+                speedLimit=speedLimit or 16
+                local plan={map=map,character=LocalPlayer.Character,door=door,stand=tr,
+                    center=state.center,triggers={tr},fail={},otherCheckAt=math.huge,waitPos=state.waitPos}
+                local target,firstPress,braked,pushed,passes,walks,success=nil,nil,false,false,0,0,false
+                local edge=tr.Position.X-tr.Size.X/2
+                local function at(x,speed)
+                    a.Position=vec(x,0,0)
+                    a.AssemblyLinearVelocity=vec(speed,0,0)
+                end
+                at(-12,speedLimit)
+                hum.AutoRotate=true
+                scenario,opened,begin,presses,releases=mode or "normal",false,clock,0,0
+                Follow.WalkTo=function(tok,goal,_,abort)
+                    walks+=1
+                    assert(tok==55 and goal()==tr.Position and not abort())
+                    at(edge-2.4,speedLimit)
+                    target=goal().X
+                    assert(abort())
+                    return "abort"
+                end
+                FH.Move=function(tok,h,pos)
+                    assert(tok==55 and h==hum)
+                    if math.abs(pos.X-a.Position.X)<0.001 then
+                        target,braked=nil,true
+                    else
+                        assert(not pressed,"walking off an active lever")
+                        target=pos.X
+                    end
+                    return true
+                end
+                task.wait=function(dt)
+                    local step=math.max(dt,frame)
+                    local x=a.Position.X
+                    local speed=target and math.clamp((target-x)/step,-speedLimit,speedLimit) or 0
+                    -- Carry a short part of the previous frame's velocity.
+                    local lag=math.min(step*0.4,0.035)
+                    local nextX=x+a.AssemblyLinearVelocity.X*lag+speed*(step-lag)
+                    if wall then nextX=math.min(nextX,edge-wall) end
+                    if drift and pressed and not pushed and clock-pressed>1 then
+                        pushed=true
+                        nextX=edge-2.05
+                    end
+                    if x<tr.Position.X and nextX>=tr.Position.X then passes+=1 end
+                    at(nextX,(nextX-x)/step)
+                    wait(step)
+                end
+                Follow.Hold=function(event,mini,key,fast,tok)
+                    assert(event==tr:FindFirstChild("Event") and key and not mini)
+                    assert(braked and not target,"pressed while still steering through the door")
+                    if scenario=="stale" and not pressed and presses==1 then
+                        assert(edge-a.Position.X<=0.6,"retry failed to step closer")
+                    end
+                    firstPress=firstPress or clock-begin
+                    return push(event,mini,key,fast,tok)
+                end
+                FH.Stat=function(pl,key)
+                    if scenario=="stale" and presses==1 then return read(pl,key) end
+                    if pressed and key==FH.HACK_EVENT then return {Value=tr} end
+                    if pressed and key==FH.HACK_INPUT then return {Value=true} end
+                    return read(pl,key)
+                end
+                FH.ExitTraverse=function(_,s)
+                    assert(opened and not pressed and not target and s.stand==tr)
+                    success=true
+                    return true
+                end
+                local result=FH.ExitRoute(55,plan)
+                local detail=name.." result="..tostring(result).." presses="..presses.." passes="..passes
+                assert(result=="escaped" and success and walks==1,detail)
+                assert(firstPress and firstPress<1.5 and passes==0,detail)
+                assert(presses==(mode=="stale" and 2 or 1) and releases==presses and (not drift or pushed),detail)
+                assert(hum.AutoRotate and not Follow.InputOwner and not FH.ExitHolding)
+            end
+            approach("frame blocks centre",0.065,1.45)
+            approach("wide frame",0.07,2.15)
+            approach("fast arrival",0.14)
+            approach("bumped while opening",0.075,nil,true)
+            approach("confirmed hold without progress bar",0.05,nil,false,"blind")
+            approach("unconfirmed press then short step",0.05,nil,false,"stale")
+            local samples,originalSize=0,tr.Size
+            for _,speed in ipairs({8,12,16,20,24,32}) do
+                for _,frame in ipairs({0.016,0.033,0.05,0.083,0.12,0.18,0.24}) do
+                    for _,wall in ipairs({false,0.4,0.9,1.2,1.65,1.8,2.3}) do
+                        for _,width in ipairs({0.2,1,3,8}) do
+                            tr.Size=vec(width,5,1)
+                            samples+=1
+                            local name="speed "..speed.." step "..frame.." frame gap "..tostring(wall).." width "..width
+                            approach(name,frame,wall,samples%3==0,samples%4==0 and "blind" or "normal",speed)
+                        end
+                    end
+                end
+            end
+            tr.Size=originalSize
+            print(samples.." exit approach combinations ok")
+            Follow.WalkTo,task.wait,Follow.Hold,FH.Stat=walk,wait,push,read
+            do
+                -- Use the production motion lease, work lock and key ownership
+                -- together. Drop the first key-down at the device boundary.
+                local oldVim,oldHold,oldRelease,oldMove,oldMark=VIM,Follow.Hold,Follow.Release,FH.Move,FH.MarkWork
+                local oldRoot,oldParent,oldTo=hum.RootPart,hum.Parent,hum.MoveTo
+                Follow.Hold,Follow.Release,FH.Move,FH.MarkWork=hold,release,move,mark
+                hum.RootPart,hum.Parent=a,LocalPlayer.Character
+                hum.AutoRotate=false
+                hum.MoveTo=function(_,point)assert(point==a.Position)end
+                scenario,opened,begin,presses,releases="normal",false,clock,0,0
+                a.Position,a.AssemblyLinearVelocity=state.stand.Position-vec(1,0,0),vec(0,0,0)
+                VIM={SendKeyEvent=function(_,isDown,key)
+                    assert(key==Enum.KeyCode.E)
+                    if isDown then
+                        presses+=1
+                        if presses==1 then return false end
+                        pressed=clock
+                    else
+                        releases+=1
+                        pressed=nil
+                    end
+                    return true
+                end}
+                FH.PullExit(55,state,function()
+                    if pressed then
+                        assert(FH.Motion.aim==a.Position and FH.IsWorking(55) and not hum.AutoRotate)
+                    end
+                    return false
+                end)
+                assert(opened and presses==2 and releases==1 and hum.AutoRotate==false)
+                assert(not Follow.InputOwner and not Follow.KeyDown and not FH.Work and not FH.Motion.token)
+                VIM,Follow.Hold,Follow.Release,FH.Move,FH.MarkWork=oldVim,oldHold,oldRelease,oldMove,oldMark
+                hum.RootPart,hum.Parent,hum.MoveTo=oldRoot,oldParent,oldTo
+                print("real movement lease and input ownership with dropped key-down ok")
+            end
+            a.AssemblyLinearVelocity,hum.AutoRotate,hum.WalkSpeed=velocity,rotate,walkSpeed
+            do
+                local panel=FH.ExitPanelAhead
+                FH.ExitPanelAhead=none
+                opened,begin,a.Position=true,clock,vec(2,0,0)
+                local inward=false
+                FH.Move=function(_,_,point)
+                    assert(point.X>=a.Position.X,"blocked crossing sent us out to run back in")
+                    if point.X>state.center.X then inward=true end
+                    return true
+                end
+                assert(not saved.ExitTraverse(55,{door=door,stand=tr,center=state.center,triggers={tr}},none))
+                assert(inward and clock-begin<2 and not FH.ExitTraversal)
+                FH.ExitPanelAhead=panel
+            end
+            do
+                -- A real progress reset gives the same lever one more
+                -- attempt. Do not penalize it for the player typing either.
+                local plan={map=map,character=LocalPlayer.Character,door=door,stand=tr,
+                    center=state.center,triggers={tr,second},fail={},otherCheckAt=math.huge,waitPos=state.waitPos}
+                local focus=UserInputService.GetFocusedTextBox
+                a.Position=vec(0,0,0)
+                scenario,opened,begin,presses,releases="normal",false,clock,0,0
+                FH.Move=function(_,_,point) assert(point==a.Position) return true end
+                UserInputService.GetFocusedTextBox=yes
+                assert(FH.ExitRoute(55,plan)=="waiting" and not plan.attempts and presses==0)
+                UserInputService.GetFocusedTextBox=focus
+                FH.Stat=function(pl,key)
+                    if key==FH.HACK_PROGRESS and pressed and clock-pressed>3 then return {Value=0} end
+                    return read(pl,key)
+                end
+                assert(FH.ExitRoute(55,plan)=="retry" and plan.stand==tr and not plan.missed)
+                FH.Stat=read
+                assert(FH.ExitRoute(55,plan)=="escaped" and presses==2 and releases==2)
+            end
+            do
+                -- Drive the actual AutoFollow loop. An intervening trip
+                -- towards the player would steal the next lever attempt.
+                local area,route,pods,doors=FH.ExitArea,FH.ExitRoute,AH.PodsPending,ExitDoors
+                local originalPos,wasMatch=b.Position,match
+                local calls,away=0,0
+                ExitDoors,door.IsA,match,opened={door},yes,true,false
+                b.Position=vec(14,0,0)
+                AH.PodsPending=none
+                FH.ExitArea=function()return state.center end
+                FH.ExitRoute=function(_,s,abort)
+                    assert(s.door==door and not abort())
+                    calls+=1
+                    return calls==1 and "retry" or "waiting"
+                end
+                Follow.WalkTo=function() away+=1 return "arrived" end
+                task.wait=coroutine.yield
+                local loop=coroutine.create(Follow.Main)
+                for i=1,8 do
+                    local ok,dt=coroutine.resume(loop,Follow.Token,p)
+                    assert(ok,tostring(dt))
+                    clock+=dt
+                    if calls>=3 then break end
+                end
+                coroutine.close(loop)
+                assert(calls==3 and away==0,"follow left gate "..calls.." "..away)
+                FH.ExitArea,FH.ExitRoute,AH.PodsPending,ExitDoors=area,route,pods,doors
+                Follow.WalkTo,task.wait,b.Position,match=walk,wait,originalPos,wasMatch
+                print("overlapping gate panel, blocked crossing, reset, focus and AutoFollow handoff ok")
+            end
             for k in pairs(hooks) do FH[k]=saved[k] end
             AH.Active=on
+            print("moving exit approach, blocked edge, drift and confirmed time-only hold ok")
             print("closed gate -> second lever -> verified crossing ok")
         end
         Follow.InputOwner=prevOwner
