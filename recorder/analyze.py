@@ -80,7 +80,9 @@ def analyze(folder):
                         continue
                     who,role = r[:2]
                     p, act = r[2:5], r[14]
-                    key = (who,role,mode if who=="me" else "peer")
+                    lobby = len(r)>15 and r[15]=="lobby"
+                    area = "Lobby" if lobby else mapname
+                    key = (who,role,("lobby" if lobby else mode) if who=="me" else "peer",area)
                     acc = stats[key]
                     acc["points"] += 1
                     last = prev.get(who)
@@ -105,9 +107,9 @@ def analyze(folder):
                         acc["moving"] += dt
                     if act:
                         acc[act] += 1
-                    if role not in ("survivor","beast"):
+                    if not lobby and role not in ("survivor","beast"):
                         continue
-                    cell = (mapname,role,*(math.floor(v/12) for v in p),key[2])
+                    cell = (area,role,*(math.floor(v/12) for v in p),key[2])
                     zone = sectors[cell]
                     zone["time"] += dt
                     zone["distance"] += dist
@@ -125,7 +127,7 @@ def analyze(folder):
                                 window.clear()
         for key,a in stats.items():
             v = samples[key]
-            summaries.append([path.name,serial,header.get("round"),mapname,*key,a["points"],round(a["time"],2),
+            summaries.append([path.name,serial,header.get("round"),key[3],*key[:3],a["points"],round(a["time"],2),
                 round(a["distance"],1),round(statistics.median(v),1) if v else 0,
                 round(100*a["moving"]/max(a["time"],.001),1),a["stop"],a["turn"],a["reverse"],a["takeoff"],a["land"],a["breaks"]])
     export(folder/"movement.csv","file serial round map player role mode points seconds studs median_moving_speed moving_pct stops turns reversals takeoffs landings gaps",summaries)

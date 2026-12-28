@@ -19,8 +19,9 @@ with TemporaryDirectory() as tmp:
     extracted=Path(tmp)/"extracted"
     recorder=root/"recorder"
     standalone=Path(tmp)/"v5_record.lua"
-    standalone.write_bytes(b"-- ROC local record v1\n"+(root/"v5").read_bytes()+b"\n"+(recorder/"session.luau").read_bytes())
+    standalone.write_bytes(b"-- ROC local record v2\n"+(root/"v5").read_bytes()+b"\n"+(recorder/"session.luau").read_bytes())
     files["v5_record.lua"]=standalone
+    (root/"v5recordautohop").write_bytes(standalone.read_bytes())
     for name in ("Replay.html","GUIDE.md","analyze.py"):
         files[name]=recorder/name
     with ZipFile(path,"w",ZIP_DEFLATED) as archive:

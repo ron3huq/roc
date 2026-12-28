@@ -1,4 +1,4 @@
--- ROC local record v1
+-- ROC local record v2
 -- Tom Bot full script (Luau / Roblox), October 2026.
 -- Standalone Linux Luau validates compilation; Roblox functional behavior needs in-game testing.
 -- Tab: Hacks / Emotes / TP. P: UI lock. C: emote rate on Emotes, walk speed elsewhere.
@@ -35741,7 +35741,7 @@ task.delay(math.max(0,45-(os.clock()-CB.bootAt)),CB.bootCheck)
 local R={
     dir="ROC_Logs/",limit=2*1024*1024,slots=192,period=300,serial=0,step=0,rounds=0,
     buf={},pending=0,bytes=0,errors=0,dropped=0,paused=false,seq=0,saveAt=0,
-    ids=setmetatable({},{__mode="k"}),nextId=0,recent={},nextHop=0,hopDelay=75,
+    ids=setmetatable({},{__mode="k"}),nextId=0,recent={},nextHop=0,hopDelay=75,waitDelay=12,chain=0,still=setmetatable({},{__mode="k"}),phase="intermission",
     status="starting",mode="lobby",counts={},tracks={},lastSeen={},auto=true,hop=true,
 }
 DG.recorder=R
@@ -35772,14 +35772,24 @@ function R.restore()
     R.recent=s.recent or {}
     R.nextHop=time()+math.clamp((s.cooldown or 0)-os.time(),0,300)
     R.cooldown=s.cooldown
-    if s.match==game.JobId then R.restored=s end
+    local transfer=s.transfer
+    if type(transfer)=="table" and transfer.target==game.JobId and (tonumber(transfer.expires) or 0)>=os.time() then
+        R.step=(tonumber(transfer.step) or R.step)%4
+        R.chain=math.clamp(tonumber(transfer.chain) or 0,0,2)
+        R.cooldown=os.time()+150
+        R.nextHop=time()+150
+    elseif s.match==game.JobId then
+        R.restored=s
+        R.chain=math.clamp(tonumber(s.chain) or 0,0,2)
+    end
 end
 function R.save()
     if not R.storage then return false end
     local rev=(R.rev or 0)+1
     local data={schema=1,rev=rev,serial=R.serial,rounds=R.rounds,step=R.step,
         recent=R.recent,cooldown=R.cooldown,match=game.JobId,live=R.live or false,
-        role=R.role,seconds=R.seconds,beast=R.beast}
+        role=R.role,seconds=R.seconds,beast=R.beast,chain=R.chain,transfer=R.transfer,
+        played=R.played,escaped=R.escaped,map=R.map and R.map.Name}
     if not put("state"..(rev%2)..".json",encode(data)) then
         R.saveError=true
         return false
@@ -35826,7 +35836,7 @@ function R.split(reason)
     if not R.save() then R.serial-=1 R.cut=true return false end
     R.path=("part_%03d.jsonl"):format((R.serial-1)%R.slots+1)
     R.bytes,R.copy,R.opened,R.shapes,R.landmarks=0,"",time(),weak(),nil
-    R.surveyAt,R.landmarkAt,R.shapeCount=0,0,0
+    R.surveyAt,R.landmarkAt,R.shapeCount,R.voteAt,R.voteKey=0,0,0,0,nil
     return R.raw({k="header",schema=1,t=round(R.opened),utc=os.time(),serial=R.serial,
         session=R.session,reason=reason,map=R.map and R.map.Name,step=R.step,round=R.rounds,
         mode=R.mode,dropped=R.dropped,errors=R.errors,units="stud",axes="xyz"})
@@ -35851,6 +35861,61 @@ local function stat(p,names)
     local v=FH.Stat(p,names)
     return v and v.Value
 end
+-- The server can have a running round while any subset of its players are
+-- at the voting board. A player's role and physical zone are independent.
+function R.zone(root)
+    if not root then return "unknown" end
+    if not R.live then return "lobby" end
+    return FH.InLobby(root.Position) and "lobby" or "map"
+end
+function R.phaseFor(beast,active)
+    if R.beast or beast then return "beast" end
+    if not R.live then return "intermission" end
+    if R.missing then return "transition" end
+    if active then return "playing" end
+    local root=RootNow()
+    if R.zone(root)~="lobby" then return "transition" end
+    if R.escaped then return "escaped" end
+    local hp=stat(LocalPlayer,FH.HP)
+    if type(hp)~="number" then return "transition" end
+    if R.played then return hp<=0 and "eliminated" or "transition" end
+    return "waiting"
+end
+function R.setPhase(phase)
+    if R.phase==phase then return end
+    R.phase=phase
+    R.waitReason,R.waitSince,R.waitNote,R.stuckAt=nil,nil,nil,nil
+    R.still=weak()
+    R.frameAt,R.traceAt,R.peersAt,R.surveyAt=0,0,0,0
+    R.log("phase",{phase=phase,mode=R.mode,round=R.rounds})
+end
+function R.lobbyMotion(now,s)
+    local state=Follow.Lobby
+    local current=state and state.token==Follow.Token
+    local root=RootNow()
+    local moving=(s.v or 0)>1.35
+    local activity=moving and "walk" or "idle"
+    local target
+    if current and state.buddy and state.buddy.root and state.buddy.root.Parent then
+        local pos=state.buddy.root.Position
+        if root and (pos-root.Position).Magnitude<12 then target=vec(pos) end
+    end
+    local pads=Follow.LobbyPadCache
+    if pads and now-pads.at<3 and root then
+        for _,pad in ipairs(pads.pads) do
+            if pad.part.Parent and (root.Position-pad.part.Position).Magnitude<5 then
+                activity="at-vote-pad"
+                break
+            end
+        end
+    end
+    if s.manual then activity="manual"
+    elseif s.jumpFlight then activity="jump"
+    elseif current and state.waitPoint and not state.backedOff and moving then activity="backing-off" end
+    return {activity=activity,voted=current and state.voted~=nil or nil,nearBuddy=target,
+        waitPoint=current and vec(state.waitPoint) or nil}
+end
+
 -- Sample replicated motion separately from the heavier stats and navigation
 -- snapshots. Neither MoveDirection nor key presses replicate reliably.
 function R.trace(p,now)
@@ -35868,6 +35933,11 @@ function R.trace(p,now)
     local air=state=="Jumping" or state=="Freefall" or h.FloorMaterial==Enum.Material.Air
     local role=FH.True(p,FH.BEASTN) and "beast" or FH.True(p,FH.ESC) and "escaped" or
         ((tonumber(stat(p,FH.HP)) or 0)>0 and "survivor" or "inactive")
+    local zone=R.zone(r)
+    if old and old.zone~=zone then
+        R.log("zone",{who=id,zone=zone,from=old.zone})
+        old=nil
+    end
     local dt=old and now-old.t or 0
     local delta=old and pos-old.p
     local kind
@@ -35887,15 +35957,15 @@ function R.trace(p,now)
         elseif role~=old.role then kind="role" end
     end
     if kind then
-        R.log("motion",{who=id,act=kind,role=role,p=vec(pos),speed=round(speed),angle=turn and round(turn),
+        R.log("motion",{who=id,act=kind,role=role,zone=zone,p=vec(pos),speed=round(speed),angle=turn and round(turn),
             state=state,dt=round(dt),v=vec(v)})
     end
     if air or kind or speed>20 then R.fastUntil=now+0.45 end
-    R.tracks[id]={t=now,p=pos,ch=ch,air=air,heading=heading,moving=moving,role=role,
+    R.tracks[id]={zone=zone,t=now,p=pos,ch=ch,air=air,heading=heading,moving=moving,role=role,
         angled=turn and turn>=53 and kind and now or old and old.angled or 0}
     -- position, velocity and facing are three independent world-space vectors.
     return {id,role,round(pos.X),round(pos.Y),round(pos.Z),round(v.X),round(v.Y),round(v.Z),
-        round(face.X),round(face.Y),round(face.Z),state,round(speed),air and 1 or 0,kind or ""}
+        round(face.X),round(face.Y),round(face.Z),state,round(speed),air and 1 or 0,kind or "",zone}
 end
 function R.traceAll(now)
     local rows,present={},{}
@@ -35914,7 +35984,7 @@ local function playerState(p)
     local hp=stat(p,FH.HP)
     local role=FH.True(p,FH.BEASTN) and "beast" or (FH.True(p,FH.ESC) and "escaped"
         or (type(hp)=="number" and hp>0 and "survivor" or "inactive"))
-    local s={id=R.id(p),role=role,hp=round(hp),pod=FH.True(p,FH.CAP) or nil,
+    local s={id=R.id(p),zone=R.zone(root),role=role,hp=round(hp),pod=FH.True(p,FH.CAP) or nil,
         down=FH.True(p,FH.RAG) or nil,typing=FH.True(p,FH.HACK_TYPING) or nil,
         e=FH.True(p,FH.HACK_INPUT) or nil}
     local target=stat(p,FH.HACK_EVENT)
@@ -35948,6 +36018,7 @@ function R.frame(now)
         s.contact={kind=c.kind,goal=vec(c.goal),at=vec(c.trig.Position),selected=FH.SelectedTrigger(c.trig)}
     end
     local mode=me.role=="beast" and "beast" or (Follow.Target and "follow" or Follow.AutoFarm and "farm" or "manual")
+    if me.zone=="lobby" then mode="lobby" end
     local hunt
     if mode=="beast" then
         local target=ch and ch.target or (q and q.mode=="free" and q.friend)
@@ -35991,13 +36062,29 @@ function R.frame(now)
             R.surveyAt=0
         end
     else R.stuckAt=nil end
-    R.log("frame",{mode=R.live and mode or "lobby",planned=R.mode,me=me,nav=s,hunt=hunt,
+    R.log("frame",{mode=mode,phase=R.phase,lobby=me.zone=="lobby" and R.lobbyMotion(now,s) or nil,
+        planned=R.mode,me=me,nav=s,hunt=hunt,
         following=R.id(Follow.Target),others=#people>0 and people or nil})
 end
 function R.survey(now)
     local root,map=RootNow(),R.map
-    if not R.live or not root or not map or not map.Parent then return end
-    if now>=R.landmarkAt then
+    if not root then return end
+    if now>=(R.voteAt or 0) then
+        R.voteAt=now+3
+        local objects=Workspace:FindFirstChild("LobbyInteractiveObjects")
+        local board=objects and objects:FindFirstChild("MapVotingBoard")
+        local pads={}
+        if board then
+            for _,box in ipairs(board:GetChildren()) do
+                if box:IsA("BasePart") and box.Name:match("^VoteBox") then
+                    pads[#pads+1]={kind="vote",p=vec(box.Position)}
+                end
+            end
+        end
+        local key=encode(pads)
+        if key~=R.voteKey and R.log("lobbyPads",pads) then R.voteKey=key end
+    end
+    if R.live and map and map.Parent and now>=R.landmarkAt then
         R.landmarkAt=now+3
         local landmarks={}
         for _,comp in ipairs(Computers) do
@@ -36033,14 +36120,24 @@ function R.survey(now)
     if now<R.surveyAt or not OverlapParams then return end
     -- Stagger spatial queries between all visible characters. A remote
     -- runner gets the same geometry pass as the local controller.
-    R.surveyAt=now+0.55
+    R.surveyAt=now+(R.live and 0.55 or 1.2)
     local list=Players:GetPlayers()
     R.spatial=((R.spatial or 0)%math.max(1,#list))+1
     local who=list[R.spatial]
     local focus=who and who.Character and who.Character:FindFirstChild("HumanoidRootPart") or root
     local params=OverlapParams.new()
     params.FilterType=Enum.RaycastFilterType.Include
-    params.FilterDescendantsInstances={map}
+    local zone=R.zone(focus)
+    if zone=="lobby" then
+        local objects={}
+        for _,name in ipairs({"Lobby","LobbyInteractiveObjects"}) do
+            local group=Workspace:FindFirstChild(name)
+            if group then objects[#objects+1]=group end
+        end
+        if #objects==0 then return end
+        params.FilterDescendantsInstances=objects
+    elseif map and map.Parent then params.FilterDescendantsInstances={map}
+    else return end
     params.MaxParts=128
     local batch={}
     for _,p in ipairs(Workspace:GetPartBoundsInRadius(focus.Position,19,params)) do
@@ -36057,7 +36154,7 @@ function R.survey(now)
         if not prev then R.shapeCount+=1 end
         local id=prev and prev.id or R.shapeCount
         R.shapes[p]={cf=p.CFrame,sz=p.Size,id=id}
-        batch[#batch+1]={id=id,p=vec(p.Position),sz=vec(p.Size),look=vec(p.CFrame.LookVector),up=vec(p.CFrame.UpVector),
+        batch[#batch+1]={id=id,zone=zone,p=vec(p.Position),sz=vec(p.Size),look=vec(p.CFrame.LookVector),up=vec(p.CFrame.UpVector),
             kind=HideState.belts[p] and "belt" or FH.DoorOf(p) and "door" or FH.StairLike(p) and "stair" or "solid",
             v=p.AssemblyLinearVelocity.Magnitude>0.1 and vec(p.AssemblyLinearVelocity) or nil}
         if #batch>=40 then break end
@@ -36134,6 +36231,8 @@ function R.finishRound(reason)
     R.log("end",{reason=reason,mode=R.mode,seconds=round(R.seconds),counts=R.counts,counted=count})
     if count then R.step=(R.step+1)%4 end
     R.tracks={}
+    R.played,R.escaped,R.chain=false,false,0
+    R.setPhase("intermission")
     R.live,R.map,R.role,R.mode,R.seconds,R.beast,R.missing=false,nil,nil,"lobby",0,false,nil
     R.save()
     R.split("lobby")
@@ -36144,6 +36243,7 @@ function R.update(now,map,on,beast,active)
     if R.live and map and on and map~=R.map then R.finishRound("map changed") end
     if not on or not map then
         R.missing=R.missing or now
+        if R.live then R.setPhase("transition") end
         if now-R.missing>=5 then
             R.finishRound("round ended")
             R.restored=nil
@@ -36156,7 +36256,9 @@ function R.update(now,map,on,beast,active)
         local resume=R.restored
         R.restored=nil
         R.live,R.map,R.beast,R.seconds,R.counts=true,map,false,0,{}
-        if resume and resume.live then
+        R.played,R.escaped=false,false
+        if resume and resume.live and (not resume.map or resume.map==map.Name) then
+            R.played,R.escaped=resume.played or (resume.seconds or 0)>0,resume.escaped
             R.seconds,R.beast=resume.seconds or 0,resume.beast
         else R.rounds+=1 end
         R.mode=(beast or R.beast) and "beast" or R.plan(R.step)
@@ -36166,6 +36268,9 @@ function R.update(now,map,on,beast,active)
         delta=0
     end
     if beast then R.beast,R.mode=true,"beast" end
+    if active or beast then R.played,R.chain=true,0 end
+    if FH.True(LocalPlayer,FH.ESC) then R.escaped=true end
+    R.setPhase(R.phaseFor(beast,active))
     R.role=R.beast and "beast" or active and "survivor" or "inactive"
     if R.auto and not R.paused and (R.beast and beast or active and
         ((R.mode=="farm" and Follow.AutoFarm) or
@@ -36180,7 +36285,7 @@ function R.update(now,map,on,beast,active)
 end
 
 -- No source downloads. Hop only when the same local recording build can
--- be queued, the server is still sparse and the last checkpoint is durable.
+-- be queued, the reason still holds and the last checkpoint is durable.
 local teleport=game:GetService("TeleportService")
 function R.choose(list,current,recent)
     local best,score
@@ -36204,14 +36309,86 @@ function R.roundIdle()
     if on~=nil then return not on end
     return not FH.MatchOn()
 end
-function R.canLeave()
-    return not unloaded and not R.closed and R.sparse(time(),#Players:GetPlayers()) and not R.diskError
-        and not R.saveError and not FH.AmBeast() and not FH.ActiveSurvivor(LocalPlayer)
-        and R.roundIdle() and R.safe()
+-- The public list has occupancy and ping, not the match phase. Once here,
+-- verify actual survivors on the map and our own status independently.
+local function remaining()
+    local seconds=CB.PlayerRepValue({"GameTimer","RoundTimeLeft","TimeRemaining","TimeLeft","RoundTimer"},"number")
+    if type(seconds)=="number" and seconds>0 and seconds<=3600 then return math.ceil(seconds) end
+    return nil
+end
+function R.peerStatus(now)
+    local live,still,unconfirmed=0,0,false
+    local seen={}
+    for _,p in ipairs(Players:GetPlayers()) do
+        if p==LocalPlayer or FH.True(p,FH.BEASTN) or FH.True(p,FH.ESC) then continue end
+        local hp=stat(p,FH.HP)
+        local root=p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+        if type(hp)~="number" or (hp>0 and not root) then unconfirmed=true continue end
+        if hp<=0 or not FH.ActiveSurvivor(p) then continue end
+        if FH.True(p,FH.CAP) or FH.True(p,FH.RAG) then unconfirmed=true continue end
+        live+=1
+        seen[p]=true
+        local old=R.still[p]
+        if not old or old.root~=root or now-old.at>2.5 or (root.Position-old.pos).Magnitude>3
+            or FH.True(p,FH.HACK_TYPING) or FH.True(p,FH.HACK_INPUT) then
+            old={root=root,pos=root.Position,since=now}
+            R.still[p]=old
+        end
+        old.at=now
+        if now-old.since>=60 then still+=1 end
+    end
+    for p in pairs(R.still) do if not seen[p] then R.still[p]=nil end end
+    return live,live>0 and live==still and not unconfirmed
+end
+function R.midRoundReason(now)
+    if not R.live or R.beast or R.missing or R.map~=GetCurrentMap() or R.roundIdle()
+        or FH.AmBeast() or FH.ActiveSurvivor(LocalPlayer) or FH.True(LocalPlayer,FH.CAP)
+        or FH.True(LocalPlayer,FH.RAG) or R.zone(RootNow())~="lobby" then return nil end
+    -- Missing role data or a streamed-out character cannot prove elimination.
+    local hp=stat(LocalPlayer,FH.HP)
+    if stat(LocalPlayer,FH.BEASTN)~=false or type(hp)~="number" then return nil,"loading stats" end
+    local escaped=R.escaped or FH.True(LocalPlayer,FH.ESC)
+    local phase=escaped and "escaped" or R.played and "eliminated" or "waiting"
+    if phase~=R.phase then return nil end
+    if not escaped and hp>0 then
+        -- Some lobbies initialize Health early. For late joiners require
+        -- proximity to actual lobby objects, never just the broad margin.
+        local b,r=FH.LobbyCache,RootNow()
+        if R.played or not b or not b.lo or not r then return nil,"checking spawn" end
+        local p=r.Position
+        if p.X<b.lo.X-45 or p.X>b.hi.X+45 or p.Z<b.lo.Z-45 or p.Z>b.hi.Z+45
+            or p.Y<b.lo.Y-25 or p.Y>b.hi.Y+25 then return nil,"checking spawn" end
+    end
+    local alive,idle=R.peerStatus(now)
+    if alive==0 then return nil,"waiting for round" end
+    local seconds=remaining()
+    local left=CB.PlayerRepValue({"ComputersLeft","CompsLeft","ComputerLeft"},"number")
+    if seconds and seconds<=45 then return nil,"ending soon" end
+    if escaped then
+        if not idle then return nil,"watching survivors" end
+        return "idle-after-escape"
+    end
+    if left==0 then return nil,"exits unlocked" end
+    if phase=="waiting" and R.chain>=2 then return nil,"waiting for next game" end
+    return phase
+end
+function R.canLeave(reason)
+    if unloaded or R.closed or R.paused or not R.hop or R.pauseRequest or not R.storage
+        or R.diskError or R.saveError or R.beast or FH.AmBeast() or FH.ActiveSurvivor(LocalPlayer)
+        or not R.safe() then return false end
+    local now=time()
+    if reason==nil or reason=="sparse" then
+        return R.sparse(now,#Players:GetPlayers()) and R.roundIdle()
+    end
+    if not R.waitSince or R.waitReason~=reason or now<(R.retryHopAt or 0)
+        or now-R.waitSince<R.waitDelay or R.map~=R.waitMap then return false end
+    return R.midRoundReason(now)==reason
 end
 function R.hopFail(reason)
     R.hopState=reason
     R.nextHop=time()+math.min(300,45*2^math.min(3,R.failures or 0))
+    R.retryHopAt=R.nextHop
+    if R.transfer then R.transfer=nil R.save() end
     R.failures=(R.failures or 0)+1
     R.hopping,R.departing=nil,nil
     R.log("hop",{status=reason})
@@ -36228,46 +36405,70 @@ local function lookup()
     if type(text)~="string" or #text>1024*1024 then return nil end
     return R.choose(decode(text).data,game.JobId,R.recent)
 end
-function R.hopAttempt(ticket)
+function R.hopAttempt(ticket,reason)
+    reason=reason or "sparse"
     local queue=queue_on_teleport or queueonteleport
     if type(queue)~="function" or type(readfile)~="function" then return R.hopFail("queue unavailable") end
-    local ok,src=pcall(readfile,"v5_record.lua")
-    if not ok or type(src)~="string" or src:sub(1,22)~="-- ROC local record v1" or not src:find("-- ROC recording end",1,true) then
-        return R.hopFail("need v5_record.lua")
+    local src
+    for _,path in ipairs({"v5recordautohop","v5recordautohop.lua","v5_record.lua"}) do
+        local ok,body=pcall(readfile,path)
+        if ok and type(body)=="string" and body:match("^%-%- ROC local record v2\r?\n")
+            and body:match("%-%- ROC recording end%s*$") then src=body break end
     end
+    if not src then return R.hopFail("need v5recordautohop") end
     local target=lookup()
     if R.hopping~=ticket then return end
     if not target then return R.hopFail("no open server") end
-    if not R.canLeave() then return R.hopFail("cancelled") end
+    if not R.canLeave(reason) then return R.hopFail("cancelled") end
     for _,id in ipairs({game.JobId,target}) do
         if not table.find(R.recent,id) then table.insert(R.recent,id) end
     end
     while #R.recent>6 do table.remove(R.recent,1) end
-    R.cooldown=os.time()+150
-    R.log("hop",{status="leaving",count=#Players:GetPlayers(),step=R.step})
+    -- Only the target job may consume this leg. A cancelled/failed hop
+    -- leaves the current round alive and does not advance the 2+2 schedule.
+    local count=R.live and R.played and not R.beast and R.seconds>=5
+    R.transfer={target=target,expires=os.time()+180,step=count and (R.step+1)%4 or R.step,
+        chain=reason=="waiting" and R.chain+1 or 0,reason=reason}
+    R.log("hop",{status="leaving",reason=reason,count=#Players:GetPlayers(),step=R.step,
+        nextStep=R.transfer.step,phase=R.phase,seconds=round(R.seconds),counts=R.counts})
     if not R.flush() or not R.save() then return R.hopFail("save failed") end
-    if R.hopping~=ticket or not R.canLeave() then return R.hopFail("cancelled") end
+    if R.hopping~=ticket then return end
+    if not R.canLeave(reason) then return R.hopFail("cancelled") end
     if not R.queued then
         local guard=("if not game:IsLoaded() then game.Loaded:Wait() end\nif game.PlaceId~=%d then return end\n"):format(game.PlaceId)
         if queue(guard..src)==false then return R.hopFail("queue failed") end
         R.queued=true
     end
-    if R.hopping~=ticket or not R.canLeave() then return R.hopFail("cancelled") end
+    if R.hopping~=ticket then return end
+    if not R.canLeave(reason) then return R.hopFail("cancelled") end
     R.departing=true
     R.hopState="teleporting"
     teleport:TeleportToPlaceInstance(game.PlaceId,target,LocalPlayer)
 end
 function R.checkHop(now)
-    local ready=R.sparse(now,#Players:GetPlayers())
-    if not R.lowSince and not R.hopping then R.hopState=nil R.failures=0 end
+    local sparse=R.sparse(now,#Players:GetPlayers())
+    local reason,note
+    if R.hop and not R.paused and not R.closed and not R.beast and R.live then
+        reason,note=R.midRoundReason(now)
+    end
+    if reason~=R.waitReason or R.map~=R.waitMap then
+        R.waitReason,R.waitMap,R.waitSince=reason,R.map,reason and now or nil
+        if reason then R.log("hop",{status="checking",reason=reason,delay=R.waitDelay}) end
+    end
+    R.waitNote=note
     if R.hopping then
         if now-R.hopping>35 then R.hopFail("timeout") end
         return
     end
-    if not ready or not R.canLeave() then return end
+    if not reason and not sparse then
+        if now>=(R.retryHopAt or 0) then R.hopState=nil R.failures=0 end
+        return
+    end
+    if sparse then reason="sparse" end
+    if not R.canLeave(reason) then return end
     R.hopping,R.hopState=now,"searching"
     task.spawn(function()
-        local ok=pcall(R.hopAttempt,now)
+        local ok=pcall(R.hopAttempt,now,reason)
         if not ok and R.hopping==now then R.hopFail("hop failed") end
     end)
 end
@@ -36313,7 +36514,7 @@ local pause=label(9,84,52,29,"Pause",function() R.pauseRequest=true end)
 local mark=label(65,84,52,29,"Mark",function() R.mark=true end)
 local cut=label(121,84,46,29,"Split",function() R.cut=true end)
 local auto=label(171,84,50,29,"2+2",function() R.auto=not R.auto R.log("rotation",{enabled=R.auto}) end)
-local hop=label(225,84,50,29,"Hop",function() R.hop=not R.hop R.lowSince=nil R.log("autohop",{enabled=R.hop}) end)
+local hop=label(225,84,50,29,"Hop",function() R.hop=not R.hop R.lowSince,R.waitReason,R.waitSince=nil,nil,nil R.log("autohop",{enabled=R.hop}) end)
 local fold
 fold=label(249,4,26,22,"-",function()
     R.small=not R.small
@@ -36336,14 +36537,15 @@ TrackConnection(UserInputService.InputChanged:Connect(function(i)
 end))
 function R.display()
     local bad=not R.storage or R.diskError or R.saveError
-    local mode=R.mode=="beast" and "BEAST" or R.mode:upper()
+    local mode=R.phase=="playing" and R.mode:upper() or R.phase:upper()
     header.Text=("ROC  /  %s     %s     #%03d"):format(bad and "ERR" or R.paused and "PAUSE" or "REC",mode,R.serial)
     header.TextColor3=bad and RED or R.paused and YELLOW or Color3.fromRGB(103,237,198)
     info.Text=("Next   %s %d/2    •    %d KB    •    lost %d    err %d"):format(R.plan(R.step),R.step%2+1,
         math.floor((R.bytes+R.pending)/1024),R.dropped,R.errors)
-    local countdown=R.lowSince and ("low pop  "..math.max(0,math.ceil(math.max(R.lowSince+R.hopDelay,R.nextHop)-time())).."s")
+    local countdown=not R.live and R.lowSince and ("low pop  "..math.max(0,math.ceil(math.max(R.lowSince+R.hopDelay,R.nextHop)-time())).."s")
+    if R.waitSince then countdown=R.waitReason.."  "..math.max(0,math.ceil(R.waitSince+R.waitDelay-time())).."s" end
     detail.Text=not R.storage and R.status or bad and "save failed • retrying" or
-        ((countdown and (R.hopState or countdown) or R.defer or R.path or "").."   "..(R.marked or ""))
+        ((R.hop and (R.hopState or countdown or R.waitNote) or R.defer or R.path or "").."   "..(R.marked or ""))
     pause.Text=R.paused and "Start" or "Pause"
     auto.TextColor3=R.auto and GREEN or Theme.SubText
     hop.TextColor3=R.hop and GREEN or Theme.SubText
@@ -36354,7 +36556,7 @@ function R.tick(now)
         R.pauseRequest=nil
         if not R.paused then R.log("pause",{}) R.flush() R.save() end
         R.paused=not R.paused
-        R.lowSince,R.restored=nil,nil
+        R.lowSince,R.restored,R.waitReason,R.waitSince,R.still=nil,nil,nil,nil,weak()
         if not R.paused then R.tracks={} R.split("resume") end
     end
     if R.paused then
@@ -36362,7 +36564,8 @@ function R.tick(now)
         if R.pending>0 and now>=(R.retry or 0) then R.flush() end
         return
     end
-    if R.mark then R.mark=nil R.log("marker",{mode=R.mode}) R.marked="marked "..R.seq R.markTime=now R.flush() end
+    local marked=R.mark
+    if R.mark then R.mark=nil R.log("marker",{mode=R.mode}) R.marked="marked "..R.seq R.markTime=now end
     if R.markTime and now-R.markTime>4 then R.marked=nil end
     if (not R.path or R.cut or now-R.opened>=R.period or R.bytes+R.pending>R.limit-65536) and now>=(R.retry or 0) then
         if R.split(R.cut and "manual" or "rotate") then R.cut=nil else R.retry=now+4 end
@@ -36371,7 +36574,8 @@ function R.tick(now)
         R.cycleAt=now+0.75
         local active=CB.PlayerRepValue({"GameActive","GameActiveBool","RoundActive"},"boolean")
         local map=GetCurrentMap()
-        R.update(now,map,active~=false and FH.MatchOn(),FH.AmBeast(),FH.ActiveSurvivor(LocalPlayer))
+        local on=active==true or (active==nil and FH.MatchOn())
+        R.update(now,map,on,FH.AmBeast(),on and FH.ActiveSurvivor(LocalPlayer))
         R.checkHop(now)
     end
     local events=DG.Events
@@ -36392,15 +36596,16 @@ function R.tick(now)
         R.healthAt,R.maxTick,R.maxInterval=now+10,0,0
     end
     if now>=(R.traceAt or 0) then
-        R.traceAt=now+(R.live and (now<(R.fastUntil or 0) and 0.092 or 0.185) or 1.5)
+        local fast=now<(R.fastUntil or 0)
+        R.traceAt=now+(R.live and (fast and 0.092 or 0.185) or (fast and 0.2 or 0.4))
         R.traceAll(now)
     end
     if now>=(R.frameAt or 0) then
-        R.frameAt=now+(R.live and (R.beast and 0.16 or 0.21) or 1.5)
+        R.frameAt=now+(R.live and (R.beast and 0.16 or 0.21) or 0.55)
         if not pcall(R.frame,now) then R.errors+=1 R.log("error",{at="frame"}) end
         if not pcall(R.survey,now) then R.errors+=1 R.log("error",{at="geometry"}) end
     end
-    if now>=(R.retry or 0) and (R.pending>=32768 or now-R.saveAt>=4) then R.flush() end
+    if now>=(R.retry or 0) and (marked or R.pending>=32768 or now-R.saveAt>=4) then R.flush() end
     if now>=(R.checkpointAt or 0) then R.checkpointAt=now+15 R.save() end
 end
 function R.close()
@@ -36419,7 +36624,7 @@ task.spawn(function()
         R.maxInterval=math.max(R.maxInterval or 0,now-(R.previous or now))
         R.previous=now
         if now>=(R.uiAt or 0) then R.uiAt=now+0.5 pcall(R.display) end
-        task.wait(R.live and 0.045 or 0.25)
+        task.wait(R.live and 0.045 or 0.1)
     end
 end)
 end)()

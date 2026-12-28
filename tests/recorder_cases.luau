@@ -114,7 +114,7 @@ local function checkRecorder()
         assert(place==10 and p==LocalPlayer and id=="server-good" and R.pending==0)
         sent+=1
     end
-    disk["v5_record.lua"]="-- ROC local record v1\n-- ROC recording end"
+    disk["v5_record.lua"]="-- ROC local record v2\n-- ROC recording end"
     local joining=true
     request=function()
         if joining then list={LocalPlayer,mate,mate2} end
@@ -168,10 +168,54 @@ local function checkRecorder()
     R.frame(clock)
     assert(R.lastSeen.me.role=="survivor")
     FH.True=function(p,k)return p==LocalPlayer and k==FH.BEASTN end
+    R.live=true FH.InLobby=none
     Cmd.chase={target=mate,phase="rope",capture=true}
     R.frame(clock)
     local snapshot=encoded[tostring(serial)].d
     assert(snapshot.hunt.phase=="rope" and snapshot.hunt.target=="P1")
+    local map=node({Name="Mall",Parent=Workspace})
+    local active,beast,escaped,seconds=false,false,false,200
+    local otherRoot=node({Position=vec(0,0,0)})
+    mate.Character=node({FindFirstChild=function()return otherRoot end})
+    GetCurrentMap=function()return map end
+    FH.InLobby=function(pos)return pos==root.Position end
+    FH.MatchOn=yes
+    FH.AmBeast=function()return beast end
+    FH.ActiveSurvivor=function(p)return p==mate or active end
+    FH.True=function(p,k)return p==LocalPlayer and (k==FH.BEASTN and beast or k==FH.ESC and escaped) end
+    FH.Stat=function(p,k)
+        if k==FH.HP then return {Value=(p==mate or active) and 100 or 0} end
+        if k==FH.BEASTN then return {Value=beast} end
+    end
+    CB.PlayerRepValue=function(names)
+        if names[1]=="GameActive" then return true end
+        if names[1]=="GameTimer" then return seconds end
+        if names[1]=="ComputersLeft" then return 3 end
+    end
+    clock+=400
+    R.beast,R.live,R.map,R.phase,R.played,R.escaped,R.missing=false,true,map,"waiting",false,false,nil
+    R.waitReason,R.waitSince,R.waitMap="waiting",clock-11,map
+    assert(not R.canLeave("waiting"))
+    clock+=1
+    assert(R.canLeave("waiting") and R.trace(LocalPlayer,clock)[16]=="lobby" and R.trace(mate,clock)[16]=="map")
+    seconds=40 assert(not R.canLeave("waiting"))
+    seconds=200 R.chain=2 assert(not R.canLeave("waiting"))
+    R.chain=0 active=true assert(not R.canLeave("waiting"))
+    active=false beast=true assert(not R.canLeave("waiting"))
+    beast=false R.beast=true assert(not R.canLeave("waiting"))
+    R.beast=false R.played=true R.phase="eliminated"
+    assert(R.midRoundReason(clock)=="eliminated")
+    R.escaped=true R.phase="escaped" R.still={}
+    for i=1,60 do clock+=1 assert(not R.midRoundReason(clock)) end
+    clock+=1 assert(R.midRoundReason(clock)=="idle-after-escape")
+    otherRoot.Position=vec(10,0,0)
+    assert(not R.midRoundReason(clock))
+    R.played,R.escaped,R.phase=false,false,"waiting"
+    R.hopping=clock R.recent={}
+    request=function() beast=true return {StatusCode=200,Body=json(nil,{data=servers})} end
+    R.hopAttempt(clock,"waiting")
+    assert(not R.hopping and sent==1)
+    print("mid-round lobby, separate tracks, near end, hop limit, eliminated, escape idle and late Beast cancellation ok")
     R.close()
     assert(R.closed and R.pending==0)
     print("per-player paths, velocity, reversal, takeoff, landing, discontinuity, streaming gap and Beast frame ok")
