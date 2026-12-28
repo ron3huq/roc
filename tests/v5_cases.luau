@@ -99,6 +99,13 @@ do
         {"đưa thằng bị hit đi bắt đi","capture","him"},{"take the guy you hit to a tube","capture","him"},
         {"then drag her into the pod","capture","him"},{"bring Alex to the pod","capture","alex"},
         {"tie him up","capture","him"},{"hit me","hit","me"},
+        {"could you knock Alex down then put him in a pod","capture","alex"},
+        {"catch Alex and freeze him","capture","alex"},
+        {"chase Alex and hit him","hit","alex"},
+        {"hit Alex then capture Sam","capture","ambiguous"},
+        {"hit Alex and put Sam in a pod","capture","ambiguous"},
+        {"go after Alex then pod him","capture","alex"},
+        {"chase Alex and capture him","capture","alex"},
     }) do
         local action,who=Cmd.gameRequest(sample[1])
         assert(action==sample[2] and who==sample[3] and Cmd.Intent(sample[1])==action,sample[1].." "..tostring(who))
@@ -106,6 +113,11 @@ do
     for _,q in ipairs({"đừng đánh nó","tôi bị đánh","what if you hit him","don't pod him","i hit him"}) do
         assert(not Cmd.Intent(q),q)
     end
+    assert(CB.ChatStyle("Messi, for sure!", "who?")=="Messi for sure")
+    assert(CB.ChatStyle("are you sure?!?", "WHY")=="ARE YOU SURE?")
+    assert(CB.ChatStyle("you're kidding...", "yo")=="you're kidding")
+    assert(not CB.ChatStyle("hey, skip") and not CB.ChatStyle("123456789"))
+    assert(not CB.ChatStyle("click https://example.org") and not CB.ChatStyle("add me on discord"))
     assert(not CB.localLines({lines={"/e dance"}}))
     assert(not CB.localLines({lines={"hello","/cmd"}}))
     assert(CB.localLines({lines={"hey","you good?"}})[2]=="you good?")
@@ -238,7 +250,7 @@ do
         local item={player=q,tok=CB.Token,at=now,mode=CB.Mode,turn=interrupt,
             extra="i get the goals argument",third="but who's creating those chances?"}
         assert(CB.DirectSend(item,"messi tbh",nil,nil,{queue={}}))
-        assert(sent[1]=="messi tbh" and #sent==interrupt)
+        assert(sent[1]=="Messi tbh" and #sent==interrupt)
         assert(CB.localChat.heard[q.UserId].count==interrupt)
         if interrupt>=2 then assert(sent[2]==item.extra) end
         if interrupt==3 then assert(sent[3]==item.third) end
@@ -710,6 +722,9 @@ do
         assert(not Cmd.recentVictim(p))
         locked=false
         assert(Cmd.recentVictim(p)==p and not Cmd.recentVictim({}))
+        down=false
+        assert(Cmd.referenceTarget(p)==p and not Cmd.referenceTarget({}))
+        down=true
         Cmd.lastHit.at-=26
         assert(not Cmd.recentVictim(p))
         local oldExec,oldSpawn=Cmd.Exec,task.spawn
@@ -726,6 +741,82 @@ do
         Cmd.retry.failedAt=os.clock()
         assert(Cmd.Process(p,"try again?") and resumed==1 and not Cmd.retry)
         Cmd.Exec,task.spawn=oldExec,oldSpawn
+        -- Simulate a long chase, target recovery, a missed tether, a lost
+        -- rope and a pod occupied on arrival. No wall-clock sleeps or input.
+        do
+            local prevClock,prevWait,prevClick=os,task.wait,Cmd.Click
+            local clock,legs,swings,binds,trips=10,0,0,0,0
+            os={clock=function()return clock end}
+            task.wait=function(d)
+                clock+=d or 0.05
+                assert(clock<500,"pursuit failed to make progress")
+            end
+            local owner=node({Name="Casey",DisplayName="Casey",UserId=77,Parent=Players})
+            a.Position,b.Position=vec(0,0,0),vec(60,0,0)
+            bound,down,locked,near=false,false,false,false
+            local full=false
+            Cmd.freePod=function(trig) return trig==empty and not full and not locked end
+            Cmd.Click=function()
+                swings+=1
+                down=true
+                assert(Cmd.Process(owner,"capture Alex"))
+                assert(Cmd.chase.capture)
+                assert(Cmd.Process(p,"jump") and Cmd.chase.speaker==owner)
+            end
+            Cmd.bindClick=function()
+                binds+=1
+                if binds==1 then
+                    down=false
+                    b.Position=vec(100,0,0)
+                    return false
+                end
+                bound=true
+                return true
+            end
+            Follow.WalkTo=function(tok,goal,dist,abort,options)
+                assert(tok.ok())
+                if not bound then
+                    legs+=1
+                    clock+=38
+                    a.Position=b.Position-vec(2,0,0)
+                    assert(tok.ok() and abort())
+                else
+                    trips+=1
+                    clock+=42
+                    assert(tok.ok())
+                    if trips==1 then
+                        bound=false
+                        assert(abort())
+                    elseif trips==2 then
+                        full=true
+                        assert(abort())
+                        full=false
+                    else
+                        near=true
+                        a.Position=vec(16,0,0)
+                    end
+                end
+            end
+            VIM={SendKeyEvent=function(_,pressed)
+                if pressed then assert(near and bound) locked=true else released=true end
+            end}
+            Cmd.ActiveId=Cmd.Token
+            Cmd.Hit(owner,"hit Alex and put him in a pod",Cmd.Token,nil,true)
+            assert(locked and swings==2 and trips==3 and legs==2 and binds==3)
+            assert(not Cmd.ActiveId and not Cmd.chase and clock>180)
+            bound,locked,down=false,false,false
+            Cmd.ActiveId=Cmd.Token
+            b.Position=vec(90,0,0)
+            Follow.WalkTo=function(tok)
+                p.Parent=nil
+                assert(not tok.ok())
+            end
+            Cmd.Hit(owner,"hit Alex",Cmd.Token)
+            p.Parent=Players
+            assert(not Cmd.chase and not Cmd.ActiveId)
+            os,task.wait,Cmd.Click=prevClock,prevWait,prevClick
+            print("long pursuit, lost rope, recovery, occupied pod and target departure ok")
+        end
         VIM,Cmd.linked,Cmd.bindClick,Cmd.freePod=oldVIM,oldLinked,oldBind,oldFree
         FH.PodContactReady,AR.PodTriggers,FH.True=oldContact,oldTriggers,oldTrue
         FH.PodRouteGoal,Follow.WalkTo=oldGoal,oldRoute

@@ -30,6 +30,6 @@ while True:
             if i:
                 time.sleep(2 + min(len(part),55)/55 + random.uniform(0,0.95))
             print(part,flush=True)
-        print(f'{generated:.2f}s generation')
+        print(f"{generated:.2f}s | {result.get('source','legacy')} | {result.get('model','')}")
     except OSError as e:
         print('Check Start_AI and Ollama:',e)

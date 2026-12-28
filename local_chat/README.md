@@ -1,12 +1,14 @@
 # ROC Local Chat
 
-Dùng Windows 10/11, Python 3.9 trở lên (khuyên dùng 3.11 hoặc 3.12), Ollama và qwen2.5:3b. Không cần pip hay API key. Bản này không tự tải phần mềm. Nếu thiếu Python, cài từ [Python cho Windows](https://www.python.org/downloads/windows/) và bật Add Python to PATH. Kiểm tra bằng `py -3 --version` hoặc `python --version`.
+Dùng Windows 10/11, Python 3.9 trở lên (khuyên dùng 3.11 hoặc 3.12), Ollama và ít nhất một trong hai model qwen3:4b hoặc qwen2.5:3b. Không cần pip hay API key. Bản này không tự tải phần mềm. Nếu thiếu Python, cài từ [Python cho Windows](https://www.python.org/downloads/windows/) và bật Add Python to PATH. Kiểm tra bằng `py -3 --version` hoặc `python --version`.
 
 ## Cập nhật một lần
 
-1. Dừng server cũ bằng Ctrl+C. Giải nén ZIP vào thư mục đang dùng, thay các file trùng tên và giữ thư mục platform-tools. Dùng v5.lua mới.
+1. Dừng server cũ bằng Ctrl+C. Giải nén toàn bộ ZIP vào thư mục đang dùng, thay các file trùng tên và giữ thư mục platform-tools cùng cổng MuMu đã cấu hình. Cần có dialogue.py và places.json bên cạnh server.py. Dùng v5.lua mới.
 2. Nếu chưa có ADB, tải [Android SDK Platform Tools cho Windows](https://developer.android.com/tools/releases/platform-tools), giải nén và đặt thư mục platform-tools cạnh Start_AI.bat. Chỉ bật ADB nội bộ trên giả lập của bạn. mumu_port.txt mặc định là 16384. Nếu cổng thay đổi, sửa số trong file này. Không cần mở cổng LAN hay bật root.
-3. Nếu thiếu model, chạy `ollama pull qwen2.5:3b` một lần.
+3. Nếu chưa có cả hai model, chạy `ollama pull qwen2.5:3b` một lần.
+
+Khi khởi động, launcher thử qwen3:4b trước nếu đã cài, tắt thinking và thử một câu chào. Nếu lượt thử không dùng được hoặc mất hơn 5 giây sau khi làm nóng model, launcher thử qwen2.5:3b nếu có. Để ưu tiên bản 3B, mở CMD trong thư mục này, nhập `set ROC_MODEL=qwen2.5:3b` rồi chạy Start_AI.bat trong cùng cửa sổ. Dòng ROC dialogue 2 xác nhận đúng phiên bản. Dòng Model cho biết model đã chọn.
 
 ## Mỗi lần dùng
 
@@ -52,10 +54,27 @@ Khi làm Beast, hit có nghĩa đánh người ra lệnh. Dùng hit Alex để c
 
 Trong Try_AI, nhập từng dòng với cùng tên người chơi. Thử lần lượt `Alex: where is cebu?`, `Alex: lol bro`, `Alex: u sounds like a bot`, rồi hỏi thêm một câu. Bot có thể bỏ qua tiếng cười. Sau khi bị chê nói cứng, bot ưu tiên một dòng trong 90 giây với riêng người đó. Chuyển sang Blair để thử cuộc trò chuyện khác.
 
-Trong trận, `hit me then` và `capture me` từ cùng người đang bị đuổi có thể nối thành một yêu cầu. Khi thất bại, người vừa yêu cầu xử lý chính mình có thể nói `try again?` trong 20 giây nếu vẫn cùng nhân vật và bản đồ, chưa có lệnh mới và bot vẫn là Beast. Lệnh hành động do v5 xử lý trực tiếp, không chạy trong Try_AI.
+Trong trận, `hit me then` và `capture me` từ cùng người đang bị đuổi có thể nối thành một yêu cầu. Khi đang là Beast, `hit Alex` kết thúc khi Alex ngã. Thêm `put him in a pod` để bot tiếp tục giam giữ. Khi tuột dây, bot kiểm tra lại mục tiêu và tiếp tục đuổi nếu họ đứng dậy. Nếu không có pod trống, bot chờ và kiểm tra lại. Chạm mốc 35 hay 40 giây không tự hủy cả lệnh. Bot dừng khi được yêu cầu dừng, bị điều khiển thủ công, đổi nhiệm vụ, mất vai trò hoặc mục tiêu, đổi nhân vật hay đổi bản đồ. Thao tác buộc dây cần thấy mục tiêu trên màn hình và môi trường phải hỗ trợ đầu vào. Dùng `stop chasing` để hủy. Khi thất bại, người vừa yêu cầu xử lý chính mình có thể nói `try again?` trong 20 giây nếu vẫn cùng nhân vật và bản đồ, chưa có lệnh mới và bot vẫn là Beast. Lệnh hành động do v5 xử lý trực tiếp, không chạy trong Try_AI.
 
 ## Nhịp hội thoại trong chế độ thường
 
 Bot chờ khoảng 0,9 giây để gộp tin liên tiếp của cùng người chơi. Mỗi lượt có thể im lặng hoặc trả lời từ một đến ba tin. Từ tin thứ hai, bot chờ 2–4 giây và bỏ phần còn lại nếu có người chen lời. Lượt sau chỉ ghi nhớ phần script đã gửi thành công. Độ trễ của Roblox có thể ảnh hưởng thời điểm tin xuất hiện.
 
 Trong Try_AI.bat, thử nhập lần lượt “Alex: where is france?”, “Alex: what do u even know?” và “Alex: ronaldo clears messi in the ucl”. Đây là ba ví dụ dùng quy tắc có sẵn để kiểm tra nhịp một, hai và ba tin. Thử thêm câu mới của bạn để đánh giá Qwen. Dòng thời gian chỉ tính lúc chờ server. [silent] chỉ hiện trong cửa sổ thử.
+
+## Thử bối cảnh
+
+Trong Try_AI, dùng cùng tên người gửi khi thử những câu nối tiếp nhau. Thử xen kẽ Alex và Blair để xem câu trả lời thay đổi theo chuyện từng người vừa nói. Các dòng dưới đây dùng ví dụ trong chat, không gửi vào Roblox.
+
+    Alex: watch this
+    Blair: i'm having a bad day
+    Alex: i fell
+    Blair: i fell
+    Alex: if u could live anywhere where u going
+    Alex: just tell me where
+    Alex: wait u actually believe that or u just talking
+    Alex: do u actually live there
+
+Bộ nhớ từng người nằm trong RAM, tự xóa sau 10 phút không có tin mới khi có người gửi tiếp hoặc khi đổi phiên. Bot chỉ nhận phản hồi về những tin đã gửi ở lần gọi tiếp theo. Tùy Roblox, một tin đã gửi có thể bị lọc. Không đưa thông tin liên hệ vào chat. Khi test, nhãn local chỉ các quy tắc và dữ liệu cục bộ, qwen là câu từ mô hình. Các ví dụ hội thoại định hướng giọng điệu, không huấn luyện lại trọng số Qwen.
+
+Dữ liệu địa lý trong places.json gồm tên, thủ đô và châu lục từ countries-list 3.1.1, kèm giấy phép MIT trong countries-LICENSE.txt. Dữ liệu này không cập nhật trực tiếp. Gõ python -B -m unittest từ thư mục gói để chạy các bài kiểm thử hội thoại với mô hình giả lập.

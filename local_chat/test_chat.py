@@ -23,29 +23,30 @@ class Tests(unittest.TestCase):
         return json.loads(self.calls[-1][-1]['content'])
 
     def test_feedback_sequence(self):
-        self.assertEqual(self.ask("where is paris tango?"),["in france"])
-        self.assertEqual(self.ask("where is cebu?"),["in the philippines"])
+        self.assertEqual(self.ask("where is paris tango?"),["in France"])
+        self.assertEqual(self.ask("where is cebu?"),["in the Philippines"])
         self.assertEqual(self.ask("lol bro"),[])
         self.assertIn("geography",self.ask("u sounds like a bot")[0])
-        self.assertEqual(self.ask("you are not genz"),["what gave it away"])
+        self.assertEqual(self.ask("you are not genz"),["what gave it away?"])
         self.assertIn("bot",self.ask("are u a bot?")[0])
         self.assertFalse(self.calls)
-        self.assertEqual(self.ask("yo / where is cebu? / lol")[0].split()[-1],"philippines")
+        self.assertEqual(self.ask("yo / where is cebu? / lol")[0].split()[-1],"Philippines")
         self.assertEqual(self.ask("u sound like gen z","finally"),["finally"])
 
     def test_adapt_to_feedback(self):
         self.ask("u talk like a bot")
         self.assertEqual(self.ask("what map","airport | i like the layout"),["airport"])
         self.assertIn("one short line",self.context()["guide"])
-        self.assertEqual(self.ask("what map","homestead | better chases",player="2"),["homestead","better chases"])
+        self.assertEqual(self.ask("what map","homestead | better chases",player="2"),["Homestead","better chases"])
         self.assertNotIn("one short line",self.context()["guide"])
         for uid in ("1","2","3","4"):
-            self.assertEqual(self.ask("where is cebu?",player=uid),["in the philippines"])
+            self.assertEqual(self.ask("where is cebu?",player=uid),["in the Philippines"])
 
     def test_interruption(self):
         self.ask("messi or ronaldo?", "messi tbh")
         self.ask("where is cebu?",player="2")
-        self.ask("why tho","his passing")
+        self.assertIn("pass",self.ask("why tho","his passing")[0])
+        self.ask("why do you say Messi though","he can do both")
         self.assertFalse(self.context()["room"])
         self.assertEqual(self.context()["your earlier pick"],"messi")
         self.assertEqual(len(self.ask("nah ur tweaking")),2)
@@ -60,12 +61,13 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.ask("how's it going","pretty good | let's play pictionary"),["pretty good"])
         self.assertEqual(self.ask("wanna play pictionary","pictionary sounds fun"),["pictionary sounds fun"])
         self.assertNotIn("Alex",str(self.calls[-1]))
-        self.assertEqual(self.ask("where is paris"),["in france"])
+        self.assertEqual(self.ask("where is paris"),["in France"])
         self.assertNotIn("france",self.ask("you are not gen z")[0])
 
     def test_topics(self):
-        self.assertEqual(self.ask("messi or ronaldo","messi|how about you?"),['messi','how about you?'])
-        self.ask("why","passing")
+        self.assertEqual(self.ask("messi or ronaldo","messi|how about you?"),['Messi','how about you?'])
+        self.assertIn("pass",self.ask("why","passing")[0])
+        self.ask("what about assists","passing")
         self.assertIn("Messi",self.context()['guide'])
         self.assertEqual(self.calls[-1][-2]['role'],'assistant')
         self.ask("nah","why tho","2")
@@ -78,7 +80,8 @@ class Tests(unittest.TestCase):
         self.assertIn("rescue",self.context()["guide"])
         self.ask("u sound like a wikipedia page","my bad, lecture over")
         self.assertIn("joke",self.context()["guide"])
-        self.ask("where is italy","southern europe")
+        self.assertEqual(self.ask("where is italy","southern europe"),["Europe"])
+        self.ask("when did the game launch","not sure")
         self.assertIn("factual",self.context()["guide"])
         self.assertNotIn("rescue",self.context()["guide"])
         self.ask("my fav map is airport","got it")
@@ -90,10 +93,11 @@ class Tests(unittest.TestCase):
         self.assertIsNone(server.clean("A: yo|B: hey",[]))
 
     def test_tone(self):
-        self.ask('ur trash lol')
+        self.assertIn("scoreboard",self.ask('ur trash lol')[0])
+        self.ask('you suck at this lol')
         self.assertIn("light",self.context()['guide'])
         self.ask('u suck')
-        self.ask('shut up')
+        self.ask("youre trash at this")
         self.assertIn("end the argument",self.context()['guide'])
         self.assertEqual(self.ask('idiot'),[])
         self.ask('sorry')
@@ -120,11 +124,11 @@ class Tests(unittest.TestCase):
         for msg in ("woww", "no", "i see your hard work on your", "ok"):
             self.assertEqual(self.ask(msg),[])
         self.assertEqual(self.ask("tango what do u even know"),["depends","what are you testing me on?"])
-        self.assertEqual(self.ask("i didn't even finish"),["my bad, go on"])
-        self.assertEqual(self.ask("where is france?"),["western europe"])
+        self.assertEqual(self.ask("i didn't even finish"),["my bad go on"])
+        self.assertEqual(self.ask("where is france?"),["western Europe"])
         self.assertEqual(self.ask("u remember shoto?"),["wait","who's that again?"])
         self.assertEqual(self.ask("is blair selfish tango?"),["what did they do?"])
-        self.assertEqual(self.ask("messi or / ronaldo?","messi"),["messi"])
+        self.assertEqual(self.ask("messi or / ronaldo?","messi"),["Messi"])
         self.assertEqual(len(self.ask("ucl has the best teams")),3)
         self.assertFalse(any("tom" in line for line in self.room.sent))
 
@@ -148,7 +152,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.ask("yo","cool beans, let's keep the focus on this game"),[])
         self.assertEqual(self.ask("hi","tom, really?"),[])
         self.assertEqual(self.ask("how does that work?", "each rescue buys time | but someone still has to finish the pc"),
-                         ["each rescue buys time","but someone still has to finish the pc"])
+                         ["each rescue buys time","but someone still has to finish the PC"])
 
     def test_http(self):
         with server.ThreadingHTTPServer(('127.0.0.1',0),server.Handler) as listener, patch.object(server,'generate',return_value="yes"):
@@ -167,10 +171,10 @@ class Tests(unittest.TestCase):
                 listener.shutdown()
 
     def test_screenshots(self):
-        self.assertIn("france",self.ask("where is paris?")[0])
-        self.assertIn("seine",self.ask("place")[0])
+        self.assertIn("France",self.ask("where is paris?")[0])
+        self.assertIn("Seine",self.ask("place")[0])
         self.assertIn("blue",self.ask("red or blue?","red always wins in games")[0])
-        self.assertIn("messi",self.ask("messi or ronaldo?", "nice pick. both are legends")[0])
+        self.assertIn("Messi",self.ask("messi or ronaldo?", "nice pick. both are legends")[0])
         self.assertIsNone(self.ask("yo bro", "ryan: hey man|alex: what's up"))
         self.assertEqual(self.room.source,'fallback/speaker_label')
         self.assertEqual(server.clean("hey man|ryan: hi",[]),["hey man"])
