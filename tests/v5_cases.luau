@@ -19,6 +19,27 @@ CB.bootCheck()
 assert(CB.Active and CB.voice=="male")
 assert(Cmd.Addressed("hello tango") and not Cmd.Addressed("hello tom"))
 assert(CB.ReplyWaitDuration("hi")==3 and CB.ReplyWaitDuration(string.rep("a",100))==5)
+do
+    local other=node({Name="Jamie",DisplayName="Jamie",UserId=928,Parent=Players})
+    local oldOut,prev=CB.Out,CB.DirectReplies
+    CB.Out,CB.DirectReplies={},nil
+    CB.speaker(other).plea=os.clock()
+    CB.OnChat(other,"shut up tango")
+    CB.OnChat(other,"shut up")
+    assert(#CB.Out==1 and CB.Out[1].text:find("favor") and CB.CanSpeak())
+    CB.OnChat(other,"tango how are u")
+    CB.OnChat(other,"tango where are u from")
+    local last=CB.DirectReplies.queue[#CB.DirectReplies.queue]
+    assert(last and last.guard() and last.text:find("private"))
+    assert(CB.Ask({player=other,text="who created u tango"}):find("account or"))
+    assert(CB.Ask({player=other,text="the chat"}):find("custom chat"))
+    CB.OnChat(other,"mute")
+    assert(CB.speaker(other).mute and CB.CanSpeak() and not CB.speaker(p).mute)
+    CB.OnChat(other,"unmute")
+    assert(not CB.speaker(other).mute)
+    CB.Out,CB.DirectReplies=oldOut,prev
+    print("single retort, mute scoped by speaker, creator, recovery after questions ok")
+end
 CB.OnChat(p,"hello tango")
 local first=CB.DirectReplies.queue[1]
 assert(first and first.guard())
@@ -474,6 +495,9 @@ key("Q") assert(mainEmotes()=="Cough,Enrage,Goon,Dance,Fling")
 for i=3,16 do
     key("Q")
     local names=mainEmotes()
+    if i==4 then assert(names:match("^Darken"),names) end
+    if i==5 then assert(names:match("^R Slash"),names) end
+    if i==6 then assert(names:match("^Guitar"),names) end
     if i==3 then assert(names=="Manipulate,Drink,Ey You,Bomb,Painting",names) end
     assert(#names:split(",")==5 and names~=mainNames,names)
 end
@@ -503,6 +527,36 @@ do
         })
     end
     Vector3.new=vec
+    do
+        local function lane(x,dir)
+            return {dir=vec(0,0,dir),side=vec(1,0,0),p=vec(x,6,0),slope=dir*0.45,length=12,width=3}
+        end
+        local up,down=lane(0,1),lane(8,-1)
+        local old=FH.Belts
+        HideState.belts[up]=true
+        FH.Belts=function()return {up,down}end
+        assert(FH.BeltBetween(vec(8,3,-14),vec(8,14,14))==down)
+        assert(not FH.BeltBetween(vec(8,14,14),vec(8,3,-14)))
+        assert(not FH.BeltBetween(vec(0,3,-14),vec(0,14,14)))
+        assert(not FH.BeltBetween(vec(8,35,-14),vec(8,35,14)))
+        assert(not FH.BeltBetween(vec(8,3,-26),vec(8,14,14),5))
+        local entry,twin=FH.BeltEntry(down)
+        assert(twin==up and entry.X==0 and entry.Z< -12)
+        HideState.belts[up]=nil FH.Belts=old
+        local feet,probe,limits,clear=FH.Feet,FH.MotionProfile,FH.NativeJumpLimits,Follow.PlanClear
+        FH.Feet=function()return 0 end
+        FH.NativeJumpLimits=function()return 4,7 end
+        Follow.PlanClear=yes
+        local actor,goal={RootPart={Position=vec(0,0,0)}},vec(3,0,0)
+        for _,case in ipairs({{"stairs",3,false},{"jump",0.7,false},{"jump",2,true,false},{"jump2",5,true,true},{"jump2",9,false}}) do
+            FH.MotionProfile=function()return case[1],case[2] end
+            local allowed,dbl=FH.BeastTakeoff(actor,goal,10)
+            assert(allowed==case[3] and dbl==case[4])
+            assert(not FH.BeastTakeoff(actor,goal,FH.LastJump+0.2))
+        end
+        FH.Feet,FH.MotionProfile,FH.NativeJumpLimits,Follow.PlanClear=feet,probe,limits,clear
+        print("directional escalators, opposite lane entry, separate floor, Beast jump height and cooldown ok")
+    end
     local a,b=node({Position=vec(0,0,0)}),node({Position=vec(14,0,0),AssemblyLinearVelocity=vec(0,0,0),Parent=p})
     local hum=node({Health=100,HipHeight=2})
     LocalPlayer.Character=node({FindFirstChild=function()return a end, FindFirstChildOfClass=function()return hum end})
@@ -1135,6 +1189,42 @@ do
                 if scenario~="blind" and raw()==0.99 and clock-pressed>=9.5 then opened=true end
             end
         end
+        do
+            local backups={}
+            local fake={Done=none,FaceComputer=none,FaceCoHacker=none,ComputerContactClear=yes,
+                ComputerSlotTaken=none,ContactApproachValid=yes,Stat=none,Move=none}
+            for k,v in pairs(fake) do backups[k]=FH[k] FH[k]=v end
+            local oldWait,oldGate=task.wait,Ctl.Gate
+            Ctl.Gate=none
+            local slot=lever(4,node())
+            door.Parent=map
+            slot.Size=vec(4,5,3)
+            local point=FH.KeyboardPoint(slot,vec(0,0,0),0)
+            assert(point.X>2 and point.X<2.5 and point.Z==0)
+            local started=clock
+            a.Position=vec(0,0,0)
+            FH.Move=function(_,_,goal)
+                assert(goal.X<=2.5)
+                a.Position=goal
+                return true
+            end
+            task.wait=function(dt)clock+=dt end
+            FH.Done=function()return clock-started>3.1 end
+            FH.Stat=function(_,k)
+                if k==FH.HACK_EVENT and a.Position.X>=2 then return {Value=slot} end
+                if k==FH.HACK_INPUT then return {Value=pressed~=nil} end
+            end
+            presses,releases=0,0
+            assert(FH.ComputerContact(55,door,slot,none)=="done")
+            assert(presses==1 and releases==1 and not Follow.InputOwner)
+            a.Position=vec(0,0,0)
+            FH.Move=function() a.Position=vec(0,0,math.sin(clock*70)*0.3) return true end
+            started=clock
+            assert(FH.ComputerContact(55,door,slot,none)=="blocked" and clock-started<1.65)
+            for k,v in pairs(backups) do FH[k]=v end
+            task.wait,Ctl.Gate=oldWait,oldGate
+            print("PC edge, acknowledged hold, sideways jitter bounded ok")
+        end
         for _,case in ipairs({"stale","wrong","blind","timeout","normal","interrupt","lost","error"}) do
             scenario=case
             a.Position=vec(0.55,0,0)
@@ -1336,6 +1426,28 @@ do
                 end
                 assert(not saved.ExitTraverse(55,{door=door,stand=tr,center=state.center,triggers={tr}},none))
                 assert(inward and clock-begin<2 and not FH.ExitTraversal)
+                local oldTrue,oldWait,oldApproach=FH.True,task.wait,FH.ApproachClear
+                local holds,moves,arrived=0,0,nil
+                a.Position,begin=vec(1,0,0),clock
+                FH.ApproachClear=yes
+                FH.True=function(_,k)return k==FH.ESC and arrived and clock-arrived>=0.62 end
+                FH.Move=function(_,_,goal)
+                    if goal==a.Position then
+                        holds+=1
+                        assert(a.Position.X>state.center.X)
+                        arrived=clock
+                    else
+                        assert(goal.X>=a.Position.X and goal.X>state.center.X and not arrived)
+                        moves+=1
+                        a.Position=vec(math.min(a.Position.X+0.45,goal.X),0,0)
+                    end
+                    return true
+                end
+                task.wait=function(dt) clock+=dt end
+                assert(saved.ExitTraverse(55,{door=door,stand=tr,center=state.center,triggers={tr}},none))
+                assert(holds==1 and moves>3 and not FH.ExitTraversal)
+                FH.True,task.wait,FH.ApproachClear=oldTrue,oldWait,oldApproach
+                print("continuous ExitDoor entry, delayed escape flag, no backward motion ok")
                 FH.ExitPanelAhead=panel
             end
             do

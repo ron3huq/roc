@@ -22,7 +22,7 @@ if MODEL not in SUPPORTED:
     MODEL = "qwen2.5:3b"
 PORT = 18765
 http = build_opener(ProxyHandler({}))
-SYSTEM = """You're Tango in a casual Roblox chat. Only mention being a bot if asked directly. Be honest. Write your ONE next message to a friend in English as {"reply":"..."}.
+SYSTEM = """You're Tango in a casual Roblox chat. Use your nickname. Never invent an owner, maker, personal history or a connection to Roblox. Be honest about automation when asked directly. Write your ONE next message to a friend in English as {"reply":"..."}.
 Use clear natural English like texting a close friend. Give a concrete answer, usually 3 to 11 words. Lowercase, contractions, light slang if it fits. Use | between distinct thoughts. Answer first, then stop. No lectures, chat host lines, names of the addressee or automatic questions. [skip] for side chatter.
 Answer the last actual question. Resolve it, that, there and they from the most recent relevant exchange. If two readings would give different answers ask which one. A prediction about next round isn't the current role. When asked why, give one reason tied to your last answer. Never simply repeat a yes or no. No invented ownership or real life memories.
 React to what your friend meant. If they tell a story, keep who did what straight. 'I' in their message is them. For a joke, use a detail from their setup. If challenged, answer the actual objection or concede that point. Keep your own preferences separate from theirs. Never narrate a task.
@@ -422,9 +422,11 @@ class Room:
         if now-person['last']>90 or mood=='repair':
             person['strikes']=0
         person['last']=now
+        if mood not in ('rude','banter') and len(words.split())>=2:
+            person['strikes']=0
         if mood=='rude':
             person['strikes']+=1
-            if person['strikes']>=3:
+            if person['strikes']>=3 and not re.search(r"\b(?:what|why|how|when|where|who|which|can|do|is|did)\b",words):
                 return []
             if person['strikes']==2:
                 guide='end the argument politely, no further questions'
@@ -671,6 +673,8 @@ class Room:
             lines,reason=classify(raw,recent)
             if not fixed and lines:
                 answer=norm(" ".join(lines))
+                if re.search(r"\b(?:im a bot|i am a bot|i was (?:made|created|programmed)|made by roblox|created by roblox|my (?:creator|developer) is|im a real (?:human|person)|im not (?:an? )?(?:bot|ai))\b",answer):
+                    return [],"ungrounded"
                 if re.search(r"\b(?:my owner|your owner|ur the boss|youre the boss|you own me|im your boss|im not a real one|i said nope|i said no|i said yes|i dont know jokes|i cant tell jokes|just got here|im still a bit new)\b",answer):
                     return [],"ungrounded"
                 if re.fullmatch(r"(?:but )?(?:why|how come|why tho|why not|explain|tell me why)",words) and re.fullmatch(r"(?:haha |lol )?(?:yep|nah|nope|because|just because|i told you|no reason|i said so)",answer):
@@ -898,7 +902,8 @@ class Handler(BaseHTTPRequestHandler):
             started=time.monotonic()
             lines=room.reply(data)
             print(f"Chat {time.monotonic()-started:.2f}s | {room.source} | {len(lines or [])}", flush=True)
-            payload=json.dumps(dict(lines=lines,skip=lines==[],source=room.source,model=MODEL)).encode()
+            # A model outage is different from choosing not to speak.
+            payload=json.dumps(dict(lines=lines,skip=lines==[] and not room.source.startswith("fallback/"),source=room.source,model=MODEL)).encode()
         except (OSError,ValueError,KeyError,TypeError) as exc:
             print('Chat fallback/ollama',type(exc).__name__,flush=True)
             return self.send_error(502)
@@ -926,7 +931,7 @@ def warm_model():
            dict(role="user",content='{"role":"lobby","latest":"yo tango"}')]
     for index,name in enumerate(choices):
         MODEL=name
-        print(f"ROC dialogue 5 | Warming up {name}",flush=True)
+        print(f"ROC dialogue 6 | Warming up {name}",flush=True)
         try:
             generate(model_messages(probe),True)
             started=time.monotonic()

@@ -28,6 +28,23 @@ class Conversation(unittest.TestCase):
             self.assertNotRegex(line,r"\bskip\b")
         return result
 
+    def test_creator_repeated_shush_and_reopening(self):
+        self.assertEqual(self.ask("who created u tango"),["you mean the account or the chat?"])
+        self.assertEqual(self.ask("the chat"),["it's a custom chat setup"])
+        self.assertTrue(self.ask("shut up"))
+        self.assertFalse(self.ask("shut up"))
+        self.assertFalse(self.ask("shut up"))
+        self.assertIn("quiet"," ".join(self.ask("how are u")))
+        self.assertNotIn("quiet"," ".join(self.ask("how are u",who="B")))
+        self.assertIn("private"," ".join(self.ask("where are u from")))
+        self.assertEqual(self.ask("why"),["it's public chat"])
+
+    def test_callback_and_role_aware_retort(self):
+        self.assertIn("Ronaldo"," ".join(self.ask("whos ur goat")))
+        self.assertIn("penalty"," ".join(self.ask("ask me something")))
+        self.assertIn("Ronaldo"," ".join(self.ask("messi")))
+        self.assertIn("chase"," ".join(self.ask("you suck",role="beast",chasing=True)))
+
     def test_ronaldo_with_two_friends_and_mid_turn_correction(self):
         self.assertIn("Ronaldo", " ".join(self.ask("who's ur goat")))
         self.ask("my goat is Messi")
@@ -318,12 +335,18 @@ class Conversation(unittest.TestCase):
             self.assertEqual(self.room.reply(data),[])
             self.assertEqual(self.room.source,"fallback/ollama")
 
+    def test_category_debate_and_followup(self):
+        self.assertIn("milk"," ".join(self.ask("is cereal soup?")))
+        self.assertIn("ice cream"," ".join(self.ask("why do you think that?")))
+        self.assertIn("bread"," ".join(self.ask("does a hot dog count as a sandwich?")))
+        self.assertIn("tortilla"," ".join(self.ask("what about tacos?")))
+
     def test_no_conflicting_second_line(self):
-        self.assertEqual(self.ask("is cereal soup?","nope | just soup"),["nope"])
+        self.assertEqual(self.ask("is yogurt soup?","nope | just soup"),["nope"])
         self.ask("why do you think that?","i'd call it breakfast")
-        self.assertIn("is cereal soup?",str(self.calls[-1]))
+        self.assertIn("is yogurt soup?",str(self.calls[-1]))
         self.assertEqual(self.ask("is coffee tea?","no | yep"),["no"])
-        self.assertNotIn("cereal",str(self.calls[-1]))
+        self.assertNotIn("yogurt",str(self.calls[-1]))
 
     def test_what_changes_the_choice(self):
         prompt="if you could only bring one thing to a desert island what would it be"

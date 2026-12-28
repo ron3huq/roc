@@ -96,11 +96,10 @@ class Tests(unittest.TestCase):
 
     def test_tone(self):
         self.assertIn("scoreboard",self.ask('ur trash lol')[0])
-        self.ask('you suck at this lol')
-        self.assertIn("light",self.context()['guide'])
-        self.ask('u suck')
-        self.ask("youre trash at this")
-        self.assertIn("end the argument",self.context()['guide'])
+        self.assertIn("coaching",self.ask('you suck at this lol')[0])
+        self.assertEqual(self.room.people['1']['strikes'],0)
+        self.assertIn("coaching",self.ask('u suck')[0])
+        self.assertEqual(self.ask("youre trash at this"),["new material when?"])
         self.assertEqual(self.ask('idiot'),[])
         self.ask('sorry')
         self.assertEqual(self.room.people['1']['strikes'],0)

@@ -4,7 +4,7 @@ Dùng Windows 10/11, Python 3.9 trở lên (khuyên dùng 3.11 hoặc 3.12), Oll
 
 ## Cập nhật một lần
 
-Dialogue 5 thay đổi cả v5.lua, mã Python và trọng số nhận diện phản ứng. Nếu đã cài bản trước, dừng v5 và server cũ, giải nén **toàn bộ ZIP** rồi chạy lại Start_AI.bat và nạp v5.lua mới. Bạn giữ nguyên Ollama, platform-tools và mumu_port.txt.
+Dialogue 6 thay đổi cả v5.lua, mã Python và trọng số nhận diện phản ứng. Nếu đã cài bản trước, dừng v5 và server cũ, giải nén **toàn bộ ZIP** rồi chạy lại Start_AI.bat và nạp v5.lua mới. Bạn giữ nguyên Ollama, platform-tools và mumu_port.txt.
 
 1. Dừng server cũ bằng Ctrl+C. Giải nén toàn bộ ZIP vào thư mục đang dùng, thay các file trùng tên và giữ thư mục platform-tools cùng cổng MuMu đã cấu hình. Giữ tất cả tệp của gói cạnh nhau và nạp lại v5.lua mới. ZIP chỉ chứa mumu_port.example.txt để không ghi đè cổng riêng. Nếu chưa có mumu_port.txt, launcher dùng 16384. Muốn đặt cổng khác thì sao chép tệp mẫu thành mumu_port.txt và sửa số bên trong.
 2. Nếu chưa có ADB, tải [Android SDK Platform Tools cho Windows](https://developer.android.com/tools/releases/platform-tools), giải nén và đặt thư mục platform-tools cạnh Start_AI.bat. Chỉ bật ADB nội bộ trên giả lập của bạn. mumu_port.txt mặc định là 16384. Nếu cổng thay đổi, sửa số trong file này. Không cần mở cổng LAN hay bật root.
@@ -19,7 +19,14 @@ Launcher chỉ dùng các model đã có trên máy. Nếu có bản Qwen3 4B In
 3. Dùng v5.lua trong gói mới. Bấm 5 để bật nếu chưa bật. Cơ chế cũ tự bật sau 45 giây đầu không nhấn bàn phím vẫn hoạt động. Kết nối cần môi trường hỗ trợ gửi HTTP POST tới loopback. Roblox LocalScript thông thường không có hàm request này. Nếu không thấy Chat kèm số giây trên server khi trò chuyện, hãy thử Try_AI trước, kiểm tra chuyển cổng và khả năng HTTP của môi trường. Lệnh hành động và câu hỏi trạng thái trận do v5 xử lý riêng nên không hiện trên server. Lỗi kết nối sẽ dùng thư viện cũ và thử lại sau khoảng 20 giây.
 4. Tắt bot bằng 5. Dừng server bằng Ctrl+C. Để xóa chuyển cổng, thay PORT trong `adb -s 127.0.0.1:PORT reverse --remove tcp:18765` bằng số cổng MuMu đã nhập, sau đó tắt ADB nếu không dùng nữa. Có thể chạy `ollama stop qwen2.5:3b` để nhả bộ nhớ.
 
+## Bản ghi riêng
+
+Để ghi đường đi, dùng **v5_record.lua** thay cho v5.lua. Tệp này có sẵn toàn bộ v5. Xem [GUIDE.md](GUIDE.md) để cài AutoHop, lịch hai ván mỗi chế độ, xem lại chuyển động và gửi đúng tệp. Bản thường không bật ghi hoặc chuyển server.
+
 ## Điều khiển bản 5
+
+- Khi bị bảo im lặng, Tango có thể đáp một câu ngắn theo tình huống. Các lệnh mute và unmute chỉ áp dụng cho người nói. Câu hỏi mới vẫn được xử lý sau một lần cãi nhau.
+- Bảng Effect và Weapon nằm trước Music. Khi tới PC, bot ưu tiên điểm tương tác được chọn và thử đổi góc nếu không tiến tới được. Khi qua ExitDoor, bot nhắm vào bên trong vùng thoát. Beast ưu tiên đi bộ, hạn chế nhảy ở bậc thấp, kiểm tra hướng thang cuốn nếu nhận được dữ liệu hướng chạy của bề mặt.
 
 - Bật chế độ chat bằng phím 5 và AutoFarm bằng phím 0 nếu chúng đang tắt. Khi cả hai bật và không có mục tiêu Follow được chọn thủ công, Beast tự tìm người chơi trong trận. Phím 8 để chọn Follow vẫn là chức năng riêng.
 - Beast hỏi lại khi nghe “free round?” hoặc “is this a free round?”. Chỉ người vừa hỏi mới được chọn bằng “yes pls”, “free round”, “no” hoặc “play normal”. Sau 22 giây không có lựa chọn, bot quay lại chế độ trước câu hỏi. Việc trả lời rõ ràng có thể kích hoạt hành vi của Beast trong ván đó cả khi AutoFarm tắt.
@@ -38,7 +45,7 @@ Launcher chỉ dùng các model đã có trên máy. Nếu có bản Qwen3 4B In
 
 Trước khi vào game, mở Try_AI.bat và gõ `/check`. Bài thử tự chạy 21 lượt giữa Alex và Blair, bỏ thời gian chờ giữa các dòng để dễ đọc. Có 17 mục kiểm tra bằng từ khóa. Những câu còn lại dùng để bạn tự đánh giá cách nói và lập luận. Gõ `/bye` để thoát. Chạy thử tạo phiên nhớ mới.
 
-- `ranker/...` là câu chọn bằng mạng nhỏ đã huấn luyện cho 24 tình huống trò chuyện. Tệp response_weights.json.gz chứa trọng số, không cần cài thêm thư viện.
+- `ranker/...` là câu chọn bằng mạng nhỏ đã huấn luyện cho 27 tình huống trò chuyện. Tệp response_weights.json.gz chứa trọng số, không cần cài thêm thư viện.
 - `local` là câu dựa trên dữ liệu hoặc quy tắc trong máy. Một số sở thích như Haikyuu hay boba dùng để xây dựng nhân vật nhất quán.
 - `qwen` và `qwen/retry` là câu do mô hình ngôn ngữ sinh. Khi câu đầu có vấn đề và còn đủ thời gian, server có thể thử lại một lần. Gói này không thay trọng số Qwen.
 

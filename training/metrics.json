@@ -2,13 +2,13 @@
   "messages": 200000,
   "sessions": 5544,
   "unique_source": 6105,
-  "added": 563,
-  "groups": 4253,
-  "train": 5335,
-  "holdout": 1333,
-  "epochs": 48,
-  "macro_f1": 0.8004,
-  "non_other": 235,
-  "selected": 118,
-  "selected_correct": 117
+  "added": 714,
+  "groups": 4365,
+  "train": 5456,
+  "holdout": 1363,
+  "epochs": 52,
+  "macro_f1": 0.761,
+  "non_other": 256,
+  "selected": 124,
+  "selected_correct": 124
 }

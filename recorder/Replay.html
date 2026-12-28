@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ROC · Phát lại di chuyển</title>
+<style>
+*{box-sizing:border-box}body{font:14px system-ui,sans-serif;margin:0;background:#0a111c;color:#eff4fb}
+main{max-width:1230px;margin:auto;padding:20px}h1{font-size:20px;margin:0 auto 0 0}header,nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{margin-bottom:14px}input,select,button,.upload{font:inherit;accent-color:#5de8c2}button,select,.upload{color:inherit;background:#1d3047;padding:9px 12px;border:1px solid #31435a;border-radius:8px;cursor:pointer;max-width:100%}
+button:hover,select:hover{background:#31435a}.upload{background:#68ecc6;color:#03291e;font-weight:650}#files{display:none}small,#stats,#hint{color:#afc2d9}article{display:grid;grid-template-columns:minmax(0,1fr) 284px;gap:12px;margin:14px 0}
+canvas,aside{background:#101c2c;border:1px solid #293b51;border-radius:12px;min-width:0}canvas{width:100%;height:clamp(380px,65vh,760px);display:block}aside{display:flex;flex-direction:column;overflow:hidden;height:clamp(380px,65vh,760px)}
+#stats{padding:16px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid #34475e}#events{padding:8px;overflow-y:auto}#events button{width:100%;text-align:left;font-size:12px;margin-bottom:4px;border:0;background:#19293c}#events button:hover{background:#34475e}
+#time{flex:auto;min-width:160px}output{font-variant-numeric:tabular-nums}#hint{margin-top:12px}b{color:#65eac9}em{color:#ff9a8d;font-style:normal}label{cursor:pointer}#part{max-width:45vw} @media(max-width:740px){article{grid-template-columns:1fr}aside{height:260px}main{padding:10px}#part{max-width:100%}}
+</style>
+<main><header><h1>ROC <b> / </b> Phát lại di chuyển</h1><small>Đọc tại máy · không tải lên mạng</small><label class="upload">Mở bản ghi<input type="file" id="files" accept=".jsonl,.txt" multiple></label></header>
+<nav><select id="part" aria-label="Tệp"><option>Chọn part_*.jsonl</option></select>
+<select id="who" aria-label="Người chơi"><option>me</option></select>
+<select id="scale" aria-label="Phạm vi"><option value="44">Gần</option><option selected value="110">Khu vực</option><option value="280">Rộng</option><option value="640">Toàn cảnh</option></select>
+<label><input type="checkbox" id="level" checked>Cùng tầng</label>
+<label><input type="checkbox" id="terrain" checked>Vật cản</label>
+<label><input type="checkbox" id="all">Cả vệt đường</label></nav>
+<article><canvas id="map"></canvas><aside><div id="stats">Chọn tệp hoặc kéo thả vào đây. Có thể mở nhiều tệp rồi chọn từng phần.</div><div id="events"></div></aside></article>
+<footer><button id="play">Phát</button><button id="back">−1s</button><button id="next">+1s</button><input id="time" type="range" min="0" max="0" step="0.01" value="0" aria-label="Thời gian"><output id="clock">0 s</output><select id="rate" aria-label="Tốc độ"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select></footer>
+<div id="hint"><b>● me</b> · <em>● Beast</em> · ● Survivor · nét đứt là hướng bot muốn đi · mũi tên là hướng nhìn · ô vuông là điểm nhảy</div></main>
+<script>
+"use strict";
+const el=id=>document.getElementById(id), cv=el("map"), ctx=cv.getContext("2d");
+let session,files=[],playing=false,stamp=0,requestId=0;
+function parse(text){
+ const tracks=new Map(),geo=[],land=[],events=[],frames=[],paths=[];
+ let header,errors=0,end=0;
+ for(const line of text.split(/\r?\n/)){
+  if(!line.trim())continue;
+  try{
+   const row=JSON.parse(line),{t,k,d}=row;
+   if(!Number.isFinite(t))throw Error();
+   if(k==="header"){header=row;continue}
+   end=Math.max(t,end);
+   if(k==="tracks"){
+    for(const r of d){
+     if(!Array.isArray(r)||r.length<15||!r.slice(2,11).every(Number.isFinite))continue;
+     if(!tracks.has(r[0]))tracks.set(r[0],[]);
+     tracks.get(r[0]).push({t,id:r[0],role:r[1],p:r.slice(2,5),look:r.slice(8,11),speed:r[12],state:r[11],act:r[14]})
+    }
+   }else if(k==="geometry"&&Array.isArray(d))geo.push(row);
+   else if(k==="landmarks"&&Array.isArray(d))land.push(row);
+   else if(k==="frame")frames.push(row);
+   else if(k==="decision"&&d.k==="route")paths.push(row);
+   else if(k==="decision"&&["hack","exit","escalator","beast-jump"].includes(d.k))events.push([t,d.k+" · "+d.v]);
+   else if(k==="motion"&&["takeoff","discontinuity","reverse","land"].includes(d.act))events.push([t,d.who+" · "+d.act,d.who]);
+   else if(["stall","change","marker","error","switch","gap","action","end","start","hop"].includes(k))
+    events.push([t,[k,d.who,d.act,d.field,d.value,d.reason,d.to,d.at,d.status].filter(x=>x!==undefined).join(" ")]);
+  }catch{errors++}
+ }
+ if(!header||header.schema!==1)throw Error("Tệp thiếu phần đầu ROC");
+ return {tracks,geo,land,events,frames,paths,header,errors,end:Math.max(header.t,end)};
+}
+function at(list,t){let a=0,b=list.length;while(a<b){let m=(a+b)>>1;if(list[m].t<=t)a=m+1;else b=m}return a-1}
+function seek(t){el("time").value=t;draw()}
+function toggle(on){playing=on;el("play").textContent=on?"Dừng":"Phát";stamp=performance.now()}
+function events(){
+ const out=el("events");out.replaceChildren();
+ for(const [t,txt,who] of session.events){
+  if(who&&who!==el("who").value)continue;
+  let b=document.createElement("button");b.textContent=(t-session.header.t).toFixed(1)+"s   "+txt;
+  b.onclick=()=>{toggle(false);seek(t-1)};out.append(b)
+ }
+}
+async function openPart(){
+ const id=++requestId;toggle(false);
+ try{
+  let f=files[+el("part").value];if(!f||f.size>8*1024*1024)throw Error("Chọn một tệp part_*.jsonl");
+  const s=parse(await f.text());if(id!==requestId)return;session=s;
+  const prev=el("who").value;el("who").replaceChildren();
+  for(const [key,list] of s.tracks)el("who").add(new Option(key+" · "+list[0].role,key));
+  if(s.tracks.has(prev))el("who").value=prev;
+  el("time").min=s.header.t;el("time").max=s.end;events();seek(s.header.t)
+ }catch(e){session=null;el("stats").textContent=e.message;el("events").replaceChildren();draw()}
+}
+function choose(list){
+ files=Array.from(list).filter(f=>/\.jsonl$/i.test(f.name)).sort((a,b)=>a.name.localeCompare(b.name));
+ el("part").replaceChildren();files.forEach((f,i)=>el("part").add(new Option(f.name,i)));openPart()
+}
+function draw(){
+ const w=cv.clientWidth,h=cv.clientHeight,dpr=Math.min(devicePixelRatio||1,2);
+ cv.width=w*dpr;cv.height=h*dpr;ctx.scale(dpr,dpr);
+ ctx.font="12px system-ui";ctx.fillStyle="#adc2dc";
+ if(!session){ctx.fillText("Mở tệp JSONL để xem đường chạy",20,32);return}
+ const s=session,t=+el("time").value,key=el("who").value,list=s.tracks.get(key)||[],i=at(list,t),obj=list[i]||list[0];
+ el("clock").textContent=(t-s.header.t).toFixed(1)+" / "+(s.end-s.header.t).toFixed(1)+" s";
+ if(!obj){el("stats").textContent="Phần này không có tọa độ";return}
+ const [x,y,z]=obj.p, zoom=Math.min(w,h)/+el("scale").value;
+ const X=n=>w/2+(n-x)*zoom,Z=n=>h/2+(n-z)*zoom,visible=(p,dy=7)=>p&&(!el("level").checked||Math.abs(y-p[1])<dy);
+ function line(a,b,c,l=1){ctx.beginPath();ctx.moveTo(X(a[0]),Z(a[2]));ctx.lineTo(X(b[0]),Z(b[2]));ctx.lineWidth=l;ctx.strokeStyle=c;ctx.stroke()}
+ for(let j=-40;j<41;j++){let u=Math.floor(x/10)*10+j*10,v=Math.floor(z/10)*10+j*10;line([u,0,z-700],[u,0,z+700],"#17293b");line([x-700,0,v],[x+700,0,v],"#17293b")}
+ if(el("terrain").checked){
+  const parts=new Map();
+  for(const row of s.geo){if(row.t>t)break;for(const b of row.d)b.removed?parts.delete(b.id):parts.set(b.id,b)}
+  for(const b of parts.values()){
+   if(!b.sz||!b.look||!visible(b.p,3+b.sz[1]/2+Math.abs(b.look[1])*b.sz[2]/2))continue;
+   ctx.save();ctx.translate(X(b.p[0]),Z(b.p[2]));ctx.rotate(Math.atan2(b.look[0],-b.look[2]));
+   const a=b.sz[0]*zoom,c=b.sz[2]*zoom;ctx.fillStyle=b.kind==="door"?"#b6814d":b.kind==="belt"?"#426499":"#7181984f";
+   ctx.fillRect(-a/2,-c/2,a,c);ctx.restore()
+  }
+ }
+ const marks=s.land[at(s.land,t)]?.d||[];
+ for(const m of marks){const p=m.p||m.slots?.[0];if(!visible(p))continue;
+  ctx.fillStyle=m.done?"#818ba4":m.open?"#59dfb5":"#f0cc81";ctx.fillText(m.kind,X(p[0]),Z(p[2]));
+  if(m.dir)line(p,[p[0]+m.dir[0]*5,0,p[2]+m.dir[2]*5],"#cfcaff",2)
+ }
+ const f=s.frames[at(s.frames,t)]?.d,route=s.paths[at(s.paths,t)],points=route&&t-route.t<6?route.d.v.pts:[];
+ ctx.setLineDash([4,5]);
+ for(let j=1;j<points.length;j++)if(visible(points[j]))line(points[j-1],points[j],"#dfacff",2);
+ if(f?.nav?.aim&&f.nav.p)line(f.nav.p,f.nav.aim,"#ffca66",2);
+ ctx.setLineDash([]);
+ for(const [id,arr] of s.tracks){
+  const last=at(arr,t);if(last<0)continue;
+  const item=arr[last],p=item.p;
+  const color=id==="me"?"#66f5c6":item.role==="beast"?"#ff827d":item.role==="survivor"?"#94caff":"#8d96ac";
+  for(let j=last;j>0;j--){
+   const u=arr[j],v=arr[j-1];if(!el("all").checked&&t-u.t>12)break;
+   if(!visible(u.p)||!visible(v.p)||u.t-v.t>0.8||["discontinuity","start"].includes(u.act))continue;
+   line(u.p,v.p,color,id===key?2.8:1.2);
+   if(u.act==="takeoff"){ctx.fillStyle=color;ctx.fillRect(X(u.p[0])-3,Z(u.p[2])-3,6,6)}
+  }
+  if(t-item.t>0.85||!visible(p))continue;
+  line(p,[p[0]+item.look[0]*3,0,p[2]+item.look[2]*3],color,2);
+  ctx.fillStyle=color;ctx.beginPath();ctx.arc(X(p[0]),Z(p[2]),id===key?6:4,0,2*Math.PI);ctx.fill();ctx.fillText(id,X(p[0])+8,Z(p[2])-6)
+ }
+ el("stats").textContent=[(s.header.map||"Lobby")+" · #"+s.header.serial+" · "+(f?.mode||s.header.mode),
+  (i<0||t-obj.t>0.85?"Mất dấu · ":obj.id+" · "+obj.role+" · "+obj.speed+" stud/s · ")+obj.state,
+  "X Y Z    "+obj.p.join("   "),"Bot   "+(f?.hunt?.phase||f?.nav?.walk?.mode||f?.nav?.owner||"–"),
+  "Tệp lỗi "+s.errors+" dòng · mốc "+t.toFixed(2)+"s"].join("\n")
+}
+el("files").onchange=e=>choose(e.target.files);
+document.ondragover=e=>e.preventDefault();document.ondrop=e=>{e.preventDefault();choose(e.dataTransfer.files)};
+el("part").onchange=openPart;
+el("who").onchange=()=>{if(session){events();draw()}};
+for(const id of ["time","level","scale","terrain","all"])el(id).oninput=draw;
+el("back").onclick=()=>seek(+el("time").value-1);el("next").onclick=()=>seek(+el("time").value+1);
+el("play").onclick=()=>{if(session){if(+el("time").value>=session.end)seek(session.header.t);toggle(!playing)}};
+function loop(now){if(playing&&session&&now-stamp>32){seek(+el("time").value+(now-stamp)*0.001*+el("rate").value);stamp=now;if(+el("time").value>=session.end-0.01)toggle(false)}requestAnimationFrame(loop)}
+window.onresize=draw;draw();requestAnimationFrame(loop);
+</script></html>

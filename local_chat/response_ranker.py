@@ -9,6 +9,10 @@ from functools import lru_cache
 # Each action offers several short, reviewed reactions. No raw training text can
 # reach the game. The network can decline to choose and leave the turn to Qwen.
 ACTIONS = {
+    "clutch_save": ("i got you", "we take those", "anytime"),
+    "close_loss": ("that one hurts", "how close did you get?", "one more try?"),
+    "smalltalk": ("what song are you overplaying rn?", "what game got you into Roblox?", "what's your go to comfort show?"),
+
     "whiff": ("the air had it coming", "ok that one was rough", "you saw nothing"),
     "throw": ("we get another shot", "it happens | run it back?", "we've all done it"),
     "close_call": ("how did you get out?", "how close was the hammer?", "that was tight"),
@@ -93,6 +97,10 @@ def choose(text, recent, mood, joined, model=None):
     # A semantic guard prevents an unfamiliar question being mistaken for a
     # confession or an actual command. The anchors alone never choose an act.
     anchors={
+        "clutch_save":r"save|rescue|got me out|getting me out",
+        "close_loss":r"nearly|almost|lost|so close|one step away",
+        "smalltalk":r"bored|talk|chat|topic|conversation|ask me",
+
         "whiff":r"missed|whiffed|aim|hit air|swung at air|hit the wall|swing and a miss",
         "throw":r"sold|choked|threw|fumbled","close_call":r"close|barely|nearly|almost",
         "door":r"door|slam|slammed", "brb":r"brb|afk|sec|second|minute|right back",
@@ -111,6 +119,12 @@ def choose(text, recent, mood, joined, model=None):
         "back":r"back|returned","playtime":r"long|rounds|time|playing"
     }
     if not re.search(r"\b(?:"+anchors[label]+r")\b",text):
+        return None
+    if label=="clutch_save" and not re.fullmatch(r"(?:(?:nice|great|clean|huge|clutch|crazy|insane|what a) (?:save|rescue)|(?:ty|thx|thanks) for (?:(?:that|the) (?:save|rescue)|getting me out)|that (?:save|rescue) was (?:clutch|crazy)|you got me out (?:just in time|last second))",text):
+        return None
+    if label=="close_loss" and not re.fullmatch(r"(?:(?:i |we )?(?:nearly|almost) (?:won|escaped|made it out|got out|got a win)|(?:i was|we were) (?:so close|one step away) (?:to|from) (?:winning|escaping)|(?:i|we) lost (?:right )?at the exit)",text):
+        return None
+    if label=="smalltalk" and not re.fullmatch(r"(?:(?:i am |im |im getting )?(?:kinda |so |really )?bored(?: here| as hell)?|(?:anyone |do (?:u|you) )?wanna (?:talk|chat)(?: about something)?|lets (?:talk|chat)(?: about something(?: else)?)?|(?:pick|give me) a topic|ask me something(?: random)?|start a conversation)",text):
         return None
     if label=="whiff" and not re.fullmatch(r"(?:(?:you|u) (?:just )?(?:missed|whiffed|hit air|swung at air|hit the wall)(?: me| twice| again| that swing| that one| by a mile| point blank)*|nice aim|swing and a miss)",text):
         return None
@@ -146,15 +160,17 @@ def choose(text, recent, mood, joined, model=None):
         return None
     if label=="outfit" and not re.search(r"\b(?:my|im|changing|swapping|rate)\b",text):
         return None
-    if label=="homework" and "due" in text:
+    if label=="homework" and re.search(r"\b(?:due|done|finished|completed)\b",text):
         return None
     if label=="camp" and re.search(r"\b(?:im|i am|i was)\b",text):
+        return None
+    if label=="food_combo" and re.search(r"\b(?:nice|good|great|close) try\b",text):
         return None
     if label=="food_combo" and not re.search(r"\b(?:add|dip|mix|put|try)\b",text):
         return None
     if label=="trade" and not re.search(r"\b(?:anyone|anybody|trading|trade me|looking for|want|wanna|do you|do u|will you|will u)\b",text):
         return None
-    if label not in ("playtime","rematch","trade","outfit") and re.search(r"^(?:what|how|are|can|do|is|did|should) ",text):
+    if label not in ("playtime","rematch","trade","outfit","smalltalk","clutch_save") and re.search(r"^(?:what|how|are|can|do|is|did|should) ",text):
         return None
     seen={normalize(s) for s in recent}
     options=ACTIONS[label]

@@ -260,12 +260,125 @@ JOKES = (
 WHY = r"(?:why|how come|why tho|why is that|why not|but why|wdym|explain|give me a reason|what makes you say that)"
 
 
+# Separate category questions from literal food combinations and recipe requests.
+# A reason belongs to the answer actually delivered to this speaker.
+CATEGORIES=(
+    (r"cereal(?: with milk| in milk)? (?:count as )?(?:a )?soup", "nah | milk in a bowl doesn't make it soup",
+     "otherwise my melted ice cream counts too", "cold soup is real | i'm questioning the milk part"),
+    (r"(?:a )?hot ?dog (?:count as )?(?:a )?sandwich", "yeah | a sub still counts when the bread's connected",
+     "it's filling in sliced bread | the hinge doesn't change that", "ok but a taco uses a tortilla"),
+    (r"(?:a )?tomato (?:count as )?(?:a )?(?:fruit|vegetable|veggie)", "fruit in biology class | veggie in the kitchen",
+     "the flower turns into the fruit and the seeds grow inside it", None),
+    (r"(?:a )?strawberry (?:count as )?(?:a )?berry", "not botanically | bananas count though",
+     "a strawberry grows from several ovaries in one flower", None),
+    (r"water wet", "i'd say it makes things wet",
+     "i use wet for something with liquid on it", "fair if you're counting one drop touching another"),
+)
+
+
+def category(w,last):
+    for pattern,answer,reason,counter in CATEGORIES:
+        if re.fullmatch(r"(?:is |would you call |do you consider |does )"+pattern,w):
+            return answer
+        if last and last in (d.key(answer.split(" | ")[-1]), d.key(answer)):
+            if re.fullmatch(r"(?:but )?why(?: not| do you think (?:so|that)| is that| though)?|explain(?: that)?|how come|wdym",w):
+                return reason
+            if counter and re.search(r"\b(?:cold soup|gazpacho|tacos?|drops?)\b",w):
+                if "milk" in answer and ("gazpacho" in w or "cold soup" in w): return counter
+                if "bread" in answer and "taco" in w: return counter
+                if "wet" in answer and "drop" in w: return counter
+    return None
+
+
+def banter(words,person,data,previous,intervening):
+    """Use only this speaker's delivered setup for a callback."""
+    w=short(words)
+    last=d.key(intervening or (previous[-1] if previous else ""))
+    prior=[d.key(msg) for role,msg in list(person["turns"])[-6:] if role=="user"]
+    beast=data["role"]=="beast"
+    response=category(w,last)
+    if response: return response
+    if w in ("hey","hi","yo","oyo") and any("shut up" in m for m in prior):
+        return "oh now i can talk?"
+    if re.fullmatch(r"who (?:made|created|built|programmed|coded|owns|designed) you(?: then)?|whos your (?:owner|creator|maker|developer)|who made your account",w):
+        return "you mean the account or the chat?" if "account or" not in last else "i don't have a name for you"
+    if "account or the chat" in last:
+        if w in ("the account","account","your account","both"):
+            return "i go by Tango | keeping the account stuff private"
+        if w in ("the chat","chat","your chat","the ai","ai"):
+            return "it's a custom chat setup"
+    if re.fullmatch(r"(?:where (?:are )?you from|what country (?:are )?you from|where do you live|where you live|where you at irl)(?: irl)?",w):
+        return "keeping that one private" if "rather keep" in last else "i'd rather keep that private"
+    if w in ("why","why not","how come") and "private" in last:
+        return "it's public chat"
+    if re.fullmatch(r"(?:how (?:are )?you(?: doing| feeling)?|hru|how have you been|how was your day|how you been)(?: today)?",w):
+        if any("shut up" in m for m in prior):
+            return "good | thought i was supposed to be quiet tho"
+        if last in ("im good how about you","how about you","how about yours"):
+            return "still good lol"
+        return "i'm good | how about you?" if "day" not in w else "pretty chill | how about yours?"
+    if last in ("how about you","how about yours","im good how about you","hows yours going"):
+        if w in ("bad","terrible","not good","rough","not great","kinda bad","pretty bad","could be better"):
+            return "what happened?"
+        if w in ("good","pretty good","im good","great","im good too","good too"):
+            return "anything fun happen today?" if any("day" in m for m in prior) else "you playing another round?"
+    if w in ("shut up","be quiet","shush","stop talking","keep quiet","shut it"):
+        if any(m in ("shut up","shush","quiet","be quiet","stop talking") for m in prior):
+            return "[skip]"
+        if any("beg" in m or "free me" in m for m in prior):
+            return "weren't you just asking me for a favor?"
+        if last.endswith("what happened") or prior and re.search(r"\b(?:what|why|how|who|where|when)\b",prior[-1]):
+            return "you literally just asked me"
+        return "you know you can mute me right?"
+    if w in ("you suck","you suck at this","youre trash at this","you are trash","youre trash","your trash","youre so bad","youre useless","youre a noob","youre so bad at this game","you are so bad","trash","noob","idiot"):
+        if person["strikes"]>=2:
+            return "new material when?"
+        if re.search(r"\b(?:lol|lmao|jk)\b",words) and "trash" in w:
+            return "save the review for the scoreboard"
+        if any("carried" in m or "nice save" in m for m in prior):
+            return "that was a fast change of heart"
+        if beast and any("free me" in m or "save me" in m for m in prior):
+            return "and yet you're the one in the tube" if data.get("speakerCaptured") else "so much for asking nicely"
+        return "you got time to type a whole review mid chase?" if beast and data.get("chasing") else "you coaching or just watching?"
+    if w in ("you talk too much","you yap too much","stop yapping","yapper","youre yapping","youre a yapper"):
+        return "you keep asking follow ups" if len(prior)>=2 else "i'll give you the short version next time"
+    if w in ("i beg you","im begging you","pretty please","please im begging","please man","please just this once"):
+        if beast and (data.get("speakerCaptured") or "open the pod" in last or "teammate" in last):
+            return "i can give them space to get you"
+        if "free round" in last:
+            return "so you want a free round?"
+        return "what are you asking for?"
+    if w in ("youre mean","you are mean","thats mean","that was mean","not funny","that hurt"):
+        return "my bad | too far"
+    if w in ("you wish","in your dreams","keep dreaming") and ("aim" in last or beast and data.get("chasing")):
+        return "keep typing then"
+    if w in ("im bored","im so bored","ask me something","pick a topic","wanna chat","lets talk","what should we talk about"):
+        recent=" ".join(prior[-3:]+[last])
+        if re.search(r"\b(?:ronaldo|messi|goat|football)\b",recent):
+            return "last minute penalty | who are you giving it to?"
+        if re.search(r"\b(?:music|paramore|song|album)\b",recent):
+            return "what song are you skipping every time?"
+        if re.search(r"\b(?:map|airport|mall|homestead)\b",recent):
+            return "which map are you instantly voting against?"
+    if last=="who are you giving it to":
+        if w in ("me","myself","i would","i got this"): return "ok i respect the confidence"
+        if w in ("messi","leo","lionel messi"): return "fair | i'm still handing it to Ronaldo"
+        if w in ("ronaldo","cr7","cristiano"): return "yeah i'm not taking that ball off him"
+    if w in ("wbu","hbu","what about you","and you"):
+        if "game got you into" in last: return "i'd pick a classic obby"
+        if "song" in last: return "Hard Times by Paramore"
+        if "map" in last: return "i'd skip the mall | those escalators get me every time"
+    return None
+
+
 def situated(words, person, data, previous, mood, intervening):
     if mood in ("hurt","reported","repair"):
         return None
     w=short(words)
     last=d.key(intervening) if intervening else d.key(previous[-1]) if previous else ""
     role=data["role"]
+    response=banter(words,person,data,previous,intervening)
+    if response: return response
     if data.get("captured") is True and role=="survivor":
         if re.fullmatch(r"(?:are )?you (?:stuck|in (?:a |the )?(?:pod|tube)|frozen|captured)|do you need (?:help|a save)|need a save",w):
             return "yeah i'm in a pod"
