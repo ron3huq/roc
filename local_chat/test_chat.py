@@ -28,7 +28,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.ask("lol bro"),[])
         self.assertIn("geography",self.ask("u sounds like a bot")[0])
         self.assertEqual(self.ask("you are not genz"),["what gave it away?"])
-        self.assertIn("bot",self.ask("are u a bot?")[0])
+        self.assertEqual(self.ask("are u a bot?"),["i'm Tango and i use AI"])
         self.assertFalse(self.calls)
         self.assertEqual(self.ask("yo / where is cebu? / lol")[0].split()[-1],"Philippines")
         self.assertEqual(self.ask("u sound like gen z","finally"),["finally"])

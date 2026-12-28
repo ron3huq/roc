@@ -105,7 +105,7 @@ VIEWS = {
     "game": ("Minecraft", "i like building stuff with friends", "you start with a house and end up building a whole town"),
     "map": ("Homestead", "i like chasing people around the barn", "there's more than one way to lose the beast"),
 }
-TITLES = ("Tokyo", "Karasuno", "Nekoma", "Kenma", "Haikyuu", "Tsukishima", "Ushijima", "Coco", "Remember Me", "Paramore", "Hard Times", "Messi",
+TITLES = ("FPS", "DNA", "ATP", "pH", "PC", "PCs", "Runner", "AI", "Earth", "Old Quarter", "Louvre", "Bernabeu", "UK", "Tokyo", "Karasuno", "Nekoma", "Kenma", "Haikyuu", "Tsukishima", "Ushijima", "Coco", "Remember Me", "Paramore", "Hard Times", "Messi",
           "Ronaldo", "Cristiano", "Juventus", "Moon", "Sun", "After Laughter", "Riot", "Sporting CP", "Sporting", "United", "CR7", "World Cup", "Misery Business", "Neymar", "Croatia", "Barcelona", "Seine", "Cebu", "Visayas", "La Paz", "The Hague",
           "Tango", "Roblox", "Minecraft", "Valorant", "Fortnite", "Homestead", "UCL", "PC", "FTF", "NBA", "PCs",
           "Flee the Facility", "Rocket League", "Naruto", "One Piece", "Attack on Titan", "Death Note", "Shippuden", "Luffy", "Goku", "Dragon Ball", "Shoto", "Spotify", "Madrid", "Real Madrid", "Barca", "Barça", "Bachira", "Blue Lock", "Jujutsu Kaisen", "Gojo", "Eren", "Levi", "Hinata", "Kageyama", "Bokuto", "Demon Slayer", "Bleach", "FIFA")
@@ -119,14 +119,135 @@ RISK = re.compile(r"(?:https?[:/]|www\.|@|[\w-]+\.(?:com|net|org|gg|io|me|xyz|co
 
 
 NOTES=read_notes()
+NOTES.update({
+    "latency": ("it's the delay between sending something and getting a response", "high ping can make a hit show up late"),
+    "ping": ("it's the time a message takes to reach the server and come back", "lower ping usually means faster feedback"),
+    "fps": ("frames per second | how often the picture updates", "low fps looks choppy even if your ping is fine"),
+    "gravity": ("it's what pulls masses toward each other", "it's why the Moon stays in orbit"),
+    "light year": ("the distance light travels in one year", "light from four light years away takes four years to arrive"),
+    "photosynthesis": ("plants use light to turn water and carbon dioxide into sugars", "they also release oxygen"),
+    "solar eclipse": ("the Moon blocks our view of the Sun", "it has to pass between Earth and the Sun"),
+    "lunar eclipse": ("the Moon moves through Earth's shadow", "sunlight through our atmosphere can make it look red"),
+    "tides": ("the Moon's gravity is the main reason oceans have tides", "the Sun affects them too"),
+    "plate tectonics": ("Earth's outer shell is split into slowly moving plates", "when they slip past each other you can get earthquakes"),
+    "inflation": ("prices rise overall so the same money buys less", "one expensive item alone doesn't mean inflation"),
+    "opportunity cost": ("it's the best thing you give up by choosing something else", "chasing one player means giving up time to check the PCs"),
+    "confirmation bias": ("you notice evidence you agree with and overlook the rest", "like calling a map cursed and only remembering the losses"),
+    "straw man": ("arguing against a weaker version of what someone said", "liking Ronaldo doesn't mean i think Messi is bad"),
+    "correlation": ("two things tend to change together", "it doesn't prove one caused the other"),
+    "probability": ("how likely something is to happen", "two heads in a row is one chance in four with a fair coin"),
+    "offside": ("being ahead of the ball and second last opponent isn't enough on its own", "you also have to get involved in the play"),
+    "hat trick": ("three goals by one player in a match", "they don't have to be consecutive"),
+    "extra time": ("extra play to break a tie in some knockout games", "stoppage time is different | that covers time lost during play"),
+    "metaphor": ("describing something as something else", "saying the lobby is a ghost town"),
+    "sarcasm": ("saying something you don't really mean to make a point", "like saying nice aim after i hit the wall"),
+    "machine learning": ("software learns patterns from examples", "like recognizing what a message means even with a typo"),
+    "overfitting": ("a model learns the practice questions too well and struggles with new ones", "that's why you test on different examples"),
+    "the greenhouse effect": ("gases in the atmosphere slow the loss of heat to space", "more carbon dioxide strengthens that effect"),
+    "rainbow": ("light bends and reflects inside water droplets", "different colors bend by different amounts"),
+    # Short explanations and one concrete follow-up. Keep the game-specific
+    # examples separate from any assertion about the state of the live match.
+    "dna": ("it stores genetic instructions in living things", "the letters stand for deoxyribonucleic acid"),
+    "cell": ("the basic living unit of an organism", "a red blood cell carries oxygen around your body"),
+    "genes": ("sections of DNA that help make a working product like a protein", "some help determine the color of your eyes"),
+    "mitochondria": ("parts of cells that turn energy from food into ATP", "your muscles use ATP to contract"),
+    "osmosis": ("water moving across a selective membrane toward the more concentrated side", "it's why a raisin swells up in water"),
+    "respiration": ("cells release energy from nutrients to make ATP", "plants do it too even at night"),
+    "ecosystem": ("living things and their surroundings interacting", "even a small pond has one"),
+    "food chain": ("it shows how energy passes from one organism to another", "grass feeds rabbits and rabbits feed foxes"),
+    "natural selection": ("inherited traits can spread if they help organisms leave more offspring", "better camouflage can help a moth avoid birds"),
+    "biodiversity": ("the variety of living things in an area", "a reef has everything from tiny algae to sharks"),
+    "atom": ("the smallest unit of an element that keeps its chemical identity", "its nucleus is tiny compared to the whole atom"),
+    "molecule": ("a group of atoms bonded together as one unit", "water has two hydrogen atoms and one oxygen atom"),
+    "element": ("a substance made of one kind of atom", "gold and oxygen are both elements"),
+    "isotopes": ("atoms of the same element with different numbers of neutrons", "they have the same number of protons"),
+    "ion": ("an atom or group of atoms with a net electric charge", "losing an electron makes a neutral atom positive"),
+    "chemical reaction": ("atoms get rearranged into new substances", "iron turning into rust is one"),
+    "ph": ("a scale for how acidic or basic a solution is", "lemon juice has a lower pH than water"),
+    "catalyst": ("it speeds up a reaction without being used up overall", "it offers a path that takes less energy to start"),
+    "periodic table": ("it orders elements by their number of protons", "elements in one column often behave alike"),
+    "evaporation": ("liquid turns into gas at the surface", "a puddle can dry up without ever boiling"),
+    "density": ("mass divided by volume", "ice floats because it's less dense than liquid water"),
+    "inertia": ("things keep moving at the same velocity unless a net force acts", "you feel it when a bus stops and you lean forward"),
+    "momentum": ("mass times velocity", "at the same speed a truck has more momentum than a bike"),
+    "velocity": ("speed with a direction", "turning a corner changes your velocity even at the same speed"),
+    "acceleration": ("how quickly velocity changes", "slowing down counts too"),
+    "friction": ("it resists sliding between surfaces", "you need it to push off when you sprint"),
+    "kinetic energy": ("energy something has because it's moving", "double the speed and you get four times the energy for the same mass"),
+    "potential energy": ("stored energy due to position or arrangement", "stretching a spring stores energy"),
+    "electric current": ("how much electric charge flows past a point per second", "it's measured in amps"),
+    "voltage": ("the difference in electric potential between two points", "a volt is one joule per coulomb"),
+    "refraction": ("light can change direction when it enters another material", "that's why a straw looks bent in water"),
+    "sound": ("a vibration that travels through matter", "there's no sound in a vacuum"),
+    "blue sky": ("air scatters blue light more than red light", "at sunset light travels through more air so more blue scatters away"),
+    "algebra": ("using symbols to describe relationships between numbers", "if twice a number is ten then the number is five"),
+    "prime numbers": ("whole numbers above one with exactly two positive factors", "two is the only even prime"),
+    "pythagorean theorem": ("in a right triangle the squared legs add up to the squared hypotenuse", "legs of three and four give a hypotenuse of five"),
+    "pi": ("a circle's circumference divided by its diameter", "it stays the same for every circle"),
+    "derivative": ("how fast a function changes at a point", "the derivative of position over time is velocity"),
+    "integral": ("a way to add up tiny contributions", "integrating speed over time gives distance traveled"),
+    "fraction": ("one number divided by another nonzero number", "three slices out of eight is three eighths"),
+    "percentage": ("a share measured out of a hundred", "twenty five percent is a quarter"),
+    "mean": ("add the values and divide by how many there are", "one huge score can pull the mean way up"),
+    "median": ("the middle value once you sort the numbers", "with an even count take the mean of the middle two"),
+    "mode": ("the most common value in a set", "you can have more than one mode"),
+    "standard deviation": ("a measure of how spread out values are around the mean", "if every score is the same it's zero"),
+    "compound interest": ("you earn interest on earlier interest too", "the amount you earn can grow even if the rate stays the same"),
+    "budget": ("a plan for what comes in and what you spend", "i'd set aside the essentials first"),
+    "active recall": ("try answering from memory before checking your notes", "close the book and explain it in your own words"),
+    "spaced repetition": ("review things again after increasing gaps", "try tomorrow then a few days later then next week"),
+    "procrastination": ("putting off a task even when the delay could hurt you", "try opening the assignment and doing just the first question"),
+    "burnout": ("long periods of stress can leave you exhausted and detached", "even things you usually enjoy can start to feel like work"),
+    "empathy": ("understanding how something feels from someone else's side", "ask what happened before deciding someone threw the round"),
+    "fallacy": ("a flaw in how an argument is put together", "everyone agreeing doesn't prove a claim"),
+    "opinion": ("a personal judgment or preference", "i'd pick Ronaldo | you can pick someone else"),
+    "lag": ("the game responds later than you expect", "if everyone freezes but your camera moves it might be the connection"),
+    "cooldown": ("the wait before you can use a skill again", "use Runner too early and you might need it around the next corner"),
+    "hitbox": ("the region a game uses to check if something was hit", "it doesn't always line up perfectly with the model"),
+    "kiting": ("keeping someone chasing you while staying out of reach", "a long chase buys your team time to hack"),
+    "camping": ("staying in one spot to guard it or wait for someone", "if the beast won't leave a pod the others can work on PCs"),
+    "mass vs weight": ("mass measures inertia | weight is the pull of gravity on that mass", "your mass stays the same on the Moon but you weigh less"),
+    "speed vs velocity": ("speed says how fast | velocity includes direction", "you can keep the same speed while turning and still change velocity"),
+    "mean vs median": ("the mean averages all the values | the median takes the middle after sorting", "one extreme score can move the mean a lot more than the median"),
+    "atom vs molecule": ("an atom is one unit of an element | a molecule has atoms bonded together", "a water molecule contains three atoms"),
+    "heat vs temperature": ("heat is energy transferred because of a temperature difference", "two cups of water can have the same temperature but different amounts of thermal energy"),
+    "ping vs fps": ("ping measures network delay | FPS measures how often the screen updates", "your camera can move smoothly while everyone else freezes"),
+    "water cycle": ("water moves between the ground and the atmosphere", "water evaporates then condenses into clouds and falls as rain or snow"),
+    "clutch": ("pulling off a play when the pressure is on", "like getting the last save and both escaping"),
+    "free round": ("the beast lets survivors finish and escape", "ask first before assuming it's free"),
+    "runner": ("a short speed boost for the beast", "use it on a clear stretch since you can't jump during it"),
+    "skill check": ("a timing prompt while you hack", "a miss can give away which PC you're on"),
+})
 
+
+
+ALIASES={
+    "gene":"genes","mitochondrion":"mitochondria","cellular respiration":"respiration",
+    "natural selection in biology":"natural selection","electricity current":"electric current",
+    "average":"mean","arithmetic mean":"mean","percent":"percentage","pythagoras theorem":"pythagorean theorem",
+    "maths":"studying mathematics","arithmetic average":"mean",
+    "the runner perk":"runner","runner perk":"runner","lag in games":"lag","hit boxes":"hitbox",
+    "active recall method":"active recall","spaced practice":"spaced repetition",
+}
 
 def lookup(words):
-    query=re.fullmatch(r"(?:(?:can|could) (?:u|you) )?(?:explain|tell me about|what is|what are|whats|how does|how do) (?:an? )?(.+?)(?: work| please| pls)?",words)
+    w=re.sub(r"^(?:(?:yo|bro|hey|wait|so|ok|and|tango|btw) )+","",words)
+    w=re.sub(r"(?: please| pls| again| in simple terms| simply| in simple words| for me| like im five| in ftf)+$","",w)
+    contrast=re.fullmatch(r"(?:what(?:s| is) the difference between )?([a-z ]+?) (?:vs|versus|and) ([a-z ]+)",w)
+    if contrast and ("difference between" in w or " vs " in w or " versus " in w):
+        for a,b in (contrast.groups(),contrast.groups()[::-1]):
+            if a+" vs "+b in NOTES:
+                return a+" vs "+b
+    if w in ("why is the sky blue","why does the sky look blue","why is sky blue"):
+        return "blue sky"
+    query=re.fullmatch(r"(?:(?:can|could|would) (?:u|you) )?(?:explain|define|tell me about|what is|what are|whats|how does|how do|what about|how about|do (?:u|you) know what) (?:an? )?(.+?)(?: works?| is| does)?",w)
+    if not query:
+        query=re.fullmatch(r"(?:what does |whats )?(.+?) (?:mean|means|meaning|do)",w)
     if not query:
         return None
     topic=query[1]
-    for name in (topic,topic+"s","the "+topic):
+    for term in (topic,topic+"s","the "+topic,topic.removeprefix("the "),topic.removesuffix("s")):
+        name=ALIASES.get(term,term)
         if name in NOTES:
             return name
     return None
@@ -140,8 +261,9 @@ def style(line, original):
     contractions = {"im":"i'm","youre":"you're","ive":"i've","youve":"you've","theyre":"they're","thats":"that's",
                     "whats":"what's","whos":"who's","wheres":"where's","isnt":"isn't","wasnt":"wasn't","dont":"don't",
                     "arent":"aren't","wouldnt":"wouldn't","couldnt":"couldn't","shouldnt":"shouldn't","doesnt":"doesn't",
-                    "havent":"haven't","didnt":"didn't","cant":"can't","wont":"won't","theres":"there's","lets":"let's"}
+                    "havent":"haven't","didnt":"didn't","cant":"can't","wont":"won't","theres":"there's"}
     line=re.sub(r"\b[a-z]+\b",lambda m:contractions.get(m[0],m[0]),line)
+    line=re.sub(r"^lets ", "let's ", line)
     line=re.sub(r"^id (pick|rather|choose|say|take|go|love|prefer|want|be)\b",r"i'd \1",line)
     question = line.endswith("?")
     line = re.sub(r"(?<![a-z])'|'(?![a-z])", "", line)
@@ -301,7 +423,7 @@ def grounded(words, person, now, recent, role):
     if re.fullmatch(r"(?:(?:what|where)(?:s| is) )?(?:your |the )?(?:best|favorite) hiding (?:spot|place)(?: on this map)?",t):
         return fresh("nice try | i'm not giving that away","somewhere with a window nearby")
     if re.fullmatch(r"(?:are )?you (?:actually |really )?(?:a real person|real|human|a human)(?: bro| fr)?",t):
-        return "nah i'm a bot"
+        return "nah i'm Tango and i use ai"
     if re.fullmatch(r"(?:what|which) (?:anime|show|series) (?:is|was) [a-z]+ from",t):
         series={"goku":"Dragon Ball","vegeta":"Dragon Ball","luffy":"One Piece","naruto":"Naruto","sasuke":"Naruto",
                 "tsukishima":"Haikyuu","kenma":"Haikyuu","kageyama":"Haikyuu","gojo":"Jujutsu Kaisen","levi":"Attack on Titan"}
@@ -338,11 +460,21 @@ def grounded(words, person, now, recent, role):
         return "[skip]"
     if re.fullmatch(r"(?:(?:nah|bro|lol) )?(?:my bad|mb|sorry|i was joking|im joking|just kidding|jk)(?: bro| lol)?", t):
         return fresh("we're good", "all good")
+    if t in ("how do i stop procrastinating","how can i stop procrastinating"):
+        return "give it five minutes | just do the first question"
+    if t in ("how do i study for a test","how should i study","how do i revise","how can i remember what i study"):
+        return "close your notes and quiz yourself | review what you missed tomorrow"
+    if t=="what does dna stand for":
+        return "deoxyribonucleic acid"
+    if t=="what does fps stand for":
+        return "frames per second"
+    if t in ("what does pc stand for","what does pc mean in ftf"):
+        return "personal computer"
     subject=lookup(t)
     if subject:
         return NOTES[subject][0]
     note=person.get("note")
-    if note and now-note[1]<60 and t in ("tell me more","go on","what else","example","give me an example"):
+    if note and now-note[1]<60 and t in ("why","why tho","give an example","any examples","can you give an example","example pls","tell me more","go on","what else","example","give me an example","like what","can you give me an example","how so"):
         return fresh(NOTES[note[0]][1])
     kind = resolve_view(t)
     last = focus(person, now)

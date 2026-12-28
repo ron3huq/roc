@@ -132,7 +132,7 @@ def personal(w, person, now):
         if re.search(r"\b(?:when (?:youre|your|you are) (?:mad|angry)|angry song)\b",w):
             return "Misery Business | volume all the way up"
     if re.fullmatch(r"(?:are )?you (?:a |an )?(?:bot|robot|ai)(?: for real)?",w):
-        return "yeah i'm a bot"
+        return "i'm Tango and i use ai"
     if re.search(r"\b(?:sound|sounds|talk|talks|type|text) like (?:an? )?(?:robot|bot|ai)\b",w) and not person.get("country") and not person.get("place"):
         return "yeah that sounded stiff"
     return None
@@ -238,3 +238,216 @@ def reply(words,person,now,previous,mood):
         return None
     w=short(words)
     return football(w,person,now,previous) or personal(w,person,now) or story(w,person,now)
+
+# Follow-ups are resolved against this speaker's recent *delivered* turns.
+# Do not turn a one-off geography question into a permanent interest.
+CITIES = {
+    "hanoi": ("Hanoi", "Vietnam", "the Old Quarter looks so good at night", "i'd go for the egg coffee"),
+    "paris": ("Paris", "France", "i'd spend all day in the Louvre", "the bakeries alone would get me there"),
+    "cebu": ("Cebu", "the Philippines", "the beaches look unreal", "i'd try the lechon"),
+    "tokyo": ("Tokyo", "Japan", "late night ramen alone is enough for me", "i'd go for the record shops too"),
+    "seoul": ("Seoul", "South Korea", "i'd go for the street food", "especially the tteokbokki"),
+    "london": ("London", "the UK", "i'd go for the football", "imagine catching a derby there"),
+    "madrid": ("Madrid", "Spain", "i'd go straight to the Bernabeu", "you know i'm a Ronaldo fan"),
+}
+JOKES = (
+    ("why did the computer go to the doctor?", "it caught a virus"),
+    ("what do you call a fake noodle?", "an impasta"),
+    ("why did the scarecrow get promoted?", "he was outstanding in his field"),
+    ("what's a skeleton's least favorite room?", "the living room"),
+    ("what do you call a fish with no eyes?", "a fsh"),
+)
+WHY = r"(?:why|how come|why tho|why is that|why not|but why|wdym|explain|give me a reason|what makes you say that)"
+
+
+def situated(words, person, data, previous, mood, intervening):
+    if mood in ("hurt","reported","repair"):
+        return None
+    w=short(words)
+    last=d.key(intervening) if intervening else d.key(previous[-1]) if previous else ""
+    role=data["role"]
+    if data.get("captured") is True and role=="survivor":
+        if re.fullmatch(r"(?:are )?you (?:stuck|in (?:a |the )?(?:pod|tube)|frozen|captured)|do you need (?:help|a save)|need a save",w):
+            return "yeah i'm in a pod"
+        if re.fullmatch(r"should i (?:save you|come get you|finish (?:this|my|the) pc)|(?:save|hack) or (?:save|hack)",w):
+            return "come get me if it's clear"
+    if w in ("do you like music","you like music","you into music"):
+        return "yeah mostly alt rock"
+    shared=re.fullmatch(r"(?:i (?:like|love|listen to)|im into) (rock|alt rock|pop|metal|rap|jazz|paramore|anime|haikyuu|one piece|naruto|bleach)(?: too| as well)?",w)
+    if shared:
+        return {"rock":"i'm more into alt rock","alt rock":"you'd probably like Paramore",
+                "paramore":"Hard Times is my pick","pop":"i lean more toward alt rock",
+                "metal":"i need a good song to get into metal","rap":"i could use some new tracks",
+                "jazz":"i like it when the bass gets a solo","anime":"i'm into sports anime",
+                "haikyuu":"that block against Ushijima still gets me","one piece":"i'm scared to check the episode count",
+                "naruto":"the soundtrack alone is worth it","bleach":"the openings go hard"}[shared[1]]
+    if last=="which ronaldo goal are you picking":
+        if re.search(r"\b(?:bicycle|overhead|juve|juventus)\b",w):
+            return "even the Juve fans clapped for that one"
+        if re.search(r"\b(?:porto|long shot)\b",w):
+            return "from that far out too"
+    if last=="what song have you had on repeat" and w in ("hard times","hard times by paramore"):
+        return "that bass line gets stuck in my head"
+    if re.fullmatch(r"(?:who are you|whats your name|what do i call you|what should i call you)",w):
+        return "call me Tango"
+    if re.fullmatch(r"(?:are )?you (?:a |an )?(?:bot|robot|ai)(?: for real)?",w):
+        return "i'm Tango and i use ai"
+    if re.fullmatch(r"(?:are )?you (?:new|a beginner)(?: here| to (?:this|the game|ftf|this game))?",w):
+        return "i know the basics | what gave me away?"
+    if re.fullmatch(r"(?:you|youre|are you|you are|youll be|you will be) (?:the )?beast next(?: round| game)?",w):
+        return "maybe | we'll see next round"
+    if re.fullmatch(r"(?:you|youre|are you|you are|you got) (?:the |a )?beast(?: now| this round| this time)?",w):
+        return {"beast":"yep | you called it" if any("next round" in x for x in previous[-3:]) else "yep that's me",
+                "lobby":"we're still in the lobby","survivor":"nah i'm a survivor this round"}[role]
+    if w in ("i knew it","i already knew it","told you","called it","i called it") and ("called it" in last or "thats me" in last):
+        return "ok what map are we getting next then?"
+    if re.fullmatch(r"(?:youre |you are |am i |are you |is he |is she )?(?:my |your |the )?(?:boss|owner)(?: here)?",w) or w in ("i own you","im your owner"):
+        return "since when did i sign up for that?"
+    # Distinguish who saved whom and who is taking credit. Never infer a
+    # successful action from an instruction or a third-person quotation.
+    if re.fullmatch(r"(?:youre|you are|you sound like|you talk like) (?:a |an )?(?:bot|robot|ai)|are you (?:a |an )?(?:bot|ai) or (?:a )?(?:person|human)",w):
+        return "i'm Tango and i use AI" if w.startswith(("are ","youre ","you are ")) else None
+    if re.fullmatch(r"(?:(?:ty|thanks|thank you) for (?:saving|getting) me(?: out)?|you (?:just )?(?:saved me|got me out))",w):
+        return "anytime" if "anytime" not in previous[-3:] else "i got you"
+    if re.fullmatch(r"i (?:just )?(?:saved you|got you out)(?: twice| again)?",w):
+        if w.endswith(("twice","again")):
+            return "i'm basically your side quest now"
+        return "ty for coming back"
+    if re.fullmatch(r"i (?:just )?(?:saved everyone|saved the whole team|got everyone out|saved all of you)",w):
+        return "ok you carried that round" if "carried that round" not in last else "save some for us"
+    if re.fullmatch(r"(?:i )?(?:did|hacked|finished) (?:all the|every|all) (?:pcs?|computers?)(?: myself| alone| by myself)?",w):
+        return "you did a whole group project solo"
+    if re.fullmatch(r"i (?:hard )?carried (?:you|this team|that round|the team)",w):
+        return "fine | put me in the backpack"
+    if re.fullmatch(r"(?:you|youre|you are) (?:actually |so |really |the )?(?:best|goated|good|cracked|good at this|carried|clutched|did so good|did great)",w):
+        if any("tell me what" in s or "play are we" in s for s in previous[-2:]):
+            return "wait i thought i sold"
+        if last in ("ty let me have this one","ty i needed that","say that again next round"):
+            return "ok now you're just hyping me up"
+        if w.endswith(("carried","clutched")):
+            return "say that again next round"
+        return "ty let me have this one" if role=="beast" else "ty i needed that"
+    if re.fullmatch(r"(?:can you )?(?:flatter me|hype me up|glaze me|compliment me|say something nice about me)",w):
+        return "you're my first pick for duos" if "first pick" not in last else "ok save some compliments for the rest of us"
+    if re.fullmatch(r"you (?:sold|sold us|threw|did nothing|threw the game|sold the round|sold that round)",w):
+        return "which play are we talking about?" if person["strikes"]<2 else "you gonna tell me what happened?"
+    if re.fullmatch(r"you (?:left me|ditched me|let me die|left me to die|left me in (?:a|the) (?:pod|tube)|never saved me|didnt save me)",w):
+        return "i've got the hammer this round" if role=="beast" else "should i have turned back?"
+    if re.fullmatch(r"you owe me(?: one)?",w):
+        return "fine | next save's on me" if role=="survivor" else "what do i owe you?"
+    if re.fullmatch(r"(?:i )?(?:let you die|left you|left you in (?:a|the) (?:pod|tube))",w):
+        return "bro at least wave on your way past"
+    if w in ("whats brb","brb means what","what does brb mean","what does brb stand for"):
+        return "be right back"
+    if w in ("whats runner","what does runner do","how does runner work","when should i use runner"):
+        return "use it on a straight stretch | you can't jump during the boost"
+    if w in ("why didnt you use runner","why not use runner","why no runner","why didnt you use q"):
+        return "can't jump with it | i'd save it for a clear stretch"
+    if w in ("what are you doing","wyd","what you doing") and role=="beast" and data.get("freeRound") is True:
+        return "letting everyone hack"
+    if re.fullmatch(r"(?:(?:can|could|would) you )?(?:just )?(?:tell|give|send|crack|say|got|know|do you know) (?:me |us )?(?:a |some |any |one |another |a few |two )?(?:good |funny |bad |dad )?jokes?(?: please| pls)?|make me laugh|say something funny",w) or (
+            w in ("another","another one","one more","got another","got any more","again","more","tell me another")
+            and any(last==d.key(part) for joke in JOKES for part in joke)):
+        seen={d.key(msg) for msg in previous}
+        for setup,punch in JOKES:
+            if d.key(setup) not in seen:
+                return setup+" | "+punch
+        return "your turn | make me laugh"
+    for setup,punch in JOKES:
+        if last==d.key(setup) and w in ("why","what","idk","i dont know","tell me","go on","what is it"):
+            return punch
+        if last==d.key(punch) and w in ("bruh","that was bad","corny","thats so bad","that was so bad","thats terrible","thats corny"):
+            return "you asked for a joke | you didn't say a good one"
+    if re.fullmatch(r"(?:you|youre|you are|your) (?:so |too |really )?(?:slow|slow af|slow as hell|too slow to catch me)",w):
+        return "you keep stopping to type though" if role=="beast" else "still fast enough to read that"
+    if re.fullmatch(r"(?:your aim (?:is )?(?:bad|trash|terrible)|you (?:really )?cant aim|you cant even hit me|you missed (?:all|every) (?:your )?(?:hits|swings))",w):
+        return "keep typing | makes it easier to aim" if role=="beast" else "wrong person | i don't have the hammer"
+    if re.fullmatch(r"(?:youre|you are|your|you) (?:so |really |actually )?(?:dumb|stupid|an idiot|a loser|clueless|braindead)",w):
+        return "then tell me what i got wrong" if person["strikes"]<2 else "got anything besides that?"
+    if re.fullmatch(r"(?:you|youre|you are) (?:so )?(?:bad|trash) at (?:chasing|being beast|beast|this game)",w):
+        return "got a tip or just a review?" if person["strikes"]<2 else "ok i heard you the first time"
+    if re.fullmatch(r"(?:your )?(?:ronaldo|cr7) (?:is |was )?(?:washed|overrated|trash|carried|mid)",w):
+        return "which season are we talking about?" if "washed" in w else "overrated how?" if "overrated" in w else "even his Madrid years?"
+    if re.search(r"\b(?:team|everyone|all)\b.*\b(?:likes|picks|prefers|agrees|says)\b.*\bmessi\b",w):
+        return "since when is my pick a group vote?"
+    if re.fullmatch(r"(?:what do you think (?:of|about)|how do you feel about) (?:ronaldo|cr7|cristiano ronaldo)",w):
+        return "he's my pick | i could watch those Madrid goals all day"
+    if re.fullmatch(r"(?:what if |but )?(?:messi|he) (?:won|has|got) (?:a |the )?world cup (?:and|but) (?:ronaldo|cr7) (?:hasnt|didnt|doesnt)",w):
+        return "fair | i still prefer watching Ronaldo"
+    if w in ("why","why tho","explain","like what") and last=="even his madrid years":
+        return "he scored more than a goal a game for Madrid"
+    if re.fullmatch(r"(?:do you know |can you tell me |tell me )?(?:where (?:is )?)(?:the )?[a-z ]{2,42}",w):
+        location=re.sub(r"^(?:do you know |can you tell me |tell me )?where (?:is )?","",w)
+        location=re.sub(r" (?:is|located)$","",location)
+        if location in d.CAPITALS or location in d.COUNTRIES or location in CITIES:
+            if location in CITIES and w not in ("where is paris","where is cebu"):
+                city,country,_,_=CITIES[location]
+                person["country"]=d.CAPITALS.get(location,"PH")
+                person["capital_ref"]=True
+                return city+"'s in "+country
+            if not w.startswith("where is "):
+                return d.geography("where is "+location,person)
+    # Resolve "it" only across related exchanges. A new subject, another
+    # speaker or a game action should break the reference.
+    subject=None
+    history=[d.key(x) for x in data["text"].split(" / ")[:-1]]
+    if not intervening:
+        history=[d.key(x) for _,x in list(person["turns"])[-6:]]+history
+    for line in reversed(history):
+        detail=next((name for name,(_,_,one,two) in CITIES.items() if d.key(one) in line or d.key(two) in line),None)
+        if detail:
+            subject=detail
+            break
+        cities=[key for key in CITIES if re.search(r"\b"+key+r"s?\b",line)]
+        if cities:
+            subject=cities[0] if len(cities)==1 else None
+            break
+        if any(line in (d.key(country), "in "+d.key(country)) for _,country,_,_ in CITIES.values()):
+            continue
+        if not re.fullmatch(r"(?:do you |do u |you |u |would you )?(?:(?:love|like|visit|go to) (?:it|that|there)|why|why tho|really|what country)",line):
+            break
+    question=re.fullmatch(r"(?:(?:do |would )?you (?:love|like|enjoy|visit|go to)|what do you think (?:of|about)) (.+)",w)
+    if question:
+        key=subject if question[1] in ("it","that","there","that city") else question[1]
+        if key in CITIES:
+            city,_,reason,extra=CITIES[key]
+            if any(d.key(reason) in d.key(x) for x in previous[-3:]):
+                if any(d.key(extra) in d.key(x) for x in previous[-3:]):
+                    return "yeah i'd give "+city+" a shot"
+                return "yeah | "+extra
+            return "yeah "+reason if key!="madrid" else reason
+        if question[1] in ("it","that") and not history and not intervening:
+            return "which part?"
+    if subject:
+        city,country,reason,extra=CITIES[subject]
+        if w in ("have you been there","you ever been there","have you ever been there","did you go there","you been there"):
+            return "nah | just going off what i've seen"
+        if re.fullmatch(WHY,w) and d.key(reason) in last:
+            return extra
+        if w in ("which country","what country is that in","where is it","what country"):
+            return country
+        if w in ("really","you sure","are you sure","prove it","source") and country.lower() in last and subject!="cebu":
+            return city+" is the capital of "+country
+    return None
+
+
+def continue_topic(words,person,lines,now,mood):
+    """Occasionally give a regular conversation partner a related opening."""
+    if (not lines or len(lines)!=1 or "?" in lines[0] or mood not in ("chat","win","banter")
+            or now-person.get("asked_at",-1000)<65 or person.get("brief_until",0)>now):
+        return
+    sent=[s for role,s in person["turns"] if role=="assistant"]
+    if len(sent)<2 or any("?" in s for s in sent[-2:]):
+        return
+    w=short(words)
+    if re.fullmatch(r"(?:do )?you (?:like|love) (?:hanoi|paris|tokyo|london|madrid|seoul|cebu)",w):
+        lines.append("what do you like about it?")
+    elif re.fullmatch(r"(?:i love|i like|im into|i listen to|my favorite band is) [a-z ]{2,25}",w):
+        if re.search(r"\b(?:paramore|rock|jazz|rap|pop|metal|band|music|songs|album)\b",w):
+            lines.append("what song have you had on repeat?")
+        elif re.search(r"\b(?:anime|haikyuu|naruto|one piece|bleach)\b",w):
+            lines.append("who's your favorite character?")
+    elif w in ("do you like music","you like music","you into music"):
+        lines.append("what song have you had on repeat?")
+    elif w in ("same","same here","me too","i agree") and re.search(r"\b(?:ronaldo|cr7)\b",d.key(sent[-1])):
+        lines.append("which Ronaldo goal are you picking?")

@@ -19,7 +19,7 @@ class Conversation(unittest.TestCase):
             self.calls.append(messages)
             self.assertIsNotNone(fake, "unexpected Ollama call on "+text)
             return fake
-        data=dict(text=text, player=who, name="Test"+who, role="lobby",
+        data=dict(text=text, player=who, name="Test"+who, role=kw.pop("role","lobby"),
                   nearby=[dict(speaker=tag,text=msg) for tag,msg in rows], **kw)
         result=self.room.reply(data,generate)
         self.assertLessEqual(len(result or []),3)
@@ -94,7 +94,7 @@ class Conversation(unittest.TestCase):
         self.assertIn("Riot",self.ask("which album")[0])
         self.assertIn("Misery Business",self.ask("why that album")[0])
         self.assertNotIn("bot",self.ask("you sound like a bot")[0])
-        self.assertIn("bot",self.ask("are u a bot?")[0])
+        self.assertEqual(self.ask("are u a bot?"),["i'm Tango and i use AI"])
 
     def test_no_scripted_progress_broadcasts(self):
         for message in ("going to the pod now","im heading to the pc","going for the capture","i'm taking you to a pod"):
@@ -270,7 +270,7 @@ class Conversation(unittest.TestCase):
         self.assertIn("freeze"," ".join(self.ask("would u take the risk or finish the last pc")))
 
     def test_local_knowledge(self):
-        self.assertEqual(len(dialogue.NOTES),100)
+        self.assertGreaterEqual(len(dialogue.NOTES),124)
         self.assertIn("gravity",self.ask("what's a black hole")[0])
         self.assertIn("glow",self.ask("tell me more")[0])
         self.assertIn("stressed"," ".join(self.ask("why do cats purr")))
@@ -348,3 +348,89 @@ class Conversation(unittest.TestCase):
         self.assertEqual(self.ask("pick a season"),["weather or a show?"])
         self.assertIn("haven't picked"," ".join(self.ask("why that one")))
         self.assertEqual(self.ask("i meant a season of a show"),["which show?"])
+
+    def test_screenshot_followups_between_two_people(self):
+        self.assertEqual(self.ask("do you know where is hanoi?"),["Hanoi's in Vietnam"])
+        self.assertEqual(self.ask("do u love it?",who="B"),["which part?"])
+        self.ask("where is Paris?",who="B")
+        self.assertIn("Old Quarter",self.ask("do u love it?")[0])
+        self.assertIn("Louvre",self.ask("do you like it?",who="B")[0])
+        self.assertIn("egg coffee",self.ask("why?")[0])
+        self.assertEqual(self.ask("do u love hanoi?")[-1],"what do you like about it?")
+        self.assertNotIn("?"," ".join(self.ask("do you love Tokyo?")))
+        self.assertIn("Old Quarter",self.ask("where is Hanoi / do u love it?",who="C")[0])
+
+    def test_joke_interruption_and_context(self):
+        joke=self.ask("just tell me some jokes",turn=1)
+        self.assertEqual(len(joke),2)
+        self.assertEqual(self.ask("why",heardTurn=1,heardCount=1),[joke[1]])
+        another=self.ask("another one")
+        self.assertEqual(len(another),2)
+        self.assertNotEqual(joke[0],another[0])
+        self.assertIn("good one",self.ask("that was bad")[-1])
+
+    def test_roles_and_timing(self):
+        self.assertIn("next round",self.ask("tango u are beast next")[-1])
+        self.assertIn("called it",self.ask("u are beast now",role="beast")[-1])
+        self.assertIn("map",self.ask("i already knew it",role="beast")[0])
+        self.assertIn("map",self.ask("i already knew it",role="beast",who="B",rows=[("game","yep that's me")])[0])
+        self.assertIn("survivor",self.ask("you beast now?",role="survivor")[0])
+        self.assertIn("pod",self.ask("need a save?",role="survivor",captured=True)[0])
+        self.assertIn("clear",self.ask("should i save u?",role="survivor",captured=True)[0])
+        self.assertIn("jump",self.ask("why didnt u use q",role="beast")[0])
+
+    def test_banter_and_knowledge(self):
+        self.assertIn("stopping to type",self.ask("u r too slow",role="beast")[0])
+        self.assertIn("hammer",self.ask("your aim is trash",role="survivor")[-1])
+        self.assertNotIn("owner"," ".join(self.ask("are you my owner",who="B")))
+        self.assertIn("evidence",self.ask("what is confirmation bias")[0])
+        self.assertIn("losses",self.ask("give me an example")[0])
+        self.assertIn("vote",self.ask("everyone prefers Messi")[0])
+        self.assertIn("Madrid",self.ask("Ronaldo is mid",who="C")[0])
+
+    def test_chat_openings_respect_delivery_and_situation(self):
+        self.ask("do u like music",turn=1)
+        self.assertEqual(len(self.ask("i like rock",heardTurn=1,heardCount=0)),1)
+        self.ask("what song do you like", "Hard Times")
+        self.assertEqual(len(self.ask("i like pop",guiding=True)),1)
+        self.assertIn("repeat?",self.ask("i like rap")[-1])
+        self.assertIn("bass",self.ask("Hard Times")[0])
+        self.assertEqual(len(self.ask("i like metal")),1)
+
+    def test_ranker_new_labels_and_near_misses(self):
+        import response_ranker as net
+        for s,act in (("you hit air","whiff"),("i sold","throw"),("i barely escaped","close_call")):
+            self.assertTrue(self.ask(s,who=act))
+            self.assertEqual(self.room.source,"ranker/"+act)
+        for s in ("you missed my point","brb means what","is my fit ugly","i sold my bike"):
+            self.assertIsNone(net.choose(s,[],"chat",True),s)
+
+    def test_school_life_and_game_explanations(self):
+        prompts=[
+            ("can u explain DNA in simple terms","genetic","acid"),
+            ("what are atoms","element","nucleus"),
+            ("what does pH mean","acidic","lemon"),
+            ("what are prime numbers","factors","even"),
+            ("what is kinetic energy","moving","four times"),
+            ("how does spaced repetition work","gaps","tomorrow"),
+            ("what is the difference between weight and mass","gravity","Moon"),
+            ("speed vs velocity","direction","turning"),
+            ("what's a free round","lets survivors","ask first"),
+        ]
+        for i,(prompt,term,example) in enumerate(prompts):
+            with self.subTest(prompt=prompt):
+                self.assertIn(term," ".join(self.ask(prompt,who=str(i))))
+                self.assertIn(example," ".join(self.ask("give me an example",who=str(i))))
+        self.assertIn("first question",self.ask("how do i stop procrastinating")[-1])
+
+    def test_credit_and_accountability(self):
+        self.assertEqual(self.ask("ty for saving me"),["anytime"])
+        self.assertIn("coming back",self.ask("i saved you")[0])
+        self.assertIn("side quest",self.ask("i saved u twice")[0])
+        self.assertIn("group project",self.ask("i did all the pcs")[0])
+        self.assertIn("carried",self.ask("i just saved everyone")[0])
+        self.assertIn("turn",self.ask("you left me in a pod",role="survivor")[0])
+        self.assertIn("hammer",self.ask("you left me in a pod",role="beast")[0])
+        self.assertIn("first pick",self.ask("hype me up")[0])
+        self.assertIn("which play",self.ask("you sold")[0])
+        self.assertIn("i sold",self.ask("u did so good")[0])

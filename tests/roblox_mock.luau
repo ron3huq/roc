@@ -19,6 +19,8 @@ mt.__mul=function() return node() end
 mt.__add=mt.__mul mt.__sub=mt.__mul mt.__unm=mt.__mul mt.__div=mt.__mul
 game=node() workspace=game.Workspace
 Enum=node() Vector3=node() Vector2=node() local instances={}
+-- Axis fields default to zero on vectors. Keyboard keys still need distinct identities.
+Enum.KeyCode.X=node() Enum.KeyCode.Y=node() Enum.KeyCode.Z=node()
 Instance={new=function(class)
     local instance=node({ClassName=class})
     table.insert(instances,instance)

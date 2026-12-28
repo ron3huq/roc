@@ -29,6 +29,9 @@ import response_ranker as net
 # Broad training annotations on the source only, with separate handwritten
 # utterances for less common intents. Inference does not run these rules.
 CUES={
+    "whiff":r"(?:u|you|bro) (?:just |really |actually )?(?:missed|whiffed|hit air|swung at air|hit the wall)|nice aim|swing and a miss",
+    "throw":r"i (?:just |really )?(?:sold|threw|fumbled|choked) (?:it|that|the|our|this)|my bad i (?:sold|choked|threw)",
+    "close_call":r"(?:he|she|beast|you|u) almost (?:got|caught|hit) me|that was (?:way )?too close|barely (?:got away|made it out|escaped)",
     "door":r"slammed the door on (?:u|ur|your|you)|door in (?:ur|your) face|closed the door on (?:u|you)",
     "brb":r"brb|be right back|give me a sec|one sec|back in a (?:min|minute)|going afk",
     "news":r"guess what|wanna hear|you wont believe|i have news|got some news",
@@ -52,6 +55,9 @@ CUES={
     "back":r"im back|i am back|just got back|i came back|i returned",
 }
 EXTRA={
+    "whiff":"you missed|u missed|you missed again|u missed again|u missed me|you just missed me|nice aim|bro missed|bro missed twice|you missed twice|u missed that swing|you whiffed|u whiffed|you whiffed that|you hit air|u hit air again|you just hit air|you swung at air|u hit the wall|you missed every swing|swing and a miss|you swung at nothing|you missed by a mile|you hit the door instead|bro hit the wall|you missed the easiest hit|u missed that one|how did you miss that|you missed point blank|u just missed me again",
+    "throw":"i sold|i sold that|i sold the game|i sold us|i just sold|i sold the round|i threw|i threw that|i threw the match|i threw the round|i choked|i choked the last pc|i choked that|i fumbled|i fumbled that|i fumbled the save|i sold the save|i sold the last pc|i really sold that|i messed up the save|i choked right at the end|that was on me i sold|my bad i sold|i threw so hard|i choked that rescue|we lost because i sold",
+    "close_call":"you almost got me|u almost got me|u almost hit me|he almost got me|he almost hit me|she almost caught me|that was so close|that was too close|that was way too close|i barely made it out|i barely escaped|i barely got away|that beast almost caught me|you nearly caught me|he nearly got me|u almost caught me|she almost got me|i barely got out|i got away by a hair|almost got caught|that was a close one|i made it out just in time|i almost got hit|i almost got caught|beast almost hit me",
     "news":"guess what|guess what happened|you wont believe this|wanna hear something|i got some news|i have news|do u wanna hear something funny|guess what just happened|guess what happened today|u wont believe what happened|i gotta tell you something|i have something to tell you|can i tell u something|guess what i just found out|you are not gonna believe this|want to hear something crazy|wanna hear a story|i got news for you|can i tell you something funny|guess what i just did|guess what happened to me|youll never guess|wanna know something|you wont believe what i did",
     "door":"i shut the door on you|i closed that door in your face|shut the door on u|i slammed a door in ur face|closed the door right on you|slammed the door on you|closed it in your face|shut it right in your face|i shut the door on u|slammed it on ur face|i closed that door on you|door slam right in your face|i slammed it in your face|i closed the door on u again",
     "brb":"brb|i will be right back|going afk|ill be back in a sec|i gotta go afk|one sec guys|brb my food is here|i need a minute|i gotta go brb|hold on a second|give me a minute|brb grabbing water|im going afk for a minute|be right back guys|just a sec|ill be back in a minute|gimme a second|afk for a bit|back in a minute|hold up brb|brb need water|give me a sec|afk getting dinner|give me two minutes",
@@ -96,6 +102,7 @@ SUPPLEMENT={
 for key,values in SUPPLEMENT.items():
     EXTRA[key]+="|"+values
 EXTRA["other"]+="|the door wont open|open the exit door|i closed the deal|why did you slam the door|guess who|whats the news|brb means what|did you win|we almost won|you won|i didnt win|i would have won|i wish i won|i beat my keyboard|i won nothing|so you are back|come hit me|can you come and hit me|free round|i am back from afk|why are you afk|is she afk|i lost that game|can we win|i need help with the door|he slammed it in your face|who won|what did i win|i didnt do it|you said brb|can i ask a question|did you guess|i cant hear anything|you got news|your record is good|i won but i feel terrible|where were you|how did i do it|i shut the door by mistake"
+EXTRA["other"]+="|get me|come get me|catch me if you can|take me to a pc|i lost you|i got lost|you lead|find a pc for me|i need a computer|i sold my car|i sold my old pc|i sold that item|i sold my hammer|i threw a ball|i miss you|i missed class|you missed my point|you missed the joke|you missed my message|you missed the bus|you missed my question|you missed me yesterday|you missed school|i choked on food|i almost got a win|my friend got hurt|that was close to home|almost got my homework done|the game is too close to call|i am back from school|can u get someone|u r beast next|u r beast now|u were too slow|he said i sold|you dont get it|do u love it|tell me a joke|whats your name|i lost my dog|i missed you too"
 assert set(CUES)==set(net.ACTIONS)
 RULES=[(k,re.compile(r"\b(?:"+v+r")\b")) for k,v in CUES.items()]
 

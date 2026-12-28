@@ -9,6 +9,9 @@ from functools import lru_cache
 # Each action offers several short, reviewed reactions. No raw training text can
 # reach the game. The network can decline to choose and leave the turn to Qwen.
 ACTIONS = {
+    "whiff": ("the air had it coming", "ok that one was rough", "you saw nothing"),
+    "throw": ("we get another shot", "it happens | run it back?", "we've all done it"),
+    "close_call": ("how did you get out?", "how close was the hammer?", "that was tight"),
     "door": ("i'll remember that next time", "so that's how it is", "rude lol"),
     "brb": ("take your time", "aight", "all good"),
     "news": ("what happened?", "wait what?", "i'm listening"),
@@ -90,6 +93,8 @@ def choose(text, recent, mood, joined, model=None):
     # A semantic guard prevents an unfamiliar question being mistaken for a
     # confession or an actual command. The anchors alone never choose an act.
     anchors={
+        "whiff":r"missed|whiffed|aim|hit air|swung at air|hit the wall|swing and a miss",
+        "throw":r"sold|choked|threw|fumbled","close_call":r"close|barely|nearly|almost",
         "door":r"door|slam|slammed", "brb":r"brb|afk|sec|second|minute|right back",
         "news":r"guess|news|believe|tell|hear|know something", "win":r"won|win|beat|did it|made it|clutched",
         "rematch":r"again|another|back|rematch|more|go next",
@@ -107,7 +112,17 @@ def choose(text, recent, mood, joined, model=None):
     }
     if not re.search(r"\b(?:"+anchors[label]+r")\b",text):
         return None
+    if label=="whiff" and not re.fullmatch(r"(?:(?:you|u) (?:just )?(?:missed|whiffed|hit air|swung at air|hit the wall)(?: me| twice| again| that swing| that one| by a mile| point blank)*|nice aim|swing and a miss)",text):
+        return None
+    if label=="throw" and not re.fullmatch(r"i (?:just )?(?:sold|threw|choked|fumbled)(?: that| so hard| us| the (?:game|round|save|match|rescue|last pc))?",text):
+        return None
+    if label=="close_call" and not re.fullmatch(r"(?:i (?:barely (?:got away|escaped|made it out|got out)|almost got (?:hit|caught))|(?:u|you|the beast) (?:almost|nearly) (?:hit|caught|got) me|that was (?:so |too |way too )?close)",text):
+        return None
     if label=="door" and not re.search(r"\b(?:slammed|shut|closed) (?:it|(?:a|the|that) door) (?:right )?(?:on|in) (?:you|u|ur|your)\b",text):
+        return None
+    if label=="brb" and re.search(r"\b(?:mean|means|meaning|what|stand for)\b",text):
+        return None
+    if label=="outfit" and re.search(r"\b(?:ugly|terrible|awful|bad|hate)\b",text):
         return None
     if label=="brb" and re.search(r"\b(?:back from|was|were|is|you|ur|u|are|whats|already)\b",text):
         return None

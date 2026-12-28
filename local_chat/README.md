@@ -4,13 +4,13 @@ Dùng Windows 10/11, Python 3.9 trở lên (khuyên dùng 3.11 hoặc 3.12), Oll
 
 ## Cập nhật một lần
 
-Nếu bạn đã cài bản Dialogue 4 và chỉ cần sửa ExitDoor, hãy dừng v5 cũ, thay `v5.lua` rồi nạp lại đúng một lần. Có thể giữ nguyên server AI đang chạy. Các bước dưới đây dành cho lần cài đầu hoặc khi cập nhật từ bản AI cũ hơn.
+Dialogue 5 thay đổi cả v5.lua, mã Python và trọng số nhận diện phản ứng. Nếu đã cài bản trước, dừng v5 và server cũ, giải nén **toàn bộ ZIP** rồi chạy lại Start_AI.bat và nạp v5.lua mới. Bạn giữ nguyên Ollama, platform-tools và mumu_port.txt.
 
 1. Dừng server cũ bằng Ctrl+C. Giải nén toàn bộ ZIP vào thư mục đang dùng, thay các file trùng tên và giữ thư mục platform-tools cùng cổng MuMu đã cấu hình. Giữ tất cả tệp của gói cạnh nhau và nạp lại v5.lua mới. ZIP chỉ chứa mumu_port.example.txt để không ghi đè cổng riêng. Nếu chưa có mumu_port.txt, launcher dùng 16384. Muốn đặt cổng khác thì sao chép tệp mẫu thành mumu_port.txt và sửa số bên trong.
 2. Nếu chưa có ADB, tải [Android SDK Platform Tools cho Windows](https://developer.android.com/tools/releases/platform-tools), giải nén và đặt thư mục platform-tools cạnh Start_AI.bat. Chỉ bật ADB nội bộ trên giả lập của bạn. mumu_port.txt mặc định là 16384. Nếu cổng thay đổi, sửa số trong file này. Không cần mở cổng LAN hay bật root.
 3. Nếu chưa có cả hai model, chạy `ollama pull qwen2.5:3b` một lần.
 
-Launcher chỉ dùng các model đã có trên máy. Nếu có bản Qwen3 4B Instruct 2507 được nhận diện, launcher thử bản đó trước, sau đó đến qwen3:4b với thinking tắt và qwen2.5:3b. Sau khi làm nóng, nếu câu chào thử không dùng được hoặc tốn hơn 5 giây thì launcher thử model tiếp theo nếu có. Để ưu tiên bản 3B, mở CMD trong thư mục này, nhập `set ROC_MODEL=qwen2.5:3b` rồi chạy Start_AI.bat trong cùng cửa sổ. Dòng ROC dialogue 4 xác nhận đúng phiên bản. Dòng Model cho biết model đã chọn.
+Launcher chỉ dùng các model đã có trên máy. Nếu có bản Qwen3 4B Instruct 2507 được nhận diện, launcher thử bản đó trước, sau đó đến qwen3:4b với thinking tắt và qwen2.5:3b. Sau khi làm nóng, nếu câu chào thử không dùng được hoặc tốn hơn 5 giây thì launcher thử model tiếp theo nếu có. Để ưu tiên bản 3B, mở CMD trong thư mục này, nhập `set ROC_MODEL=qwen2.5:3b` rồi chạy Start_AI.bat trong cùng cửa sổ. Dòng ROC dialogue 5 xác nhận đúng phiên bản. Dòng Model cho biết model đã chọn.
 
 ## Mỗi lần dùng
 
@@ -19,20 +19,26 @@ Launcher chỉ dùng các model đã có trên máy. Nếu có bản Qwen3 4B In
 3. Dùng v5.lua trong gói mới. Bấm 5 để bật nếu chưa bật. Cơ chế cũ tự bật sau 45 giây đầu không nhấn bàn phím vẫn hoạt động. Kết nối cần môi trường hỗ trợ gửi HTTP POST tới loopback. Roblox LocalScript thông thường không có hàm request này. Nếu không thấy Chat kèm số giây trên server khi trò chuyện, hãy thử Try_AI trước, kiểm tra chuyển cổng và khả năng HTTP của môi trường. Lệnh hành động và câu hỏi trạng thái trận do v5 xử lý riêng nên không hiện trên server. Lỗi kết nối sẽ dùng thư viện cũ và thử lại sau khoảng 20 giây.
 4. Tắt bot bằng 5. Dừng server bằng Ctrl+C. Để xóa chuyển cổng, thay PORT trong `adb -s 127.0.0.1:PORT reverse --remove tcp:18765` bằng số cổng MuMu đã nhập, sau đó tắt ADB nếu không dùng nữa. Có thể chạy `ollama stop qwen2.5:3b` để nhả bộ nhớ.
 
-## Điều khiển bản 4
+## Điều khiển bản 5
 
 - Bật chế độ chat bằng phím 5 và AutoFarm bằng phím 0 nếu chúng đang tắt. Khi cả hai bật và không có mục tiêu Follow được chọn thủ công, Beast tự tìm người chơi trong trận. Phím 8 để chọn Follow vẫn là chức năng riêng.
 - Beast hỏi lại khi nghe “free round?” hoặc “is this a free round?”. Chỉ người vừa hỏi mới được chọn bằng “yes pls”, “free round”, “no” hoặc “play normal”. Sau 22 giây không có lựa chọn, bot quay lại chế độ trước câu hỏi. Việc trả lời rõ ràng có thể kích hoạt hành vi của Beast trong ván đó cả khi AutoFarm tắt.
 - Khi chơi tự do, Beast đi theo người hỏi và đứng cách họ vài bước. Nếu mất mục tiêu hoặc người đó thoát, Beast giữ thỏa thuận và ngừng đuổi. Người hỏi có thể chuyển lại bằng “play normally now”. Lệnh tự nguyện như “come hit me” vẫn dùng được. Lệnh đánh người thứ ba bị từ chối trong ván tự do.
 - Khi chơi bình thường, Beast ưu tiên người còn trong trận, ở gần, cùng tầng hoặc đã ngã. Một mục tiêu bị kẹt đường nhiều lần có thể được bỏ qua tạm thời. Sau mỗi lượt, Beast kiểm tra lại các mục tiêu. Lệnh trực tiếp có ưu tiên và có thể bị ngắt khi bạn tự điều khiển. Nhắn “stop” để dừng các lệnh và chế độ tự động, hoặc tắt chat bằng phím 5 để dừng Beast tự chơi. Chế độ Survivor của AutoFarm có công tắc riêng.
+- Khi làm Beast, Q dành cho perk trong game. Lúc đuổi, bot chỉ thử Runner nếu nhận được đúng tên perk, đang chạy đúng hướng trên mặt đất, đủ khoảng cách và đường phía trước không yêu cầu nhảy. Bot tránh dùng trong free round. Khi thiếu thông tin hồi chiêu, mã đợi khoảng 20 giây trước lần thử tiếp và hạn chế tự nhảy khoảng 3 giây sau lần bấm. Đây là thời gian ước tính.
+- Lần bấm Y hợp lệ đầu tiên mỗi ván Beast chọn một locker ngẫu nhiên trong bản đồ hiện tại. Sau đó Y tiếp tục vòng cửa thoát và bảng giao dịch tại vị trí cũ. Nếu chưa có locker phù hợp, lần đầu dùng luôn vòng cũ. Survivor vẫn dùng Q và Y như trước. Quy tắc chặn dịch chuyển tay khi AutoFarm, AutoFollow, AutoHide, AutoRescue hoặc combo đang chạy vẫn áp dụng. Phím bị chặn không tiêu lượt.
+- “get me then”, “catch me if u can” và “get Alex” là yêu cầu bắt và đưa vào pod khi làm Beast. “come hit me” chỉ yêu cầu đánh. Nếu chưa rõ mục tiêu, trả lời bằng tên hoặc “me” trong vòng 15 giây. Khi người đang bị nhốt gọi một Survivor khác đến “get me”, bot hiểu là cứu.
+- “find me a PC”, “show me where the PC is” hoặc “where can i hack” yêu cầu dẫn đường. Beast đang chơi thường hỏi về free round trước. Bot đến gặp người hỏi, chờ khi họ tụt lại và có thể đổi máy khi máy cũ đã xong. Thử “wait”, “i'm lost”, “u lead”, “found it”. Vent được đánh dấu là tường dựa vào tên và hình học đã tải trên máy. Đường đi có thể thay đổi khi bản đồ tải thêm.
+- Khi bị nhốt, bot ưu tiên gọi người đang hack. Nếu còn nhiều máu, nó cho họ thời gian hoàn tất máy sắp xong. Khi máu thấp, nó có thể gọi cả người đang rảnh. Bot chờ nếu có người đứng sát, đang đến gần hoặc vừa báo “omw”. Mỗi lần bị nhốt chỉ gửi tối đa một tin và cách lần gọi trước ít nhất 38 giây. Chế độ tắt tiếng và giới hạn khi phòng im lâu vẫn áp dụng.
 - Khi đến ExitDoor, nhân vật dừng ở mép vùng tương tác rồi giữ E. Nếu game chưa ghi nhận, nhân vật thử nhích gần và bấm lại. Khi game đã ghi nhận thao tác, nhân vật tiếp tục giữ kể cả khi thanh tiến độ không hiện. AutoFollow có thể giúp mở cửa gần người đang theo. Bot kiểm tra cửa trước khi đi qua và ngừng chạy ra vào khi đường bị chặn. Kết quả thực tế còn tùy bản đồ, độ trễ và khả năng nhập phím của thiết bị.
-- Nhân vật thích Ronaldo, nhạc Paramore và Haikyuu. Khi hai người cãi nhau, bot có thể góp một câu theo nội dung vừa nghe và rút lại câu chưa gửi nếu hai bên đã làm hòa. Không tự nhận đã chứng kiến một sự kiện chỉ vì có người kể. Nếu được hỏi trực tiếp về danh tính, bot trả lời thật.
+- Nhân vật thích Ronaldo, nhạc Paramore và Haikyuu. Khi hai người cãi nhau, bot có thể góp một câu theo nội dung vừa nghe và rút lại câu chưa gửi nếu hai bên đã làm hòa. Không tự nhận đã chứng kiến một sự kiện chỉ vì có người kể. Khi người chơi hỏi tên, bot dùng biệt danh. Khi được hỏi trực tiếp về tự động hóa, bot trả lời thật. Trong sảnh, nhân vật thỉnh thoảng vẫy tay hoặc ăn mừng nếu đứng yên gần người vừa nói và game hỗ trợ emote. Không gửi lệnh emote qua chat nếu game không hỗ trợ.
+- Bộ kiến thức có 194 chủ đề ngắn, thêm dữ liệu địa lý và phép tính trong v5. Thử “what is kinetic energy” rồi “give me an example” hoặc “what is the difference between mass and weight”. Những câu mở còn phụ thuộc mô hình Ollama đang chạy. Chat có thể hiểu nhầm hoặc trả lời sai và không tự cập nhật thông tin trực tuyến.
 
 ## Kiểm tra chất lượng
 
 Trước khi vào game, mở Try_AI.bat và gõ `/check`. Bài thử tự chạy 21 lượt giữa Alex và Blair, bỏ thời gian chờ giữa các dòng để dễ đọc. Có 17 mục kiểm tra bằng từ khóa. Những câu còn lại dùng để bạn tự đánh giá cách nói và lập luận. Gõ `/bye` để thoát. Chạy thử tạo phiên nhớ mới.
 
-- `ranker/...` là câu chọn bằng mạng nhỏ đã huấn luyện cho 21 tình huống trò chuyện. Tệp response_weights.json.gz chứa trọng số, không cần cài thêm thư viện.
+- `ranker/...` là câu chọn bằng mạng nhỏ đã huấn luyện cho 24 tình huống trò chuyện. Tệp response_weights.json.gz chứa trọng số, không cần cài thêm thư viện.
 - `local` là câu dựa trên dữ liệu hoặc quy tắc trong máy. Một số sở thích như Haikyuu hay boba dùng để xây dựng nhân vật nhất quán.
 - `qwen` và `qwen/retry` là câu do mô hình ngôn ngữ sinh. Khi câu đầu có vấn đề và còn đủ thời gian, server có thể thử lại một lần. Gói này không thay trọng số Qwen.
 

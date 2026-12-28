@@ -93,7 +93,7 @@ do
     assert(Cmd.Process(p,"follow me") and Cmd.Process(p,"follow me"))
     assert(#spoken==1 and Cmd.Token==token and not Follow.Target)
     FH.MatchOn,CB.PlayerRepValue,FH.True,CB.Say=match,stat,check,say
-    assert(Cmd.Intent("hit")=="hit")
+    assert(Cmd.Intent("hit")=="hit" and not Cmd.Intent("any pcs left?"))
     for _,sample in ipairs({
         {"come hit me","hit","me"},{"come and hit me pls","hit","me"},
         {"tango could u please come over here and smack Alex rn","hit","alex"},
@@ -105,6 +105,10 @@ do
         {"đưa thằng bị hit đi bắt đi","capture","him"},{"take the guy you hit to a tube","capture","him"},
         {"then drag her into the pod","capture","him"},{"bring Alex to the pod","capture","alex"},
         {"tie him up","capture","him"},{"hit me","hit","me"},
+        {"get me then","capture","me"},{"get someone","capture","ambiguous"},
+        {"catch me if you can","capture","me"},{"tango get me","capture","me"},
+        {"come get Alex","capture","alex"},{"go get her","capture","him"},
+        {"come get me and put me in a pod","capture","me"},
         {"could you knock Alex down then put him in a pod","capture","alex"},
         {"catch Alex and freeze him","capture","alex"},
         {"chase Alex and hit him","hit","alex"},
@@ -135,6 +139,10 @@ do
     assert(math.abs(tonumber(CB.MathAnswer("tango what is 99338+8273/234?"))-(99338+8273/234))<0.00001)
     assert(CB.MathAnswer("2+3*4")=="14" and CB.MathAnswer("1/0")=="division by zero is undefined")
     assert(not CB.MathAnswer("3+run()") and not CB.MathAnswer("3+"))
+    assert(CB.MathAnswer("what is (2+3)*4?")=="20" and CB.MathAnswer("2^3^2")=="512")
+    assert(CB.MathAnswer("20% of 150")=="30" and CB.MathAnswer("how much is 25 percent of 40")=="10")
+    assert(CB.MathAnswer("-2^2")=="-4" and CB.MathAnswer("3 times 8")=="24" and CB.MathAnswer("2^-2")=="0.25")
+    assert(not CB.MathAnswer("3*(4") and not CB.MathAnswer("1..2+3") and not CB.MathAnswer("2^50000"))
     do
         local oldPlayers=Players.GetPlayers
         local blair=node({Name="Blair_thepretty",DisplayName="Blair",UserId=44,Parent=Players})
@@ -400,9 +408,9 @@ for expected, examples in pairs({
         "attack alex", "go after sam", "chase that survivor",
         "go hit jordan", "hunt down taylor", "go fight alex",
         "target the survivor", "attack the player i marked", "go chase them",
-        "get that survivor",
     },
     capture = {
+        "get that survivor",
         "put them in a pod", "capture alex", "freeze the survivor",
         "take them to the pod", "put him in the freeze pod", "put her in a pod",
         "pod them", "go capture that player", "freeze them",
@@ -415,8 +423,12 @@ for expected, examples in pairs({
     end
 end
 assert(classified==100)
-for _, message in ipairs({"after school", "to be honest", "hit me up", "do not attack Alex", "catch me if you can"}) do
+for _, message in ipairs({"after school", "to be honest", "hit me up", "do not attack Alex", "get me a joke", "can u get me out of here", "get me a coffee", "if you can get me", "i got lost in a book", "get better", "he said get me", "get me a new pc", "where is my pc charger"}) do
     assert(not Cmd.Intent(message),message)
+end
+for _,msg in ipairs({"tango can u find a pc for me","find me a pc","where is the last pc","show me the nearest computer",
+    "get me a pc","get us a computer","where can i hack","show me where the pc is","any pcs nearby","can u lead me to a pc","take us to a red pc","i can't find a pc","tìm giúp máy tính","pc ở đâu","đi tìm máy"}) do
+    assert(Cmd.Intent(msg)=="find",msg)
 end
 assert(Cmd.Intent("tango go to the exit")=="escape")
 print("100 command samples and negative cases ok")
@@ -495,6 +507,99 @@ do
     local hum=node({Health=100,HipHeight=2})
     LocalPlayer.Character=node({FindFirstChild=function()return a end, FindFirstChildOfClass=function()return hum end})
     p.Character=node({FindFirstChild=function()return b end})
+    do
+        local oldGet,oldRole,oldStat,oldBoard=GetCurrentMap,FH.AmBeast,FH.Stat,TradeBoard.Find
+        local farm,hide,rescue,target=Follow.AutoFarm,AH.Active,AR.Active,Follow.Target
+        Follow.AutoFarm,AH.Active,AR.Active,Follow.Target=false,false,false,nil
+        local oldSpots,oldDoors,oldC,oldIndex,oldHide=HideTP.GetSpots,ExitDoors,LocalPlayer.Character,tpIndex,hideIndex
+        local map,beast=node({Parent=Workspace}),false
+        GetCurrentMap=function()return map end
+        FH.AmBeast=function()return beast end
+        FH.Stat=function(_,key) if key==FH.BEASTN then return {Value=beast} end end
+        local log={}
+        LocalPlayer.Character=node({PrimaryPart=a,Parent=Workspace,PivotTo=function(_,goal)table.insert(log,goal)end})
+        local function spot(name,i)
+            return {Inst=node({Name=name,Parent=map,IsDescendantOf=function(self,m)return self.Parent==m end}),Pos=vec(i,0,0),Goal=name}
+        end
+        local list={spot("Locker_A",12),spot("Locker_B",17),spot("Locker_near",1),spot("Cabinet",16),spot("Locker_gone",20),spot("Blocker",11)}
+        list[5].Inst.Parent=nil
+        HideTP.GetSpots=function()return list end
+        TradeBoard.Find=none
+        local function exit(name)
+            return node({Parent=Workspace,IsA=function(_,k)return k=="BasePart" end,GetPivot=function()
+                return setmetatable({},{__mul=function()return name end})
+            end})
+        end
+        tpIndex,ExitDoors=1,{exit("exit1"),exit("exit2")}
+        local function press(expected)
+            local n=#log
+            key("Y")
+            local goal=log[n+1]
+            assert(#log==n+1 and (goal==expected or expected=="locker" and (goal=="Locker_A" or goal=="Locker_B")),
+                "Y expected "..expected.." got "..tostring(goal))
+        end
+        press("exit1")
+        beast=true
+        Follow.AutoFarm=true
+        key("Y")
+        Follow.AutoFarm=false
+        assert(#log==1 and not HideTP.yRound)
+        press("locker")
+        assert(hideIndex==oldHide)
+        press("exit2")
+        press("exit1")
+        beast=false
+        HideTP.resetY()
+        beast=true
+        press("locker")
+        press("exit2")
+        map=node({Parent=Workspace})
+        list={spot("Locker_B",17)}
+        press("locker")
+        press("exit1")
+        beast=false
+        press("exit2")
+        beast=true
+        list={}
+        press("exit1")
+        list={spot("Locker_A",12)}
+        press("exit2")
+        print("Y Beast once per round, blocked input, map and role changes, no locker, preserved exit order ok")
+        HideTP.yRound=nil
+        Follow.AutoFarm,AH.Active,AR.Active,Follow.Target=farm,hide,rescue,target
+        GetCurrentMap,FH.AmBeast,FH.Stat,TradeBoard.Find=oldGet,oldRole,oldStat,oldBoard
+        HideTP.GetSpots,ExitDoors,LocalPlayer.Character,tpIndex,hideIndex=oldSpots,oldDoors,oldC,oldIndex,oldHide
+        assert(CB.gestureCue("hi Tango")=="wave" and CB.gestureCue("gg")=="cheer")
+        assert(not CB.gestureCue("you left me") and not CB.gestureCue("did we win?"))
+        do
+            local speak,match,motion,oldCtl,oldTarget=CB.CanSpeak,FH.MatchOn,FH.MotionActive,Ctl.On,Follow.Target
+            local oldH,oldR,oldMath,oldTrue=GetHumanoid,RootNow,math,FH.True
+            local poses={}
+            CB.CanSpeak,FH.MatchOn,FH.MotionActive,Ctl.On,Follow.Target=yes,none,none,none,nil
+            local actor={Health=100,MoveDirection=vec(0,0,0),PlayEmote=function(_,name)table.insert(poses,name)end}
+            GetHumanoid,RootNow,FH.True=function()return actor end,function()return a end,none
+            math=setmetatable({random=function(n)return n==4 and 1 or 80 end},{__index=oldMath})
+            local item={player=p,text="hey",tok=CB.Token,mode="normal",at=os.clock()}
+            CB.gesture(item)
+            CB.gesture(item)
+            assert(#poses==1 and poses[1]=="wave","one native wave")
+            CB.nextGesture=nil
+            item.text="gg"
+            FH.MatchOn=yes
+            CB.gesture(item)
+            FH.MatchOn=none
+            actor.MoveDirection=vec(1,0,0)
+            CB.gesture(item)
+            assert(#poses==1,"no emote in match or moving")
+            actor.MoveDirection=vec(0,0,0)
+            CB.gesture(item)
+            assert(poses[2]=="cheer")
+            CB.nextGesture=nil
+            GetHumanoid,RootNow,math,FH.True=oldH,oldR,oldMath,oldTrue
+            CB.CanSpeak,FH.MatchOn,FH.MotionActive,Ctl.On,Follow.Target=speak,match,motion,oldCtl,oldTarget
+            print("native lobby emotes, cooldown and movement suppression ok")
+        end
+    end
     do
         local beast,oldToggle,wait,original=FH.AmBeast,toggleInvisibility,RunService.Heartbeat.Wait,a.CFrame
         local role,steps=false,{}
@@ -1325,6 +1430,103 @@ do
             table.insert(hits,target)
             q.cool[target]=os.clock()+6
         end
+        do
+            local saveClock,say,can,beast,truth,stat,mates,health=os,CB.Say,CB.CanSpeak,FH.AmBeast,FH.True,FH.Stat,FH.Teammates,FH.HealthFraction
+            local out,last,cp,hp,now,queue,finishing=CB.Out,CB.LastBotAt,true,1,100,{},false
+            local function step(n)
+                now+=n
+                CB.podStep()
+            end
+            os={clock=function()return now end}
+            CB.Out,CB.LastBotAt,CB.CanSpeak={},0,yes
+            FH.AmBeast=none
+            FH.True=function(pl,key)return key==FH.CAP and pl==LocalPlayer and cp end
+            FH.Stat=function(pl,key)
+                if key==FH.HP then return {Value=100} end
+                if key==FH.HACK_PROGRESS and finishing then return {Value=.96} end
+            end
+            FH.HealthFraction=function()return hp end
+            local request,truthNow=CB.RequestHelp,FH.True
+            local rescued={}
+            FH.True=function(pl,k) return pl==p and k==FH.CAP end
+            CB.RequestHelp=function(pl)table.insert(rescued,pl) return true end
+            CB.SpecialChat(p,"can u come get me pls")
+            CB.SpecialChat(p,"don't save me")
+            assert(#rescued==1 and rescued[1]==p)
+            CB.RequestHelp,FH.True=request,truthNow
+            local hack={Name="Event",Parent={Name="ComputerTrigger1"}}
+            local alex,blair={player=p,root=b,target=hack},{player=other,root=root}
+            local team={alex,blair}
+            FH.Teammates=function()return team end
+            CB.Say=function(line,_,sent,_,valid,kind)
+                assert(kind=="pod" and valid())
+                table.insert(queue,{line=line,sent=sent,valid=valid})
+                return true
+            end
+            step(0) step(8)
+            assert(#queue==0,"nearby rescuer")
+            root.Position=vec(52,0,0)
+            CB.podPromise(other,"omw")
+            step(2)
+            assert(#queue==0,"already offered")
+            step(8)
+            assert(#queue==1 and CB.podTarget(CB.pod,now)==p and not queue[1].line:find("Blair"))
+            step(1)
+            assert(#queue==1,"already typing")
+            root.Position=vec(41,0,0)
+            assert(not queue[1].valid(),"someone is running over")
+            queue[1].sent(false)
+            step(1)
+            assert(#queue==1)
+            step(4)
+            assert(#queue==2)
+            alex.target=nil
+            assert(not queue[2].valid(),"stopped hacking")
+            queue[2].sent(false)
+            step(6)
+            assert(#queue==2,"healthy and nobody hacking")
+            alex.target=hack
+            finishing=true
+            step(3)
+            assert(#queue==2,"let them finish")
+            hp=0.25
+            step(1)
+            assert(#queue==3 and CB.podTarget(CB.pod,now)==other)
+            cp=false
+            assert(not queue[3].valid(),"freed mid message")
+            queue[3].sent(false)
+            step(1)
+            cp,finishing,hp=true,false,1
+            step(0)
+            step(1)
+            assert(#queue==3,"grace period")
+            step(5)
+            assert(#queue==4)
+            queue[4].sent(true)
+            step(40)
+            assert(#queue==4,"one per capture")
+            cp=false step(1)
+            cp=true step(1)
+            step(6)
+            assert(#queue==5 and queue[4].line~=queue[5].line)
+            team={}
+            assert(not queue[5].valid(),"player left")
+            queue[5].sent(false)
+            step(10)
+            assert(#queue==5)
+            team={alex}
+            step(1)
+            queue[6].sent(true)
+            cp=false step(1)
+            cp=true step(1)
+            step(6)
+            assert(#queue==6,"no spam on recapture")
+            CB.pod,CB.nextPodCall,CB.lastPodLine=nil,nil,nil
+            root.Position=vec(11,0,0)
+            os,CB.Say,CB.CanSpeak,FH.AmBeast,FH.True,FH.Stat,FH.Teammates,FH.HealthFraction=saveClock,say,can,beast,truth,stat,mates,health
+            CB.Out,CB.LastBotAt=out,last
+            print("pod calls, distance, promises, closing in, PC progress, low hp, send guards and cooldown ok")
+        end
         for _,question in ipairs({"free round?","is this a free round?","beast free?","can we have a free round pls?",
             "tango is this free round","free round or nah?","free round beast?"}) do
             assert(Cmd.roundQuestion(Cmd.roundWords(question)),question)
@@ -1343,6 +1545,211 @@ do
         assert(q.mode=="free" and q.friend==p and not spoken[1][2]())
         Cmd.beastStep()
         assert(watched==1 and not hits[1] and not Cmd.ActiveId)
+        do
+            local oldSay,walk,spawn,wait=CB.Say,Follow.WalkTo,task.spawn,task.wait
+            local original,real,done,slots,occupied=Computers,IsRealComputer,FH.Done,FH.CompTriggers,FH.ComputerSlotTaken
+            local oldClock,oldGuide=os,Cmd.lastGuide
+            down=false
+            local time=oldClock.clock()+10
+            os={clock=function() return time end}
+            local log,steps={},0
+            local which
+            task.spawn=function(f,...) return f(...) end
+            task.wait=function(dt)
+                time+=dt
+                assert(time<oldClock.clock()+125,"guide never finished")
+            end
+            CB.Say=function(line,_,_,_,guard)
+                if guard then assert(guard(),line) end
+                if line=="which one?" then which=guard end
+                table.insert(log,line)
+                return true
+            end
+            local function pc(x,finished)
+                local c=node({Parent=map,done=finished})
+                c.tr=node({Parent=c,Position=vec(x,0,0),FindFirstChild=yes})
+                return c
+            end
+            local first,nextOne=pc(52,false),pc(68,false)
+            Computers={pc(27,true),first,nextOne}
+            IsRealComputer,FH.Done,FH.CompTriggers,FH.ComputerSlotTaken=yes,function(c)return c.done end,
+                function(c)return {c.tr} end,none
+            a.Position=vec(0,0,0)
+            Follow.WalkTo=function(tok,goal,_,abort,opts)
+                steps+=1
+                assert(tok.ok() and not abort() and not opts.windows and opts.stopAtEnd)
+                if steps==1 then
+                    assert(goal()==b.Position and opts.followPlayer)
+                    a.Position=vec(24,0,0)
+                elseif steps==2 then
+                    assert(goal()==first.tr.Position)
+                    CB.OnChat(p,"u lead")
+                    assert(tok.ok() and not abort())
+                    a.Position=vec(36,0,0)
+                    CB.OnChat(p,"i'm lost")
+                    assert(abort() and Cmd.guide.phase=="meet")
+                elseif steps==3 then
+                    assert(goal()==b.Position and opts.followPlayer)
+                    a.Position=vec(27,0,0)
+                    first.done=true
+                    assert(abort())
+                elseif steps==4 then
+                    assert(goal()==nextOne.tr.Position)
+                    a.Position=vec(44,0,0)
+                    assert(abort(),"failed to wait for player")
+                    b.Position=vec(42,0,0)
+                elseif steps==5 then
+                    assert(goal()==nextOne.tr.Position)
+                    a.Position,b.Position=vec(65,0,0),vec(63,0,0)
+                    assert(abort())
+                else error("unexpected walk") end
+            end
+            CB.OnChat(p,"tango can u find a pc for me")
+            assert(steps==5 and not Cmd.ActiveId and not Cmd.guide and Cmd.lastGuide and log[#log]=="this one",
+                "guide legs "..steps.." "..table.concat(log," / "))
+            assert(q.mode=="free" and not hits[1])
+            assert(Cmd.guideChat(p,"lost you")=="find")
+            assert(not Cmd.guideChat(other,"what did he say"))
+            local execute=Cmd.Exec
+            local requests={}
+            Cmd.Exec=function(pl,intent,_,text) table.insert(requests,{pl,intent,text}) end
+            q.mode="normal"
+            Cmd.Process(p,"where's the nearest PC?")
+            assert(q.asker==p and #requests==0)
+            Cmd.Process(other,"yes")
+            assert(q.asker==p and #requests==0)
+            Cmd.Process(p,"yes")
+            assert(q.mode=="free" and requests[1][2]=="find")
+            Cmd.Process(p,"get someone")
+            assert(#requests==1 and Cmd.question(p).intent=="capture")
+            Cmd.Process(other,"im lost")
+            assert(Cmd.question(other).intent=="find" and which())
+            assert(Cmd.guideChat(other,"yes")=="find" and not Cmd.question(other))
+            Cmd.Process(other,"me")
+            assert(#requests==1)
+            Cmd.Process(p,"me")
+            assert(requests[2][2]=="capture" and requests[2][3]=="capture me")
+            assert(not which(),"no stale question after answer")
+            Cmd.Process(p,"get me then")
+            assert(#requests==3 and requests[3][2]=="capture")
+            Cmd.Process(p,"get Blair")
+            assert(#requests==3,"free round protects other players")
+            q.mode="normal"
+            Cmd.Process(p,"get someone")
+            CB.OnChat(p,"Blair come here")
+            assert(#requests==3 and Cmd.question(p))
+            CB.OnChat(p,"Blair")
+            assert(#requests==4 and requests[4][2]=="capture" and requests[4][3]=="capture blair","named answer")
+            q.mode="free"
+            Cmd.Exec=execute
+            Computers,IsRealComputer,FH.Done,FH.CompTriggers,FH.ComputerSlotTaken=original,real,done,slots,occupied
+            CB.Say,Follow.WalkTo,task.spawn,task.wait=oldSay,walk,spawn,wait
+            os,Cmd.lastGuide=oldClock,oldGuide
+            a.Position,b.Position=vec(22,0,0),vec(27,0,0)
+            print("free Beast -> meet -> lead -> lost -> regroup -> switch completed PC -> wait -> arrival ok")
+        end
+        do
+            local oldQ,oldVim,oldPower,oldDelay=Cmd.round,VIM,currentPowerValue,task.delay
+            local oldPlan,oldLine,oldFeet=Follow.PlanClear,FH.Line,FH.Feet
+            local oldVelocity,oldTargetVelocity=a.AssemblyLinearVelocity,b.AssemblyLinearVelocity
+            local oldSit,oldJump,oldFloor,oldStand=hum.Sit,hum.Jump,hum.FloorMaterial,hum.PlatformStand
+            local oldRunner,oldMap,oldActor,oldGuard=Cmd.runnerAt,Cmd.runnerMap,Cmd.runnerActor,Ctl.runnerKeyUntil
+            local oldChase=Cmd.chase
+            local tok={ok=yes,hunt=true}
+            local chase={phase="chase",target=p,map=map}
+            local count,jumps=0,1
+            task.delay=function(_,f)f()end
+            Cmd.chase=chase
+            Cmd.runnerAt=0
+            VIM={SendKeyEvent=function(_,isDown,k)
+                assert(k==Enum.KeyCode.Q and Ctl.IsSelf(k))
+                count+=1
+                assert(isDown==(count%2==1))
+                key("Q")
+            end}
+            hum.Sit,hum.Jump,hum.FloorMaterial,hum.PlatformStand=false,false,Enum.Material.Plastic,false
+            Follow.PlanClear,FH.Line,FH.Feet=yes,function()return true,jumps,0 end,function()return -3 end
+            a.Position,b.Position=vec(0,0,0),vec(30,0,0)
+            a.AssemblyLinearVelocity,b.AssemblyLinearVelocity=vec(14,0,0),vec(12,0,0)
+            local function check()
+                chase.checkRunner=0
+                Cmd.runnerStep(tok,chase,a,b)
+            end
+            currentPowerValue="Runner"
+            check()
+            assert(count==0,"free round")
+            q.mode="normal"
+            check()
+            assert(count==0,"jump ahead")
+            jumps=0
+            currentPowerValue="Seer"
+            check()
+            assert(count==0,"wrong perk")
+            currentPowerValue="Runner"
+            b.AssemblyLinearVelocity=vec(0,0,12)
+            check()
+            assert(count==0,"sideways target")
+            b.AssemblyLinearVelocity=vec(12,0,0)
+            hum.FloorMaterial=Enum.Material.Air
+            check()
+            assert(count==0,"airborne")
+            hum.FloorMaterial=Enum.Material.Plastic
+            Follow.PlanClear=none
+            check()
+            assert(count==0,"blocked lane")
+            Follow.PlanClear=yes
+            b.Position=vec(6,0,0)
+            check()
+            assert(count==0,"too close")
+            b.Position=vec(30,0,0)
+            local oldKey=Hub.key
+            Hub.key=function()error("Q reached shortcut dispatcher as Beast")end
+            key("Q")
+            check()
+            assert(count==0 and Cmd.runnerAt>os.clock(),"respect manual Q")
+            Cmd.runnerAt=0
+            check()
+            check()
+            assert(count==2 and tok.runnerUntil>os.clock() and not FH.Jump(hum,true,tok),"Runner cooldown")
+            Hub.key=oldKey
+            q.mode="free"
+            Cmd.round,VIM,currentPowerValue,task.delay=oldQ,oldVim,oldPower,oldDelay
+            Follow.PlanClear,FH.Line,FH.Feet=oldPlan,oldLine,oldFeet
+            a.AssemblyLinearVelocity,b.AssemblyLinearVelocity=oldVelocity,oldTargetVelocity
+            hum.Sit,hum.Jump,hum.FloorMaterial,hum.PlatformStand=oldSit,oldJump,oldFloor,oldStand
+            Cmd.runnerAt,Cmd.runnerMap,Cmd.runnerActor,Ctl.runnerKeyUntil=oldRunner,oldMap,oldActor,oldGuard
+            Cmd.chase=oldChase
+            a.Position,b.Position=vec(22,0,0),vec(27,0,0)
+            print("Q routing, Runner straight pursuit, manual input, jumps and cooldown ok")
+        end
+        do
+            assert(not HideState.ventName("Event") and not HideState.ventName("Inventory"))
+            local pos=vec(0,0,0)
+            local vent=node({Name="AirVent_2",Parent=map,Size=vec(5,3,0.5),
+                IsA=function(_,k)return k=="BasePart" end,
+                CFrame={Position=pos,PointToObjectSpace=function(_,p)return vec(p.Z,p.Y,-p.X)end}})
+            OnWorkspaceAdded(vent)
+            local from,to=vec(-6,1,0),vec(6,1,0)
+            assert(FH.VentBetween(from,to)==vent and not FH.VentBetween(from,to,3))
+            assert(FH.Profile(-6,0,vec(1,0,0),-1,12)=="wall")
+            assert(FH.VentPath({{Position=from},{Position=to}}))
+            assert(not FH.VentBetween(vec(-2,0,-5),vec(-2,0,6)),"parallel lane")
+            assert(not FH.VentBetween(vec(-6,10,0),vec(6,10,0)),"upstairs")
+            assert(not FH.VentBetween(vec(-0.3,1,0),from),"retreat")
+            OnWorkspaceRemoving(vent)
+            assert(not FH.VentBetween(from,to))
+            local cast,door=Workspace.Raycast,FH.DoorOf
+            FH.DoorOf=none
+            local top=3.25
+            Workspace.Raycast=function(_,pt)
+                if pt.Y>=top then return {Normal=vec(1,0,0),Instance=map} end
+            end
+            assert(FH.Profile(-6,0,vec(1,0,0),0,12)=="wall","low unlabelled crawlspace")
+            top=4.5
+            assert(not FH.Profile(-6,0,vec(1,0,0),0,12),"headroom")
+            Workspace.Raycast,FH.DoorOf=cast,door
+            print("rotated vent is a wall, adjacent hall, other floor, retreat and despawn ok")
+        end
         local live=FH.InMatchPlayer
         FH.InMatchPlayer=none
         Cmd.beastStep()
