@@ -1,4 +1,4 @@
-# ROC v5 · Live 3
+# ROC v5 · Live 4
 
 Bản này dựa trên `v5org`. Gói gồm `v5.lua` và dịch vụ hội thoại cục bộ. Recorder và AutoHop nằm ngoài gói.
 
@@ -7,10 +7,17 @@ Bản này dựa trên `v5org`. Gói gồm `v5.lua` và dịch vụ hội thoạ
 1. Đóng cửa sổ AI cũ bằng Ctrl+C. Giải nén cả ZIP. Giữ thư mục `platform-tools` và tệp `mumu_port.txt` nếu đã có. Bản mới dùng `live.py`, chạy từ `Start_AI.bat`.
 2. Cần [Python](https://www.python.org/downloads/windows/) 3.9 trở lên và [Ollama](https://ollama.com/download/windows). Nếu chưa có model, mở CMD và chạy `ollama pull qwen2.5:3b`. Nếu đã cài Qwen3 4B Instruct 2507 hoặc Qwen3 4B, launcher thử các bản đó trước. Có thể đặt `set ROC_MODEL=qwen2.5:3b` trong CMD rồi chạy `Start_AI.bat` cùng cửa sổ.
 3. Với MuMu, bật ADB nội bộ cho giả lập của bạn. Đặt [platform-tools](https://developer.android.com/tools/releases/platform-tools) cạnh `Start_AI.bat`. Mặc định cổng ADB là 16384. Nếu cổng khác, chép `mumu_port.example.txt` thành `mumu_port.txt` và sửa số trong tệp. Chỉ chấp nhận kết nối với thiết bị của bạn.
-4. Mở `Start_AI.bat`, chờ thấy `ROC live 3` và `Ready`. Giữ cửa sổ mở. Khi dùng MuMu, chờ thêm `port ready`. Nạp lại `v5.lua` một lần. Tránh chạy hai bản cùng lúc.
-5. Có thể mở `Try_AI.bat` để thử chat ngoài game. Gõ `Alex: hello` hoặc `Blair: yo`, dùng `/screen` để thử 16 lượt dựa trên ảnh, `/check` để thử chuỗi hội thoại dài hơn và `/bye` để thoát. Bài thử từ khóa chỉ kiểm tra một phần nội dung. Hãy đọc cả câu trả lời.
+4. Mở `Start_AI.bat`, chờ thấy `ROC live 4` và `Ready`. Giữ cửa sổ mở. Khi dùng MuMu, chờ thêm `port ready`. Nạp lại `v5.lua` một lần. Tránh chạy hai bản cùng lúc.
+5. Có thể mở `Try_AI.bat` để thử chat ngoài game. Gõ `Alex: hello` hoặc `Blair: yo`, dùng `/screen` để thử 16 lượt dựa trên ảnh, `/check` để thử chuỗi hội thoại dài hơn hoặc `/memory` để thử trí nhớ khi hai người đổi chủ đề và đính chính. Gõ `/bye` để thoát. Bài thử từ khóa chỉ kiểm tra một phần nội dung. Hãy đọc cả câu trả lời.
 
-## Thay đổi khi chơi
+## Điểm mới ở Live 4
+
+- **Beast** kiểm tra riêng tầm nhìn và khoảng trống để chạy. Đường thoáng thì bám theo đoạn ngắn đã kiểm tra. Lúc đợi tính đường vòng, nhân vật thử đi dọc tường để qua góc hẹp và tạm tránh hướng vừa bị kẹt. Khi tuần tra, các bàn phím của cùng một PC được tính là một điểm đến.
+- **AutoFarm** kiểm tra cả mặt bàn và chỗ trống. Khi đã vào đúng bàn phím, tiến độ được đọc ngay trong lượt quan sát. Nếu tín hiệu bấm chỉ xuất hiện lúc bắt đầu, nhân vật có thể tiếp tục khi vẫn ở đúng chỗ, thanh tiến độ còn tăng và không có người khác dùng máy. Khi có người cùng hack, script kiểm tra tín hiệu riêng của mình. Nguy hiểm, cứu đồng đội và điều khiển tay vẫn có thể ngắt thao tác.
+- **AutoFollow** điều chỉnh mức di chuyển theo vận tốc của người dẫn trên đoạn đường ngắn, bằng phẳng và thông thoáng. Nếu mất tín hiệu bàn phím trong thoáng chốc, nhân vật chờ xác nhận trước khi rời máy.
+- **Hội thoại** dùng lại lời đính chính của đúng người khi họ hỏi lại, kể cả lúc dịch vụ đang chạy ở chế độ rút gọn. Model vẫn có thể nhớ sai hoặc diễn đạt chưa tự nhiên.
+
+## Tính năng đang dùng
 
 - Beast tự tìm mục tiêu trong tầm nhìn. Khi mất dấu, Beast kiểm tra chỗ nhìn thấy lần cuối rồi tuần tra PC và cửa. Lệnh nhắm đích danh người chơi vẫn được ưu tiên. Trong free round, Beast tiếp tục đi theo người đã yêu cầu.
 - Khi đưa người vào pod, Beast kiểm tra dây nối và chỗ trống, nhả E sau mỗi lần thử và xác nhận đúng nhân vật đã bị giam. Nếu người chơi tỉnh lại hoặc pod đã có người, Beast sẽ đánh giá lại.
@@ -29,11 +36,11 @@ Bản này dựa trên `v5org`. Gói gồm `v5.lua` và dịch vụ hội thoạ
 
 ## Chat và xử lý lỗi
 
-Cài đồng bộ `v5.lua` và dịch vụ Live 3. Nếu chỉ thay script trong game, máy tính vẫn chạy thời hạn chờ và bộ nhớ hội thoại của dịch vụ cũ.
+Cài đồng bộ `v5.lua` và dịch vụ Live 4. Nếu chỉ thay script trong game, máy tính vẫn chạy thời hạn chờ và bộ nhớ hội thoại của dịch vụ cũ.
 
 - Dịch vụ xử lý từng lượt và giữ tối đa 6 yêu cầu chờ. Tin mới cùng người được ưu tiên. Khi cuộc trò chuyện đổi hướng, các câu trả lời cũ có thể bị hủy. Khi Roblox gửi quá chậm, hàng đợi được mở lại sau 10 giây. Tin đó không được gửi lại tự động để tránh trùng.
 - Dịch vụ cho Ollama tối đa 15 giây sinh câu, tính cả lần sửa câu. Nếu chờ lâu hoặc có lỗi, chữ `compact` xuất hiện khi dịch vụ tạm rút ngắn ngữ cảnh trong 90 giây. Nếu hai lượt liên tiếp quá hạn và máy có sẵn `qwen2.5:3b`, dịch vụ chuyển sang model nhỏ cho đến lúc khởi động lại. Đặt `ROC_MODEL` để tắt chuyển tự động trong phiên.
-- Nếu Ollama dừng, mở lại Ollama. Khi Ollama sẵn sàng, dịch vụ có thể xử lý lượt tiếp theo. Nếu cửa sổ Live 3 đã đóng thì mở lại `Start_AI.bat`. Chế độ ngủ, tắt máy, hết bộ nhớ hoặc mất kết nối giả lập đều có thể ngắt phiên.
+- Nếu Ollama dừng, mở lại Ollama. Khi Ollama sẵn sàng, dịch vụ có thể xử lý lượt tiếp theo. Nếu cửa sổ Live 4 đã đóng thì mở lại `Start_AI.bat`. Chế độ ngủ, tắt máy, hết bộ nhớ hoặc mất kết nối giả lập đều có thể ngắt phiên.
 
 
 Hội thoại và phản hồi lệnh thông thường do model cục bộ sinh. Khi hỏi trực tiếp tên, dịch vụ đối chiếu với biệt danh Tango trong hồ sơ. Luau xử lý lệnh, phép tính và những tín hiệu cần phản ứng đúng lúc như hỏi xác nhận free round, dẫn đường hay cầu cứu. Câu do model tạo chỉ đi tới hàng đợi chat. Phím và hành động do logic trong game điều khiển.

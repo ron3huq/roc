@@ -4,7 +4,7 @@ import random
 import re
 import time
 from urllib.request import Request
-from live import http, PORT
+from live import http, PORT, consistent_pick
 
 # Each expectation checks one concrete property. The remaining questions are
 # deliberately open so the person testing can judge the actual installed model.
@@ -23,7 +23,7 @@ CHECKS = (
     ("Alex", "messi or ronaldo?", "Ronaldo"),
     ("Alex", "what if it's a header in the last minute?", "Ronaldo"),
     ("Alex", "what about passing?", "Messi"),
-    ("Alex", "so u switched teams now?", "Messi.*Ronaldo"),
+    ("Alex", "so u switched teams now?", consistent_pick),
     ("Alex", "my goat is Messi", "Ronaldo"),
     ("Blair", "who's your goat?", "Ronaldo"),
     ("Alex", "who did i pick?", "Messi"),
@@ -50,6 +50,27 @@ SCREEN_CHECKS=(
   ("Sam","thats rich coming from u",None),
   ("Sam","who are u?", "Tango"),
   ("Sam","what's the capital of france / wait i meant italy", "Rome"),
+ )
+
+MEMORY_CHECKS=(
+ ("Blair","my cat bumped my mouse",None),
+ ("Blair","wait i meant my dog","dog"),
+ ("Alex","my dog stole my sandwich",None),
+ ("Blair","coffee or boba","boba"),
+ ("Blair","who bumped my mouse?","dog"),
+ ("Alex","what did my dog take?","sandwich"),
+ ("Blair","what did my dog do?","mouse"),
+ ("Alex","who are u?","Tango"),
+ ("Alex","i prefer tea over coffee",None),
+ ("Alex","my favorite sport is volleyball",None),
+ ("Alex","what drink did i pick?","tea"),
+ ("Alex","what sport did i tell u i like?","volleyball"),
+ ("Blair","what is 12 times 17?","204|two hundred"),
+ ("Alex","shut up",None),
+ ("Alex","hey are u still here",None),
+ ("Alex","i said it twice and u still forgot",None),
+ ("Alex","what's the capital of vietnam?","Hanoi"),
+ ("Alex","why do you like it?",None),
  )
 
 heard={}
@@ -89,18 +110,21 @@ def check(cases=CHECKS):
             generated+=1
         if expected:
             targets+=1
-            if re.search(expected,' '.join(result.get("lines") or []),re.I):
+            lines=result.get("lines") or []
+            matches=expected(lines) if callable(expected) else re.search(expected," ".join(lines),re.I)
+            if matches:
                 passed+=1
             else:
-                print("Check this answer. Expected",expected)
+                print("Check this answer. Expected",getattr(expected,"__name__",expected))
     print(f"\nContext checks {passed}/{targets}. Replies from Qwen {generated}/{len(cases)}.")
     print("Read the open replies above to judge tone. This does not measure game timing.")
 
 
 def main():
     print("Start_AI must show Ready. Test before entering the game.")
-    print("Type Alex: hello or Blair: yo. /check or /screen runs a chat replay. /bye exits.")
+    print("Type Alex: hello or Blair: yo. /check, /screen or /memory runs a chat replay. /bye exits.")
     session = 'test'+str(time.time_ns())
+    suites={"/screen":SCREEN_CHECKS,"/check":CHECKS,"/memory":MEMORY_CHECKS}
     while True:
         line=input('> ').strip()
         if line=='/bye':
@@ -108,8 +132,8 @@ def main():
         if not line:
             continue
         try:
-            if line in ("/check","/screen"):
-                check(SCREEN_CHECKS if line=="/screen" else CHECKS)
+            if line in suites:
+                check(suites[line])
                 session='test'+str(time.time_ns())
                 continue
             name,sep,text=line.partition(':')

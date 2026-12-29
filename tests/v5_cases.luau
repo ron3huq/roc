@@ -167,6 +167,18 @@ do
         assert(window[4].speaker=="speaker" and window[5].speaker=="game")
         assert(not window[1].userId and not window[1].name)
         Players.GetPlayers,CB.History,CB.localChat.threads,CB.PlayerThread=roster,history,threads,thread
+        local prior={text="my cat moved my mouse",at=0,tok=1,mode="normal",player=p}
+        local function nextTurn(who,text,t)
+            local item={text=text,player=who,mode="normal",tok=1}
+            CB.joinPending(prior,item,t)
+            return item.burst
+        end
+        assert(nextTurn(p,"wait i meant my dog",6)=="my cat moved my mouse / wait i meant my dog")
+        assert(not nextTurn(sam,"i meant my dog",2))
+        assert(not nextTurn(p,"coffee or boba",4))
+        assert(not nextTurn(p,"actually my dog",11))
+        prior.sentCount=1
+        assert(not nextTurn(p,"i meant my dog",1))
         print("group context, session isolation, addressing and late followups ok")
     end
     do
@@ -525,12 +537,14 @@ key("Zero") assert(Follow.AutoFarm and AH.Active and AR.Active)
 key("Eight") assert(Follow.Picking and not Follow.AutoFarm)
 key("One") assert(Follow.Target==p and AH.Active and AR.Active and FH.MotionValid(Follow.Token))
 do
+    -- BEGIN replay vectors
     local function vec(x,y,z)
         local m = math.sqrt(x*x+y*y+z*z)
         return setmetatable({X=x,Y=y,Z=z,Magnitude=m}, {
             __index=function(a,k) if k=="Unit" then return vec(x/m,y/m,z/m) elseif k=="Dot" then return function(u,v)return u.X*v.X+u.Y*v.Y+u.Z*v.Z end end end,
             __add=function(a,b) return vec(a.X+b.X,a.Y+b.Y,a.Z+b.Z) end,
             __sub=function(a,b) return vec(a.X-b.X,a.Y-b.Y,a.Z-b.Z) end,
+            __unm=function(a) return vec(-a.X,-a.Y,-a.Z) end,
             __mul=function(a,b) return vec(a.X*b,a.Y*b,a.Z*b) end,
         })
     end
@@ -539,6 +553,7 @@ do
     local hum=node({Health=100,HipHeight=2})
     LocalPlayer.Character=node({FindFirstChild=function()return a end, FindFirstChildOfClass=function()return hum end})
     p.Character=node({FindFirstChild=function()return b end})
+    -- END replay vectors
     do
         local oldGet,oldRole,oldStat,oldBoard=GetCurrentMap,FH.AmBeast,FH.Stat,TradeBoard.Find
         local farm,hide,rescue,target=Follow.AutoFarm,AH.Active,AR.Active,Follow.Target
@@ -900,6 +915,7 @@ do
     assert(select(2,Cmd.gameRequest("hit me then"))=="me")
     assert(not Cmd.Intent("don't try to hit me"))
     do
+        -- BEGIN replay keyboard
         local oldNow,oldWait,roster=os,task.wait,Players.GetPlayers
         local stat,trueFlag,done,clear,slots,move,mark=FH.Stat,FH.True,FH.Done,FH.ComputerContactClear,FH.CompTriggers,FH.Move,FH.MarkWork
         local hold,release,contact,gate=Follow.Hold,Follow.Release,FH.SetContactApproach,Ctl.Gate
@@ -928,6 +944,7 @@ do
             return scenario~="refused"
         end
         Follow.Release=function()held=false end
+        -- END replay keyboard
         FH.Done=function()return scenario=="own" and clock>=13 end
         for _,case in ipairs({"shared","refused","own"}) do
             clock,presses,held,scenario=10,0,false,case
@@ -936,6 +953,43 @@ do
             if case=="own" then assert(result=="done" and presses==1)
             else assert(result=="unconfirmed" and clock<13 and presses<=2,case) end
         end
+        -- A real monotonic clock changes between reads in one frame.
+        os={clock=function()clock+=0.000002 return clock end}
+        for _,case in ipairs({"plateau","pulse","join","dropped","flat","stop"}) do
+            clock,presses,held=0,0,false
+            task.wait=function(dt) clock+=dt assert(clock<62,"PC loop") end
+            FH.Done=function()return clock>=60 end
+            Players.GetPlayers=function()
+                return case=="join" and clock>4 and {LocalPlayer,p} or {LocalPlayer}
+            end
+            FH.Stat=function(who,key)
+                if key==FH.HACK_EVENT and not(case=="dropped" and clock>6 and clock<6.85) then
+                    return {Value=who==p and side or first}
+                end
+                if key==FH.HACK_INPUT then
+                    return {Value=who==p or held and ((case~="pulse" and case~="join") or clock<0.15)}
+                end
+                if key==FH.HACK_PROGRESS then
+                    local meter=math.floor((clock-math.clamp(clock-2,0,4.55))*4)/250
+                    return {Value=case=="flat" and 0 or meter}
+                end
+            end
+            local result=FH.ComputerContact(77,comp,first,function()return case=="stop" and clock>5 end)
+            if case=="join" or case=="flat" then
+                assert(result=="unconfirmed" and clock<8 and presses==2,case)
+            elseif case=="stop" then assert(result=="stopped" and clock<5.1)
+            else assert(result=="done" and presses==1,case) end
+            assert(not held)
+        end
+        clock,presses,held=0,0,false
+        FH.Done=none
+        task.wait=function(dt) clock+=dt assert(clock<2*Follow.HackMax+1,"stale typing") end
+        FH.Stat=function(_,key)
+            if key==FH.HACK_EVENT then return {Value=first} end
+            if key==FH.HACK_TYPING then return {Value=held} end
+        end
+        assert(FH.ComputerContact(77,comp,first,none)=="timeout" and not held and presses==1)
+        print("PC advancing clock, skill pause, first input pulse, teammate, signal loss and cancellation ok")
         a.Position,b.Position,b.AssemblyLinearVelocity=prevA,prevB,prevV
         FH.Stat,FH.True,FH.Done,FH.ComputerContactClear,FH.CompTriggers,FH.Move,FH.MarkWork=stat,trueFlag,done,clear,slots,move,mark
         Follow.Hold,Follow.Release,FH.SetContactApproach,Ctl.Gate=hold,release,contact,gate
@@ -948,6 +1002,10 @@ do
         local move=hum.MoveDirection
         a.Position,a.CFrame,b.Position=vec(0,3,0),node({LookVector=vec(1,0,0)}),vec(8,3,0)
         hum.MoveDirection=vec(1,0,0)
+        Workspace.Raycast=function(_,origin,dir)
+            assert(origin.Y==4.25)
+            if blocked then return {Distance=2} end
+        end
         local chase={auto={},motion={}}
         assert(Cmd.observe(chase,a,b,10))
         blocked=true
@@ -975,6 +1033,178 @@ do
         FH.MotionProfile,Workspace.Raycast,FH.LastJump,FH.AmBeast=profile,cast,oldJump,beast
         a.CFrame,a.Position,b.Position,hum.MoveDirection=facing,oldPos,other,move
         print("Beast last visible point, floor, obstacles, landing, carry and Runner ok")
+    end
+    do
+        local oldOs,oldLanes,oldMotion,oldFly=os,FH.LiveLanes,FH.Motion,FH.JumpFlight
+        local prevA,prevB,prevSize=a.Position,b.Position,a.Size
+        local prevRoot,prevSit,prevFloor=hum.RootPart,hum.Sit,hum.FloorMaterial
+        local lane,move,runner,gate=FH.TraversalLane,FH.Move,Cmd.runnerStep,Ctl.On
+        local tok,clock={owner="command",ok=yes,hunt=true},0
+        os={clock=function()return clock end}
+        FH.LiveLanes,FH.Motion,FH.JumpFlight=nil,{token=tok},nil
+        a.Position,b.Position,a.Size=vec(0,3,0),vec(25,3,0),vec(2,2,1)
+        hum.RootPart,hum.Sit,hum.FloorMaterial=a,false,Enum.Material.Grass
+        Ctl.On=none
+        assert(FH.RejectLane(tok,hum,b.Position,1),"hunt lost the blocked lane")
+        assert(FH.LaneRejected(a.Position,b.Position,0))
+        assert(not FH.LaneRejected(a.Position,b.Position,8))
+        assert(not FH.LaneRejected(a.Position,vec(0,3,10),0) and not FH.LaneRejected(a.Position,vec(-5,3,0),0))
+        clock=1.1
+        assert(not FH.LaneRejected(a.Position,b.Position,0))
+        do
+            local prevSpeed,prevVelocity=hum.WalkSpeed,b.AssemblyLinearVelocity
+            local mock,origin=FH.Motion,b.Position
+            hum.WalkSpeed=16
+            b.Position,b.AssemblyLinearVelocity=vec(4.7,3,0),vec(8,0,0)
+            FH.Motion={token=tok}
+            FH.TraversalLane=yes
+            FH.Move=function(_,_,point) FH.Motion.aim=point return true end
+            assert(Follow.matchPace(tok,hum,a,b))
+            assert(math.abs(FH.Motion.pace.fraction-0.5)<0.001)
+            FH.TraversalLane=none
+            assert(not Follow.matchPace(tok,hum,a,b),"matched pace across a gap")
+            hum.WalkSpeed,b.AssemblyLinearVelocity=prevSpeed,prevVelocity
+            FH.Motion,b.Position=mock,origin
+        end
+        local steps,blockedAt,runnerChecks=0,nil,0
+        local chase={}
+        FH.TraversalLane=function(_,_,_,point) return not blockedAt or point.X<blockedAt end
+        FH.Move=function(_,_,point)
+            local step=point-a.Position
+            assert(step.X>0 and step.Magnitude<=6.001,"unsafe or reversed step")
+            steps+=1
+            return true
+        end
+        Cmd.runnerStep=function()runnerChecks+=1 end
+        for i=1,80 do
+            clock+=0.05
+            b.Position=vec(25+i*0.76,3,math.sin(i*0.04))
+            assert(Cmd.pursue(tok,chase,a,b,b.Position,clock),"lost cadence")
+            a.Position+=vec(0.8,0,0)
+        end
+        assert(steps==80 and runnerChecks==steps)
+        blockedAt=a.Position.X+3
+        assert(not Cmd.pursue(tok,chase,a,b,b.Position,clock) and steps==80)
+        blockedAt=nil
+        clock+=0.4
+        for i=1,12 do
+            clock+=0.05
+            Cmd.pursue(tok,chase,a,b,b.Position,clock)
+        end
+        assert(steps<=88 and FH.LaneRejected(a.Position,b.Position,0),"kept pushing a hidden obstacle")
+        -- The global route is still pending. Neither a direct path nor
+        -- an eight-stud sidestep fits inside this narrow L-shaped hall.
+        local ground,seg,route,cross,check,jump=Follow.GoalGround,FH.Seg,Follow.RouteProfile,
+            Follow.CrossingPlan,Follow.OwnedLaneClear,FH.TryJump
+        local vel=a.AssemblyLinearVelocity
+        Follow.GoalGround,Follow.RouteProfile,Follow.CrossingPlan,FH.TryJump=none,none,none,none
+        local cases,ray=0,Workspace.Raycast
+        Workspace.Raycast=function()return {Normal=vec(-1,0,0)}end
+        local function runHall(turn,width,dt,padding)
+            clock+=8
+            a.Position,a.AssemblyLinearVelocity=vec(0,3,0),vec(0,0,0)
+            local state,goal,lastDir={},vec(17,3,turn*width),nil
+            local function legal(_,_,_,from,to)
+                for i=1,32 do
+                    local x=from.X+(to.X-from.X)*(i/32)
+                    local z=(from.Z+(to.Z-from.Z)*(i/32))*turn
+                    if not ((math.abs(x)<=padding and z>=-0.5 and z<=width+padding)
+                        or (x>=-padding and math.abs(z-width)<=padding)) then return false end
+                end
+                return true
+            end
+            Follow.OwnedLaneClear=legal
+            FH.Seg=function(x,z,dir,y,length)
+                local pt=vec(x,y,z)
+                if legal(nil,nil,nil,pt,pt+dir*length) then return y end
+            end
+            FH.Move=function(_,_,point)
+                assert(legal(nil,nil,nil,a.Position,point),"corner cut")
+                local unit=(point-a.Position).Unit
+                assert(not lastDir or unit:Dot(lastDir)>-0.7,"corner reversal")
+                lastDir=unit
+                a.Position+=unit*math.min(16*dt,(point-a.Position).Magnitude)
+                a.AssemblyLinearVelocity=unit*16
+                return true
+            end
+            for step=1,90 do
+                if (goal-a.Position).Magnitude<=1.5 then break end
+                clock+=dt
+                assert(Follow.PlanStep(tok,hum,a,goal,0,state),"no step "..width.." at "..step.." z "..a.Position.Z)
+            end
+            assert((goal-a.Position).Magnitude<=1.5,"end of hall")
+            cases+=1
+        end
+        for _,padding in ipairs({0.62,0.9}) do
+            for _,dt in ipairs({1/30,1/20,1/15,1/12,0.095}) do
+                for _,turn in ipairs({-1,1}) do
+                    for n=16,65 do runHall(turn,n/5,dt,padding) end
+                end
+            end
+        end
+        Workspace.Raycast=ray
+        assert(cases==1000)
+        print("Beast 1000 narrow L turns without reversing, cutting through walls or stalling ok")
+        a.AssemblyLinearVelocity=vel
+        Follow.GoalGround,FH.Seg,Follow.RouteProfile,Follow.CrossingPlan,Follow.OwnedLaneClear,FH.TryJump=
+            ground,seg,route,cross,check,jump
+        do
+            local oldA,oldB,oldReal,oldSlots,oldDone,oldDesk=Computers,ExitDoors,IsRealComputer,FH.CompTriggers,FH.Done,FH.KeyboardLane
+            local map,back,front,here=node(),node(),node(),node()
+            local q={map=map,visited={}}
+            local function chair(comp,x)
+                return {Parent=comp,Position=vec(x,3,0)}
+            end
+            local chairs={[back]={chair(back,-17)},[front]={chair(front,19)},[here]={chair(here,2),chair(here,7)}}
+            Computers,ExitDoors,IsRealComputer,FH.Done,FH.KeyboardLane={here,back,front},{},yes,none,yes
+            FH.CompTriggers=function(comp)return chairs[comp] end
+            a.Position,a.AssemblyLinearVelocity=vec(0,3,0),vec(16,0,0)
+            assert(Cmd.patrolGoal(q,a,clock)==front and q.visited[here],"turning around a desk")
+            assert(FH.RejectLane(tok,hum,vec(8,3,0)))
+            assert(Cmd.patrolGoal(q,a,clock)==back,"blocked patrol")
+            q.visited[back]=clock
+            assert(Cmd.patrolGoal(q,a,clock)==front,"patrol revisited previous machine")
+            a.AssemblyLinearVelocity=vel
+            Computers,ExitDoors,IsRealComputer,FH.CompTriggers,FH.Done,FH.KeyboardLane=oldA,oldB,oldReal,oldSlots,oldDone,oldDesk
+            print("patrol momentum, blocked hall and alternate side of visited PC ok")
+        end
+        os,FH.LiveLanes,FH.Motion,FH.JumpFlight=oldOs,oldLanes,oldMotion,oldFly
+        a.Position,b.Position,a.Size=prevA,prevB,prevSize
+        hum.RootPart,hum.Sit,hum.FloorMaterial=prevRoot,prevSit,prevFloor
+        FH.TraversalLane,FH.Move,Cmd.runnerStep,Ctl.On=lane,move,runner,gate
+        print("Beast 80 continuous pursuit ticks, obstacle, invisible stop, alternate lane and expiry ok")
+    end
+    do
+        -- Integrate leader and follower at irregular frame intervals.
+        local gap,low,high=4.7,10,0
+        for i=1,250 do
+            local speed=i<80 and 16 or i<150 and 6 or 13
+            local dt=i%3==0 and 0.09 or 0.05
+            local pace=Follow.paceFraction(gap,speed,16)
+            assert(pace and pace>0 and pace<=1,"pace stopped or sped up")
+            gap+=(speed-16*pace)*dt
+            low,high=math.min(low,gap),math.max(high,gap)
+        end
+        assert(low>=4.6 and high<=4.8 and not Follow.paceFraction(3,-5,16))
+        assert(not Follow.paceFraction(4.7,0,16) and not Follow.paceFraction(11,16,16))
+        assert(Follow.paceFraction(7,9,16)>Follow.paceFraction(4,9,16))
+        local old=Workspace.Raycast
+        local params=FH.SupportRays
+        FH.SupportRays={}
+        local comp=node()
+        local desk=node({Name="Desk",CanCollide=true,IsDescendantOf=function(_,x)return x==comp end})
+        local trig=node({Position=vec(3,0,0),Size=vec(1,2,3),CFrame={
+            PointToObjectSpace=function(_,v)return vec(v.Z,0,3-v.X)end,
+            PointToWorldSpace=function(_,v)return vec(3-v.Z,0,v.X)end}})
+        local pos=vec(0,3,3)
+        local point=FH.KeyboardPoint(trig,pos)
+        assert(math.abs(point.X-2.45)<0.01 and math.abs(point.Z-0.08)<0.01 and point.Y==3)
+        Workspace.Raycast=function()return {Instance=desk}end
+        assert(not FH.KeyboardLane(comp,trig,pos,point),"path through desk")
+        Workspace.Raycast=none
+        assert(FH.KeyboardLane(comp,trig,pos,point))
+        Workspace.Raycast,FH.SupportRays=old,params
+        print("moving leader pace, approach speed, rotated keyboard inset and solid desk ok")
     end
     -- Simulate an in-range Beast command. Never issue actual mouse input.
     local swings=0
@@ -1115,8 +1345,15 @@ do
                     assert(tok.ok())
                     if trips==1 then
                         bound=false
-                        assert(abort())
+                        assert(not abort(),"single missed rope read")
+                        clock+=0.26
+                        assert(abort(),"rope stayed missing")
                     elseif trips==2 then
+                        bound=false
+                        assert(not abort())
+                        clock+=0.15
+                        bound=true
+                        assert(not abort(),"reconnected rope")
                         full=true
                         assert(abort())
                         full=false
@@ -2021,13 +2258,14 @@ do
         p.Parent=Players
         CB.OnChat(p,"play normally now")
         q.readyAt=0
-        local facing=a.CFrame
+        local facing,oldSight=a.CFrame,Workspace.Raycast
+        Workspace.Raycast=none
         a.CFrame=node({LookVector=vec(1,0,0)})
         Cmd.beastStep()
         assert(not Cmd.beastPick(q,a,os.clock()),"do not see the player behind us")
         a.CFrame=node({LookVector=vec(-1,0,0)})
         Cmd.beastStep()
-        a.CFrame=facing
+        a.CFrame,Workspace.Raycast=facing,oldSight
         assert(hits[1]==p and hits[2]==other and not Cmd.ActiveId)
         CB.OnChat(p,"free round?")
         assert(q.asker==p)

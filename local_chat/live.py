@@ -187,6 +187,77 @@ def context(data):
     return "; ".join(facts)
 
 
+# Index just this speaker's delivered statements, never generated answers or
+# ambient quotes. Rebuild from the bounded history so expiry needs no cleanup.
+STORY=re.compile(r"^my ([a-z]+) ((?:[a-z]+ed|hit|broke|ran|got|fell|stole|took|made|went|ate|lost|won|left|found|saw)\b.*)",re.I)
+FIX=re.compile(r"^(?:(?:no|wait|nah|sorry)[, ]+)?(?:i meant|i mean|it was|actually) +my +([a-z]+)[.! ]*$",re.I)
+CLAIM=re.compile(r"^(?:my .{1,38} (?:is|was)|i (?:pick(?:ed)?|cho(?:ose|se)|love|like|prefer|support|want))\b",re.I)
+COMMON=set("i a an the in do did is it are was have and to my me that about or what which who how can u you tell said remember like pick choose again".split())
+CATEGORIES={
+    "drink":set("drink drinks tea boba water coffee matcha milk soda juice".split()),
+    "sport":set("sport sports soccer football volleyball tennis basketball hockey".split()),
+    "music":set("band singer music song songs".split()),
+    "anime":set("anime manga".split()),
+    "football":set("goat messi ronaldo".split())
+}
+
+
+def speaker_claims(history):
+    claims=[]
+    prior=None
+    for question,_ in history:
+        for line in question.split(" / "):
+            line=line.strip()
+            correction=FIX.fullmatch(line)
+            if correction and prior:
+                claims[-1]="my "+correction[1]+" "+prior[2]
+                prior=STORY.match(claims[-1])
+                continue
+            prior=None
+            if not line or "?" in line or PRIVATE.search(line) or UNSAFE.search(line):
+                continue
+            prior=STORY.match(line)
+            if prior or CLAIM.match(line):
+                claims.append(line)
+    return claims
+
+
+def relevant_claim(query,history):
+    candidates=speaker_claims(history)
+    if not candidates:
+        return None
+    keys=set(words(query))-COMMON
+    if not keys:
+        return candidates[-1] if re.search(r"\b(?:pick|choose|mine|say|said)\b",query,re.I) else None
+    def rank(line):
+        terms=set(words(line))-COMMON
+        return 4*len(keys & terms)+sum(bool(keys & group and terms & group) for group in CATEGORIES.values())
+    best=max(reversed(candidates),key=rank)
+    return best[:150] if rank(best) else None
+
+
+def passing_followup(data,history):
+    if not history or data.get("action") or data.get("dispute"):
+        return False
+    text=data["text"].lower()
+    previous=" ".join(history[-1])
+    return bool(re.search(r"\b(?:switch(?:ed|ing)?|chang(?:ed|ing))\b",text)
+                and re.search(r"\bpass(?:ing|es)?\b",previous,re.I)
+                and re.search(r"\b(?:Messi|Ronaldo|cr7)\b",previous,re.I))
+
+
+def consistent_pick(lines):
+    # "I still root for Ronaldo" is a complete answer to a challenge.
+    # Requiring both names caused unnecessary retries and contradictions.
+    text=" ".join(lines).lower().replace("'","")
+    if re.search(r"\b(?:goa|switched to messi|messi(?:s| is)? (?:still )?(?:my |the )?(?:goat|favou?rite|pick)|messi first|ronaldo second)\b",text):
+        return False
+    if re.search(r"\b(?:ronaldo|cr7)(?:s)? (?:still |has |is |a |the )*(?:better pass|passes better|passing is better)",text):
+        return False
+    return bool(re.search(r"\b(?:ronaldo|cr7)s?\b",text) or
+                re.search(r"\b(?:just|only|said)\b.*\b(?:passes|passing|passer)\b",text))
+
+
 def prompt(data,history,shout,compact=False):
     turns=1 if compact else 3
     recent=list(history)[-turns:]
@@ -227,32 +298,42 @@ def prompt(data,history,shout,compact=False):
         guide+=f". Your nickname is {NICKNAME}. No known creator or owner in game. No biography, age or time played."
         if NAME_QUERY.fullmatch(text):
             guide+=" Give your nickname in four words or fewer."
-    recall=kind=="recall" or bool(re.search(r"\b(?:did i|do i|was my|is my|i told you|remember my|what was mine)\b",text))
+    recall=kind=="recall" or bool(re.search(r"\b(?:did i|do i|was my|is my|i told you|remember my|what was mine|what did my|who .*\bmy)\b",text))
     quote=None
-    if recall:
-        # Label evidence as the player's words, never as Tango's preferences.
-        claims=[q for q,_ in history if re.search(r"\b(?:my .{1,38} is|i (?:pick|choose|love|like|prefer|meant|support))\b",q,re.I)
-                and not q.endswith("?") and not re.match(r"^(what|who|how|where|when|why|which|do |did |can )",q,re.I)]
-        matches=[q for q in claims if selected in PREFERENCES and topic(q)==selected]
-        if matches or (claims and selected not in PREFERENCES):
-            guide+=". Recall only what the other player said."
-            quote=(matches or claims)[-1][:100]
+    if recall and not (data.get("action") or data.get("dispute")):
+        prefix=data["text"].rsplit(" / ",1)
+        evidence=history if len(prefix)==1 else [*history,(prefix[0],"")]
+        quote=relevant_claim(last,evidence)
+        if quote:
+            # Don't reintroduce a superseded statement or an unrelated
+            # recent subject in compact mode.
+            messages=messages[:1]
+            rows=[]
+            guide="Answer their question directly using only the friend's quoted words. Use second person. No guesses or extra details."
         elif selected in PREFERENCES:
             guide+=". No confirmed pick for this friend on that subject. Ask them."
     elif re.match(r"^(?:my .{1,30} is|i (?:like|love|prefer|support|pick)) ",text):
         guide+=". They're sharing their own taste. Respond to their pick first without correcting them."
         if selected=="football":
-            guide+=". You're a Ronaldo fan for finishing and headers. Credit Messi for passing. No stories, match results or records."
+            guide+=". Your own pick is Ronaldo. Playfully defend his finishing in one short phrase. Avoid match results or records."
     elif selected in PREFERENCES:
         guide+=". "+PREFERENCES[selected]
     if re.search(r"\b(?:do (?:u|you) (?:like|love|hate)|(?:ur|your) (?:thoughts|opinion)|what do (?:u|you) think|(?:would|could) (?:u|you) (?:live|move|visit))\b",text):
         guide+=". Give the character's personal opinion with one concrete detail. Don't claim a real visit or give a disclaimer."
-    correction=re.match(r"^(?:(?:no|wait|nah|sorry)[, ]+)?(?:i meant|i mean|it was|actually) +my +([a-z]+)[.!? ]*$",text)
+    correction=FIX.fullmatch(last)
+    updated=None
+    if correction and not data.get("action") and not data.get("dispute"):
+        sequence=[*history,(data["text"],"")]
+        facts=speaker_claims(sequence)
+        events=[q.strip() for q,_ in sequence[-2:] for q in q.split(" / ")]
+        if len(events)>1 and (STORY.match(events[-2]) or FIX.fullmatch(events[-2])) and facts and STORY.match(facts[-1]):
+            updated=facts[-1]
+            quote=None
     if correction and recent:
         guide+=". The speaker corrected a detail about THEIR story. The corrected subject belongs to them. React to the corrected event in second person."
     elif re.match(r"^my [a-z]+ (?:[a-z]+ed|hit|broke|ran|got|fell|stole|took|made|went|ate)\b",text):
         guide+=". React to the speaker's specific story. Mention the subject of the event. Ask a short follow-up if it fits."
-    if re.search(r"\b(?:fps|lagging|lagged|ping|mouse|keyboard|lag)\b",text):
+    if not quote and not correction and re.search(r"\b(?:fps|lagging|lagged|ping|mouse|keyboard|lag)\b",text):
         guide+=". They're venting about their device. React to them. Don't offer tech support unless asked."
     if selected=="drink" and "pearls" in text:
         guide+=". Without pearls you still like the milk tea. Explain what you like about the tea itself."
@@ -262,7 +343,7 @@ def prompt(data,history,shout,compact=False):
         guide+=". Refer to a concrete point from each side without pretending you saw it."
     if re.search(r"\b(?:shut up|ur trash|you suck|u suck|so bad|ur bad)\b",text):
         guide+=". Short dry comeback about what they just said. Focus on the chat itself. No apology, gameplay, lobby or next round."
-    if recent and re.fullmatch(r"(?:that(?:'s|s| is) )?(?:rich coming from (?:u|you)|look who'?s talking|says (?:u|you)|you'?re one to talk|speak for yourself|pot calling the kettle black|hypocrite)[!?. ]*",text):
+    if not quote and recent and re.fullmatch(r"(?:that(?:'s|s| is) )?(?:rich coming from (?:u|you)|look who'?s talking|says (?:u|you)|you'?re one to talk|speak for yourself|pot calling the kettle black|hypocrite)[!?. ]*",text):
         # Their point is about our last comment. Incidental map facts can
         # cause a small model to change the subject or invent a game event.
         guide="Your friend points out the irony of your last words. Laugh at yourself or concede their point in two to five words."
@@ -271,28 +352,40 @@ def prompt(data,history,shout,compact=False):
         kind="tease"
     if shout:
         guide+=". Show surprise in one to three words or ask a quick question. No action or location claims."
-    if recent and re.search(r"\b(?:switch(?:ed|ing)?|chang(?:ed|ing))\b",text) and topic(recent[-1][0])=="football":
-        guide+=". Distinguish skill from overall preference. Mention Messi's passing and Ronaldo as your GOAT."
+    switched=passing_followup(data,history) and not quote
+    if switched:
+        messages=messages[:1]
+        rows=[]
+        guide="You're still a Ronaldo fan. You only gave Messi credit for passing. Defend your choice in one line under ten words, using both names."
     if recent and re.search(r"^(why|but why|how come|wdym|what do u mean|which one|just tell me|explain)\b",data['text'],re.I):
         guide+=". Clarify your last answer with a concrete reason or name"
     if recent and re.search(r"\b(?:it|there|why|that city)\b",text) and re.search(r"\bhanoi\b"," ".join(recent[-1]),re.I):
         guide+=". The subject is Hanoi, Vietnam's capital. You like the food, especially pho. No claims of travel."
+    if re.fullmatch(r"my (?:football |soccer )?(?:goat|favou?rite player) is (?:lionel )?messi[.! ]*",text) and not (data.get("dispute") or data.get("action")):
+        messages=messages[:1]
+        rows=[]
+        guide="They like Messi. You love watching Ronaldo score headers. Share that preference casually in under ten words. No comparisons or statistics."
+    if updated:
+        messages=messages[:1]
+        rows=[]
+        guide="They corrected their story. React to the updated event in one short line. Mention their corrected subject. Don't invent any new action."
+    if not data.get("dispute") and re.fullmatch(r"(?:shut up|shush|be quiet)[! .?]*",text):
+        messages=messages[:1]
+        rows=[]
+        guide="Your friend told you to be quiet. Tease them back about talking too. Keep it playful and under eight words."
     messages[0]["content"]+="\nCurrent facts: "+guide
     latest=data['text']
-    if correction and recent:
-        # Rewrite only an unambiguous possessive at the start of the last
-        # speaker turn, preserving the event and never altering game commands.
-        earlier=recent[-1][0]
-        if re.match(r"^my [a-z]+ (?:[a-z]+ed|hit|broke|ran|got|fell|stole|took|made|went|ate)\b",earlier,re.I) and not earlier.endswith("?"):
-            revised=re.sub(r"^my [a-z]+ ", "my "+correction[1]+" ",earlier,count=1,flags=re.I)
-            latest+=". Corrected story: "+revised
-    if re.match(r"^my [a-z]+ (?:[a-z]+ed|hit|broke|ran|got|fell|stole|took|made|went|ate)\b",text):
-        subject=text.split()[1]
+    if switched:
+        latest="you just said Messi passes better / "+last
+    if updated:
+        latest=updated+" (react to my "+correction[1]+")"
+    if not updated and not quote and STORY.match(last):
+        subject=last.split()[1]
         if subject.isascii() and subject.isalpha():
             latest+=" (ask me a short question about my "+subject+")"
     if quote:
-        latest="Earlier I said "+json.dumps(quote)+". Now I ask: "+latest
-    elif kind in ("reason","challenge","clarify") and recent:
+        latest="Earlier I said "+json.dumps(quote)+". Now I ask: "+last
+    elif not updated and not switched and kind in ("reason","challenge","clarify") and recent:
         latest="Your answer to "+json.dumps(recent[-1][0][:100])+" was "+json.dumps(recent[-1][1][:120])+". My follow-up: "+latest
     if rows:
         latest="Nearby quotes for context: "+json.dumps(rows[-5:],ensure_ascii=False)+"\nReply to this: "+latest
@@ -383,7 +476,10 @@ class Room:
                 # Direct questions about identity still pass through unchanged.
                 if "personal opinion" in messages[0]["content"] and "Your nickname" not in messages[0]["content"]:
                     raw=re.sub(r"^i (?:don't|do not) have (?:personal )?(?:feelings|opinions|preferences)[, ]+but +","",raw,flags=re.I)
-                lines=format_reply(raw,recent,loud)
+                # A second factual question can have the very same correct
+                # short answer. Allow it when explicitly requesting recall.
+                direct=messages[-1]["content"].startswith("Earlier I said ")
+                lines=format_reply(raw,[] if direct and len(words(raw))<=5 else recent,loud)
             except BadReply:
                 lines=None
             # A direct nickname lookup is a profile field. A generated gloss
@@ -392,6 +488,9 @@ class Room:
                 if not lines or len(lines)!=1 or len(lines[0].split())>4 or NICKNAME not in lines[0].split() or mismatch(lines,data):
                     lines=[NICKNAME]
                     self.source="nickname"
+            if lines and passing_followup(data,history) and not consistent_pick(lines):
+                messages[0]["content"]+="\nTell your friend who you still root for in five words or fewer."
+                continue
             if mismatch(lines,data):
                 messages[0]["content"]+="\nDrop any claims about yourself, your role, location, or movement. Just react to the other person."
                 continue
@@ -608,7 +707,7 @@ def warm_model():
     probe=prompt(dict(role='lobby',text='yo tango'),[],False)
     for index,name in enumerate(choices):
         MODEL=name
-        print(f"ROC live 3 | Warming up {name}",flush=True)
+        print(f"ROC live 4 | Warming up {name}",flush=True)
         try:
             generate(probe,True)
             started=time.monotonic()

@@ -57,6 +57,56 @@ class DialogueTest(unittest.TestCase):
         self.reply(turn("and yours?",turn=3,heardTurn=2,heardCount=1),"Ronaldo")
         self.assertIn("Ronaldo",self.seen[-1][0]['content'])
 
+    def test_story_corrections_stay_with_the_speaker(self):
+        history=[("my cat bumped my mouse","is the cat ok"),
+                 ("wait i meant my dog","right"),
+                 ("coffee or boba","boba")]
+        for compact in (True,False):
+            msg=live.prompt(turn("who bumped my mouse?"),history,False,compact)
+            self.assertIn("my dog bumped my mouse",msg[-1]["content"])
+            self.assertNotIn("cat",msg[-1]["content"])
+            self.assertNotIn("boba",str(msg))
+        self.reply(turn("my cat bumped my mouse",turn=1),"ouch")
+        self.reply(turn("i meant my dog",turn=2,heardTurn=1,heardCount=1),"your dog?")
+        self.reply(turn("who bumped my mouse?",uid="B",lastSpeaker="A",lastTurn=2,lastCount=1),"who?")
+        self.assertNotIn("my dog",str(self.seen[-1]))
+        self.reply(turn("who bumped my mouse?",turn=3),"your dog")
+        self.assertIn("my dog bumped my mouse",str(self.seen[-1]))
+
+    def test_merged_correction_and_repeated_fact(self):
+        merged="my cat moved my mouse / wait i meant my dog"
+        for text in [merged,merged+" / who moved my mouse?"]:
+            msg=live.prompt(turn(text),[],False,True)
+            self.assertIn("my dog moved my mouse",msg[-1]["content"])
+            self.assertNotIn("cat",msg[-1]["content"])
+        self.reply(turn("my goat is Messi",turn=1),"Messi")
+        self.assertEqual(self.reply(turn("who did i pick?",turn=2,heardTurn=1,heardCount=1),"Messi"),["Messi"])
+
+    def test_claims_ignore_answers_questions_and_unrelated_topics(self):
+        history=[("i prefer tea over coffee","boba"),("my favorite sport is tennis","same"),
+                 ("my sport is hockey?","yeah"),("what did i say","my goat is Ronaldo")]
+        self.assertEqual(live.relevant_claim("what sport did i pick",history),"my favorite sport is tennis")
+        self.assertEqual(live.relevant_claim("what drink did i pick",history),"i prefer tea over coffee")
+        self.assertIsNone(live.relevant_claim("who is my goat",history))
+        self.assertEqual(live.speaker_claims([("my dog went home / wait i meant my cat","")]),["my cat went home"])
+
+    def test_skill_does_not_change_favorite(self):
+        data=turn("so u switched teams now?")
+        self.assertTrue(live.passing_followup(data,[("what about passing","Messi")]))
+        self.assertFalse(live.passing_followup(data,[("who passed the test","Sam")]))
+        self.assertFalse(live.consistent_pick(["Messi first Ronaldo second"]))
+        self.assertFalse(live.consistent_pick(["Ronaldo passes better but Messi is my goat"]))
+        self.assertTrue(live.consistent_pick(["i said Messi passes better i still pick Ronaldo"]))
+        self.assertTrue(live.consistent_pick(["no i still root for Ronaldo"]))
+        self.assertTrue(live.consistent_pick(["Ronaldo's still my pick"]))
+        self.assertFalse(live.consistent_pick(["Ronaldo still has better passing"]))
+        self.assertFalse(live.consistent_pick(["Ronaldo's passing is better"]))
+        self.reply(turn("what about passing?",turn=1),"Messi passes better")
+        answers=iter(["Messi first Ronaldo second","Messi for passing but Ronaldo overall"])
+        result=self.room.reply(turn("so u switched teams now?",turn=2,heardTurn=1,heardCount=1),
+                               lambda *_args,**_kw:next(answers))
+        self.assertEqual(result,["Messi for passing but Ronaldo overall"])
+
     def test_dispute_and_quotes(self):
         data=turn("i was finishing the last pc",dispute=True,
                   nearby=[dict(speaker="p1",text="you left me"),dict(speaker="game",text="https://example.org")])
