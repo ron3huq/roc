@@ -33,12 +33,50 @@ do
     assert(last and last.guard() and last.text:find("private"))
     assert(CB.Ask({player=other,text="who created u tango"}):find("account or"))
     assert(CB.Ask({player=other,text="the chat"}):find("custom chat"))
+    assert(CB.Ask({text="my favorite anime is Naruto",player=other}))
+    assert(CB.Ask({text="what anime do i like",player=other})=="you said Naruto")
+    assert(CB.Ask({text="i meant yours",player=other}):find("Haikyuu"))
     CB.OnChat(other,"mute")
     assert(CB.speaker(other).mute and CB.CanSpeak() and not CB.speaker(p).mute)
     CB.OnChat(other,"unmute")
     assert(not CB.speaker(other).mute)
     CB.Out,CB.DirectReplies=oldOut,prev
     print("single retort, mute scoped by speaker, creator, recovery after questions ok")
+end
+do
+    local beast,match,inside,stat=FH.AmBeast,FH.MatchOn,FH.InMatchPlayer,FH.True
+    local other=node({Name="Kira",DisplayName="Kira",UserId=973,Parent=Players})
+    local oldOut,prev,mode=CB.Out,CB.DirectReplies,CB.Mode
+    local yes,no=function() return true end,function() return false end
+    FH.AmBeast,FH.MatchOn,FH.InMatchPlayer,FH.True=no,yes,yes,no
+    CB.Out,CB.DirectReplies={},nil
+    CB.OnChat(other,"hey tango")
+    local old=CB.DirectReplies.queue[1]
+    assert(old.guard())
+    local pending={tok=CB.Token,player=other}
+    CB.localChat.latest[other.UserId]=pending
+    for _,m in ipairs({"normal","player","funny"}) do
+        CB.Mode=m
+        for _,word in ipairs({"hit","HIT!!","@Tango hit","hit hit","hittt tango","bro hit","i got hit"}) do
+            assert(CB.HitCall(word),word)
+            CB.OnChat(other,word)
+        end
+    end
+    CB.Mode=mode
+    assert(not CB.ReplyAlive(old.item) and pending.superseded and not CB.localChat.latest[other.UserId])
+    assert(#CB.DirectReplies.queue==1 and #CB.Out==0)
+    for _,text in ipairs({"hit me","come hit me","hit Alex","did u get hit","hit help me","that hit hard"}) do
+        assert(not CB.HitCall(text))
+    end
+    CB.OnChat(other,"tango where is italy?")
+    assert(CB.DirectReplies.queue[2].guard() and CB.DirectReplies.queue[2].text:find("Europe"))
+    FH.AmBeast=yes
+    assert(not CB.HitCall("hit") and Cmd.Intent("hit")=="hit")
+    FH.AmBeast,FH.InMatchPlayer=no,no
+    assert(not CB.HitCall("hit"))
+    FH.AmBeast,FH.MatchOn,FH.InMatchPlayer,FH.True=beast,match,inside,stat
+    CB.Out,CB.DirectReplies=oldOut,prev
+    print("survivor hit call silent, next question live, Beast and lobby unaffected")
 end
 CB.OnChat(p,"hello tango")
 local first=CB.DirectReplies.queue[1]
@@ -528,6 +566,43 @@ do
     end
     Vector3.new=vec
     do
+        local s={}
+        local goal=vec(86,37,319)
+        local loops=0
+        for i,x in ipairs({160,157,154,150,153,157,160,157,154,150,153,157,160}) do
+            local dir=Follow.ReturnLane(s,i*0.24,vec(x,27,230),goal)
+            if dir then loops+=1 assert(dir.X<0) end
+        end
+        assert(loops==1)
+        for _,kind in ipairs({"straight","climb","moving","stop","teleport"}) do
+            local state={}
+            for i=1,90 do
+                local x=i%6<3 and 4 or -4
+                local pos=vec(kind=="straight" and i*2 or kind=="stop" and 0 or kind=="teleport" and x*10 or x,
+                    kind=="climb" and i or 0,0)
+                assert(not Follow.ReturnLane(state,i*0.25,pos,kind=="moving" and vec(i*2,0,0) or goal),kind)
+            end
+        end
+        local tread={Position=vec(159.5,25.5,229.9),Action=Enum.PathWaypointAction.Walk}
+        local step={Position=vec(159.5,31.1,232.8),Action=Enum.PathWaypointAction.Jump}
+        local at=vec(159.3,27.3,229.9)
+        assert(Follow.OnTread(at,24.3,tread,step))
+        assert(not Follow.OnTread(at,17,tread,step))
+        tread.Action=Enum.PathWaypointAction.Jump
+        assert(not Follow.OnTread(at,24.3,tread,step))
+        local ray,vent,belt,rejected,clear=Workspace.Raycast,FH.VentBetween,FH.BeltBetween,FH.LaneRejected,FH.ApproachClear
+        FH.VentBetween,FH.BeltBetween,FH.ApproachClear=none,none,yes
+        FH.LaneRejected=function(from,to)return to.X>4 end
+        Workspace.Raycast=function(_,_,dir) if dir.Y<0 then return {Normal=vec(0,1,0)} end end
+        local dir=Follow.BreakerDirection(vec(0,3,0),vec(20,3,0),0)
+        assert(dir and dir.X<0.8)
+        Workspace.Raycast=none
+        assert(not Follow.BreakerDirection(vec(0,3,0),vec(20,3,0),0))
+        Workspace.Raycast,FH.VentBetween,FH.BeltBetween,FH.LaneRejected,FH.ApproachClear=ray,vent,belt,rejected,clear
+        assert(DG.Classify({motionActive=true,moveDir=1,v=16})=="moving")
+        print("returning to the same floor, moving target, safe breakout, tread before jump ok")
+    end
+    do
         local function lane(x,dir)
             return {dir=vec(0,0,dir),side=vec(1,0,0),p=vec(x,6,0),slope=dir*0.45,length=12,width=3}
         end
@@ -542,6 +617,17 @@ do
         assert(not FH.BeltBetween(vec(8,3,-26),vec(8,14,14),5))
         local entry,twin=FH.BeltEntry(down)
         assert(twin==up and entry.X==0 and entry.Z< -12)
+        local floor,clear,vent=Follow.GoalOnFloor,FH.ApproachClear,FH.VentBetween
+        FH.VentBetween,Follow.GoalOnFloor,FH.ApproachClear=none,none,yes
+        local rider={Position=vec(8,7,0)}
+        local landing=FH.BeltRedirect(888,{},rider,down)
+        assert(landing and landing.Z<0 and landing.X==8)
+        Follow.GoalOnFloor=yes
+        rider.Position=vec(8,3,-16)
+        FH.ApproachClear=function(_,goal)return goal.X>=2 end
+        local parallel=FH.BeltRedirect(888,{},rider,down)
+        assert(parallel and parallel.X==2 and parallel.Z==-16)
+        FH.VentBetween,Follow.GoalOnFloor,FH.ApproachClear=vent,floor,clear
         HideState.belts[up]=nil FH.Belts=old
         local feet,probe,limits,clear=FH.Feet,FH.MotionProfile,FH.NativeJumpLimits,Follow.PlanClear
         FH.Feet=function()return 0 end
@@ -1087,6 +1173,10 @@ do
         CB.Seen={}
         CB.OnChat(p,"come hit me")
         assert(routes==1 and clicks==1 and not Cmd.ActiveId,"far chat hit me failed "..routes.." "..clicks)
+        a.Position=vec(0,0,0)
+        down=false
+        CB.OnChat(p,"hit")
+        assert(routes==2 and clicks==2 and not Cmd.ActiveId,"Beast bare hit")
         assert(not Cmd.Intent("hit me through the wall") and not Cmd.Intent("he hit me"))
         -- Miss, then re-acquire while the hammer is still cooling down.
         down=false
@@ -1221,6 +1311,90 @@ do
             FH.Move=function() a.Position=vec(0,0,math.sin(clock*70)*0.3) return true end
             started=clock
             assert(FH.ComputerContact(55,door,slot,none)=="blocked" and clock-started<1.65)
+            -- Actual School and Homestead seat coordinates. A front player
+            -- at a side boundary still owns exactly one slot via ActionEvent.
+            local function seat(x,y,z)
+                local q=lever(x,node())
+                q.Position=vec(x,y,z)
+                q.Size=vec(2,5,2)
+                q.CFrame.PointToObjectSpace=function(_,p)return p-q.Position end
+                q.CFrame.PointToWorldSpace=function(_,p)return p+q.Position end
+                return q
+            end
+            local left,mid,right=seat(108.6,50.8,4.1),seat(112.8,50.8,-0.8),seat(108.5,50.8,-5.7)
+            local seats={left,mid,right}
+            local start=vec(112.3,50.8,3)
+            assert(FH.KeyboardSeat(seats,start,nil,{Parent=mid},true)==mid)
+            assert(FH.KeyboardSeat(seats,left.Position,nil,{Parent=mid},true)==left)
+            assert(FH.KeyboardSeat(seats,mid.Position,nil,nil,false)==mid)
+            assert(not FH.KeyboardSeat(seats,mid.Position+vec(0,10,0),nil,mid,true))
+            local v=vec(0,0,-16)
+            assert(FH.KeyboardSeat(seats,left.Position+vec(0,0,4),v,nil,false)==left)
+            assert(not FH.KeyboardSeat(seats,left.Position+vec(0,0,4),v*(-1),nil,false))
+            local corner=FH.KeyboardCorner(seats,left,start,false)
+            assert(corner.Z>4.6 and math.abs(corner.X-start.X)<0.05)
+            local home={seat(8.4,21.2,261.4),seat(5.2,21.2,256.7),seat(5.2,21.2,266.1)}
+            assert(FH.KeyboardCorner(home,home[3],vec(8.2,21.7,265.2),false).Z>266.6)
+            local slots,occupied,clear,floor=FH.CompTriggers,FH.OccupiedKeyboards,FH.ApproachClear,Follow.GoalOnFloor
+            FH.CompTriggers=function()return seats end
+            local busy={[mid]=true}
+            FH.OccupiedKeyboards=function() return busy end
+            FH.ComputerSlotTaken=function(_,t) return busy[t] end
+            FH.ApproachClear,Follow.GoalOnFloor=yes,yes
+            a.Position=start
+            FH.Stat=none
+            assert(FH.FreeKeyboards(door,start,{})[1]==left)
+            busy[left]=true
+            assert(FH.FreeKeyboards(door,start,{})[1]==right)
+            busy[right]=true
+            assert(#FH.FreeKeyboards(door,start,{})==0)
+            busy[left],busy[right]=nil,nil
+            local walked=false
+            FH.Move=function(_,_,goal)
+                if not walked then assert(goal.Z>4.6 and goal.X>112) walked=true end
+                assert(not (goal.X<112 and goal.Z<3.7),"shortcut through desk")
+                a.Position=goal
+                return true
+            end
+            local function simulate(kind)
+                presses,releases,pressed=0,0,nil
+                local began=clock
+                local function progress()
+                    if not pressed then return 0 end
+                    if kind=="zero" or kind=="retry" and presses<2 then return 0 end
+                    if kind=="pause" then return 0.6+math.max(clock-pressed-1.5,0)*0.1 end
+                    return math.min(1,(clock-pressed)*0.1)
+                end
+                FH.Stat=function(_,k)
+                    if k==FH.HACK_EVENT and FH.ContactDistance(left,a.Position)<0.06 then return {Value=left} end
+                    if k==FH.HACK_INPUT then return {Value=pressed~=nil} end
+                    if k==FH.HACK_PROGRESS then return {Value=progress()} end
+                end
+                FH.Done=function()return progress()>=0.95 end
+                local result=FH.ComputerContact(55,door,left,none)
+                assert(presses==releases and not Follow.InputOwner)
+                return result,clock-began
+            end
+            assert(simulate("ok")=="done" and walked and presses==1)
+            assert(simulate("pause")=="done" and presses==1)
+            assert(simulate("retry")=="done" and presses==2)
+            local check=FH.ComputerSlotTaken
+            FH.ComputerSlotTaken=function() return pressed and clock-pressed>0.14 end
+            assert(simulate("zero")=="occupied" and presses==1 and releases==1)
+            FH.ComputerSlotTaken=check
+            local result,elapsed=simulate("zero")
+            assert(result=="unconfirmed" and elapsed<5.5 and presses==3)
+            assert(FH.FreeKeyboards(door,a.Position,{})[1]==right)
+            FH.SlotRejected[left]=nil
+            busy[left]=true
+            assert(simulate("ok")=="occupied" and presses==0)
+            busy[left]=nil
+            FH.Stat=function(_,k) if k==FH.HACK_EVENT then return {Value=mid} end end
+            busy[mid]=nil
+            a.Position=start
+            assert(FH.ComputerContact(55,door,left,none)=="reselect")
+            FH.CompTriggers,FH.OccupiedKeyboards,FH.ApproachClear,Follow.GoalOnFloor=slots,occupied,clear,floor
+            print("School / Homestead PC corners, active seats, switch, delayed and false E acknowledgments ok")
             for k,v in pairs(backups) do FH[k]=v end
             task.wait,Ctl.Gate=oldWait,oldGate
             print("PC edge, acknowledged hold, sideways jitter bounded ok")

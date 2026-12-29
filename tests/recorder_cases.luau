@@ -123,6 +123,8 @@ local function checkRecorder()
     R.hopping=clock
     R.hopAttempt(clock)
     assert(count==0 and sent==0 and not R.hopping)
+    disk["v5recorderautohop.txt"]="\239\187\191-- ROC local record v2\r\n-- ROC recording end"
+    disk["v5_record.lua"]="wrong file"
     joining=false list={LocalPlayer,mate}
     R.sparse(clock,2)
     clock+=310

@@ -108,7 +108,7 @@ VIEWS = {
 TITLES = ("FPS", "DNA", "ATP", "pH", "PC", "PCs", "Runner", "AI", "Earth", "Old Quarter", "Louvre", "Bernabeu", "UK", "Tokyo", "Karasuno", "Nekoma", "Kenma", "Haikyuu", "Tsukishima", "Ushijima", "Coco", "Remember Me", "Paramore", "Hard Times", "Messi",
           "Ronaldo", "Cristiano", "Juventus", "Moon", "Sun", "After Laughter", "Riot", "Sporting CP", "Sporting", "United", "CR7", "World Cup", "Misery Business", "Neymar", "Croatia", "Barcelona", "Seine", "Cebu", "Visayas", "La Paz", "The Hague",
           "Tango", "Roblox", "Minecraft", "Valorant", "Fortnite", "Homestead", "UCL", "PC", "FTF", "NBA", "PCs",
-          "Flee the Facility", "Rocket League", "Naruto", "One Piece", "Attack on Titan", "Death Note", "Shippuden", "Luffy", "Goku", "Dragon Ball", "Shoto", "Spotify", "Madrid", "Real Madrid", "Barca", "Barça", "Bachira", "Blue Lock", "Jujutsu Kaisen", "Gojo", "Eren", "Levi", "Hinata", "Kageyama", "Bokuto", "Demon Slayer", "Bleach", "FIFA")
+          "Flee the Facility", "Rocket League", "Naruto", "Rock Lee", "Lee", "Gaara", "Frieren", "One Piece", "Attack on Titan", "Death Note", "Shippuden", "Luffy", "Goku", "Dragon Ball", "Shoto", "Spotify", "Madrid", "Real Madrid", "Barca", "Barça", "Bachira", "Blue Lock", "Jujutsu Kaisen", "Gojo", "Eren", "Levi", "Hinata", "Kageyama", "Bokuto", "Demon Slayer", "Bleach", "FIFA")
 # Avoid capitalizing common English words such as 'nice' or 'reading'.
 CANON = {s.lower(): s for s in [*(x for row in PLACES.values() for x in row if x), *TITLES]}
 PROPER = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(CANON, key=len, reverse=True))) + r")\b", re.I)

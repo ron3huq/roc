@@ -298,7 +298,10 @@ def banter(words,person,data,previous,intervening):
     beast=data["role"]=="beast"
     response=category(w,last)
     if response: return response
-    if w in ("hey","hi","yo","oyo") and any("shut up" in m for m in prior):
+    # A greeting can reopen a disagreement once. Don't carry the jab
+    # forward into unrelated turns or a second greeting.
+    reopening=bool(prior and prior[-1] in ("shut up","be quiet","shush","stop talking","shut it"))
+    if w in ("hey","hi","yo","oyo") and reopening:
         return "oh now i can talk?"
     if re.fullmatch(r"who (?:made|created|built|programmed|coded|owns|designed) you(?: then)?|whos your (?:owner|creator|maker|developer)|who made your account",w):
         return "you mean the account or the chat?" if "account or" not in last else "i don't have a name for you"
@@ -312,9 +315,9 @@ def banter(words,person,data,previous,intervening):
     if w in ("why","why not","how come") and "private" in last:
         return "it's public chat"
     if re.fullmatch(r"(?:how (?:are )?you(?: doing| feeling)?|hru|how have you been|how was your day|how you been)(?: today)?",w):
-        if any("shut up" in m for m in prior):
+        if reopening:
             return "good | thought i was supposed to be quiet tho"
-        if last in ("im good how about you","how about you","how about yours"):
+        if last in ("im good how about you","how about you","how about yours","thought i was supposed to be quiet tho"):
             return "still good lol"
         return "i'm good | how about you?" if "day" not in w else "pretty chill | how about yours?"
     if last in ("how about you","how about yours","im good how about you","hows yours going"):
@@ -323,7 +326,7 @@ def banter(words,person,data,previous,intervening):
         if w in ("good","pretty good","im good","great","im good too","good too"):
             return "anything fun happen today?" if any("day" in m for m in prior) else "you playing another round?"
     if w in ("shut up","be quiet","shush","stop talking","keep quiet","shut it"):
-        if any(m in ("shut up","shush","quiet","be quiet","stop talking") for m in prior):
+        if reopening:
             return "[skip]"
         if any("beg" in m or "free me" in m for m in prior):
             return "weren't you just asking me for a favor?"
@@ -331,15 +334,17 @@ def banter(words,person,data,previous,intervening):
             return "you literally just asked me"
         return "you know you can mute me right?"
     if w in ("you suck","you suck at this","youre trash at this","you are trash","youre trash","your trash","youre so bad","youre useless","youre a noob","youre so bad at this game","you are so bad","trash","noob","idiot"):
-        if person["strikes"]>=2:
-            return "new material when?"
         if re.search(r"\b(?:lol|lmao|jk)\b",words) and "trash" in w:
             return "save the review for the scoreboard"
         if any("carried" in m or "nice save" in m for m in prior):
             return "that was a fast change of heart"
         if beast and any("free me" in m or "save me" in m for m in prior):
             return "and yet you're the one in the tube" if data.get("speakerCaptured") else "so much for asking nicely"
-        return "you got time to type a whole review mid chase?" if beast and data.get("chasing") else "you coaching or just watching?"
+        if beast and data.get("chasing"):
+            return "typing mid chase is bold"
+        # Use the Dialogue 5 conversation path for general banter. Only
+        # override it when there's a specific play to refer back to.
+        return None
     if w in ("you talk too much","you yap too much","stop yapping","yapper","youre yapping","youre a yapper"):
         return "you keep asking follow ups" if len(prior)>=2 else "i'll give you the short version next time"
     if w in ("i beg you","im begging you","pretty please","please im begging","please man","please just this once"):
@@ -386,6 +391,15 @@ def situated(words, person, data, previous, mood, intervening):
             return "come get me if it's clear"
     if w in ("do you like music","you like music","you into music"):
         return "yeah mostly alt rock"
+    favorite=re.fullmatch(r"my favorite anime is (naruto|haikyuu|bleach|one piece|death note)",w)
+    if favorite:
+        return {"naruto":"Lee dropping those weights tho","bleach":"the openings go hard",
+                "haikyuu":"mine too | that block against Ushijima tho","one piece":"how far in are you?",
+                "death note":"Light or L?"}[favorite[1]]
+    if last=="lee dropping those weights tho" and w in ("who","which fight","what fight","which one","wdym","what do you mean"):
+        return "Rock Lee vs Gaara"
+    if last=="light or l" and w in ("light","l","what about you","wbu","hbu"):
+        return "L for me" if w!="l" else "same | the way he baited Light on tv"
     shared=re.fullmatch(r"(?:i (?:like|love|listen to)|im into) (rock|alt rock|pop|metal|rap|jazz|paramore|anime|haikyuu|one piece|naruto|bleach)(?: too| as well)?",w)
     if shared:
         return {"rock":"i'm more into alt rock","alt rock":"you'd probably like Paramore",

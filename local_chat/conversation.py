@@ -11,6 +11,12 @@ def category(name):
     return ALIAS.get(name, name.removesuffix("s"))
 
 
+def hit_call(text):
+    # Only a standalone callout. A follow-up like "hit / save me" wins.
+    last=turn(text.rsplit(" / ",1)[-1])
+    return bool(re.fullmatch(r"(?:(?:yo|bro|hey|dude) )?(?:(?:i |i just |just )?got |im |i am |i was )?hi+t+(?: hi+t+)*(?: (?:rn|bro))?",last))
+
+
 def turn(text):
     """Interpret a burst as one speaker's ordered messages, keeping the raw text for Qwen."""
     parts = [re.sub(r"^(?:(?:yo|hey|bro) )?tango | tango$", "", d.key(p)) for p in text.split(" / ")]
@@ -200,7 +206,7 @@ HANGING = re.compile(r"\b(?:the|a|an|my|your|our|his|her|their|with|because|to t
 CANNED = re.compile(r"\b(?:cool story bro|just trying to keep things real|sad to hear|need a listen|just trying to have|ive heard good things|good to see you here|how are you feeling about it|you should check it out|you got this|got it understood|ill be happy to|id be happy to|unmatched|legendary|too lethal|intense moments|keep things (?:interesting|moving)|always good to chat|lemme think of something|what a ride|how about we|we can always|unparalleled|an interesting (?:choice|question)|it all comes down to|personal preference|at the end of the day|i understand (?:how|your|that)|lets (?:just )?(?:focus|move on|keep things|dive|stay positive|change the subject|have fun)|mind you|no worries at all|good vibes|human vibes|i appreciate (?:you|that|your)|what else (?:can|do|is)|feel free to|what a (?:great|good) question|thats a tough (?:choice|one)|great choice|both (?:are|have) (?:their|great|amazing|legends)|lets see if you can|youve got this|keep up the|im here (?:to|for)|if you need anything|sorry for the confusion|in my opinion|personally i think|i see where youre coming from|when youre feeling fresh|what can i do for you|thats totally valid|i completely agree|interesting perspective|lets talk about something else|as a player)\b")
 PERSONAL = re.compile(r"\b(?:my (?:younger self|childhood|first bike|old school|phone|parents|nightlight)|check (?:my )?phone|nightlight|when i was (?:a kid|little|younger)|im (?:a real (?:person|human)|human|not (?:a |an )?(?:bot|ai)|from|based in|located in|\d+ (?:years?|yrs?))|i (?:work|study|grew up|was born) (?:at|in)|(?:i have|ive got|i got|i need to get up for) (?:a |an )?(?:class|test|exam|school|job|brother|sister|dog|cat)|my (?:name is|brother|sister|grandma|grandpa|roommate|house|school|family|girlfriend|boyfriend|dog|cat)|its (?:sunny|raining|snowing|cold|hot) (?:here|outside)|im a (?:boy|girl|kid|teenager)|my (?:ping|fps) is [0-9]+|your (?:ping|fps) is [0-9]+)\b")
 FORCED = re.compile(r"\b(?:bro|bruh|ngl|tbh|fr|lowkey|highkey|fam|no cap|deadass|bussin|ong|literally|slay|rizz)\b")
-FILLERS={"oh","ah","right","ok","okay","ok fine","oh right","gotcha","sure","yeah sure","sounds good","cool","haha","great question","nice pick","interesting","fair point","good point","i see","ah right","well"}
+FILLERS={"i see what you mean","i get what youre saying","fair enough then","oh","ah","right","ok","okay","ok fine","oh right","gotcha","sure","yeah sure","sounds good","cool","haha","great question","nice pick","interesting","fair point","good point","i see","ah right","well"}
 LEAK = re.compile(r"\b(?:p[1-9]|peer[1-9]|speaker|latest message|system prompt|your reply|reply naturally|respond casually|previous context|as tango|roleplay|skip|insert name|no punctuation|in this scenario)\b")
 
 

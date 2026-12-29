@@ -28,6 +28,20 @@ class Conversation(unittest.TestCase):
             self.assertNotRegex(line,r"\bskip\b")
         return result
 
+    def test_hit_only_in_survivor_role(self):
+        self.ask("whos ur goat",role="survivor")
+        prior=list(self.room.people["A"]["turns"])
+        for message in ("hit", "tango HIT!!", "hittt tango", "bro hit", "i got hit", "yo / hit hit"):
+            self.assertEqual(self.ask(message,role="survivor"),[])
+            self.assertEqual(self.room.source,"skip")
+        self.assertEqual(list(self.room.people["A"]["turns"]),prior)
+        self.assertFalse(self.calls)
+        for message in ("hit me", "come hit me", "you hit air", "hit / help me", "what movie hit hard"):
+            self.assertFalse(conversation.hit_call(message))
+        self.assertIn("Ronaldo"," ".join(self.ask("whos ur goat",role="survivor",who="B")))
+        self.assertTrue(self.ask("hit","who?",role="beast"))
+        self.assertTrue(self.ask("hit","what happened?",role="lobby",who="C"))
+
     def test_creator_repeated_shush_and_reopening(self):
         self.assertEqual(self.ask("who created u tango"),["you mean the account or the chat?"])
         self.assertEqual(self.ask("the chat"),["it's a custom chat setup"])
@@ -35,6 +49,7 @@ class Conversation(unittest.TestCase):
         self.assertFalse(self.ask("shut up"))
         self.assertFalse(self.ask("shut up"))
         self.assertIn("quiet"," ".join(self.ask("how are u")))
+        self.assertNotIn("quiet"," ".join(self.ask("how are u")))
         self.assertNotIn("quiet"," ".join(self.ask("how are u",who="B")))
         self.assertIn("private"," ".join(self.ask("where are u from")))
         self.assertEqual(self.ask("why"),["it's public chat"])
@@ -263,10 +278,19 @@ class Conversation(unittest.TestCase):
         with patch.object(server.time,"monotonic",return_value=620):
             self.assertNotIn("Minecraft",self.ask("what was my fav game again")[0])
 
-    def test_no_unearned_agreement(self):
-        lines=self.ask("my favorite anime is Naruto","same | love that shippuden")
-        self.assertNotIn("same",lines)
+    def test_short_reaction_and_specific_follow_up(self):
+        self.assertEqual(self.ask("my fav anime is Naruto"),["Lee dropping those weights tho"])
+        self.assertEqual(self.ask("which fight?"),["Rock Lee vs Gaara"])
         self.assertEqual(self.ask("what anime do i like"),["you said Naruto"])
+        self.assertEqual(self.ask("i meant yours"),["Haikyuu"])
+        self.assertEqual(conversation.tighten(["i see what you mean","the openings go hard"],
+                                               "i like bleach","chat",False,[]),["the openings go hard"])
+
+    def test_no_unearned_agreement(self):
+        lines=self.ask("my favorite anime is Frieren","same | mine too")
+        self.assertTrue(self.calls)
+        self.assertNotIn("same",lines)
+        self.assertEqual(self.ask("what anime do i like"),["you said Frieren"])
         self.assertEqual(self.ask("i meant yours"),["Haikyuu"])
         self.assertIn("rivalries"," ".join(self.ask("would u recommend it even if i hate sports")))
 

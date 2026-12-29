@@ -100,7 +100,7 @@ function R.split(reason)
     R.path=("part_%03d.jsonl"):format((R.serial-1)%R.slots+1)
     R.bytes,R.copy,R.opened,R.shapes,R.landmarks=0,"",time(),weak(),nil
     R.surveyAt,R.landmarkAt,R.shapeCount,R.voteAt,R.voteKey=0,0,0,0,nil
-    return R.raw({k="header",schema=1,t=round(R.opened),utc=os.time(),serial=R.serial,
+    return R.raw({k="header",schema=1,build="5.1",t=round(R.opened),utc=os.time(),serial=R.serial,
         session=R.session,reason=reason,map=R.map and R.map.Name,step=R.step,round=R.rounds,
         mode=R.mode,dropped=R.dropped,errors=R.errors,units="stud",axes="xyz"})
 end
@@ -279,6 +279,15 @@ function R.frame(now)
     local c=FH.ContactApproach
     if c and c.untilAt>=now then
         s.contact={kind=c.kind,goal=vec(c.goal),at=vec(c.trig.Position),selected=FH.SelectedTrigger(c.trig)}
+        if c.kind=="computer" and c.model and c.model.Parent then
+            local busy=FH.OccupiedKeyboards(c.model)
+            local taken={}
+            for _,seat in ipairs(FH.CompTriggers(c.model)) do
+                if busy[seat] then taken[#taken+1]=vec(seat.Position) end
+            end
+            s.contact.occupied=#taken>0 and taken or nil
+            s.contact.confirmed=s.working==true
+        end
     end
     local mode=me.role=="beast" and "beast" or (Follow.Target and "follow" or Follow.AutoFarm and "farm" or "manual")
     if me.zone=="lobby" then mode="lobby" end
@@ -673,8 +682,10 @@ function R.hopAttempt(ticket,reason)
     local queue=queue_on_teleport or queueonteleport
     if type(queue)~="function" or type(readfile)~="function" then return R.hopFail("queue unavailable") end
     local src
-    for _,path in ipairs({"v5recordautohop","v5recordautohop.lua","v5_record.lua"}) do
+    for _,path in ipairs({"v5recordautohop","v5recordautohop.lua","v5_record.lua","v5recordautohop.txt",
+        "v5_record.lua.txt","v5recorderautohop","v5recorderautohop.lua","v5recorderautohop.txt"}) do
         local ok,body=pcall(readfile,path)
+        if ok and type(body)=="string" then body=body:gsub("^\239\187\191","") end
         if ok and type(body)=="string" and body:match("^%-%- ROC local record v2\r?\n")
             and body:match("%-%- ROC recording end%s*$") then src=body break end
     end

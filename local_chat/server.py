@@ -385,6 +385,8 @@ class Room:
             self.delivered(data["lastSpeaker"],data.get("lastTurn"),data.get("lastCount",0),now)
         self.delivered(uid,data.get("heardTurn"),data.get("heardCount",0),now)
         person.pop("pending",None)
+        if data.get("role")=="survivor" and chat.hit_call(text):
+            return []
         original=text
         unsafe=bool(dialogue.RISK.search(text))
         if unsafe:
@@ -931,7 +933,7 @@ def warm_model():
            dict(role="user",content='{"role":"lobby","latest":"yo tango"}')]
     for index,name in enumerate(choices):
         MODEL=name
-        print(f"ROC dialogue 6 | Warming up {name}",flush=True)
+        print(f"ROC dialogue 5.1 | Warming up {name}",flush=True)
         try:
             generate(model_messages(probe),True)
             started=time.monotonic()

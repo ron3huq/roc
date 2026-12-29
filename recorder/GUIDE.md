@@ -8,6 +8,12 @@
 4. Kéo thanh tiêu đề bằng chuột hoặc cảm ứng. Dấu trừ thu nhỏ bảng. **Pause** dừng thu mẫu, đổi chế độ và yêu cầu chuyển server mới. Nó vẫn để chế độ chơi hiện hành chạy. **Start** ghi tiếp phần mới. **Mark** đánh dấu lỗi và yêu cầu lưu. **Split** chuyển phần. **2+2** và **Hop** bật khi chữ xanh. Tắt 2+2 nếu muốn tự chọn chế độ.
 5. Phần chat dùng cách cài đặt trong README.md. Khi chơi Beast tự động, giữ AutoFarm và chat thường bật. Nếu đã bấm phím trong 45 giây đầu khiến chat chưa bật, dùng phím 5. Người chơi vẫn có thể tự điều khiển.
 
+## Kiểm tra di chuyển bản 5.1
+
+- Nếu gặp `need v5recordautohop`, đặt một bản đầy đủ của `v5_record.lua` ở thư mục gốc Workspace của Delta. Bản tải từ GitHub tên `v5recordautohop` cũng dùng được. Nếu máy còn nhiều bản, AutoHop sẽ đọc `v5recordautohop` trước. Để bản sao lưu ở thư mục riêng.
+- Trong tệp có `build` bằng `5.1`, `nav.contact.at` là vị trí ô đang nhắm tới, `occupied` là các ô có đồng đội hoặc người đang tiến vào. So sánh `me.e`, `me.bar` và `nav.contact.confirmed` để biết phím E đã nhấn và thanh tiến độ đã chạy chưa. `round-corner` là lúc vòng mép bàn, `no-progress` là lần nhả E vì thanh không tăng.
+- `loop-replan` ghi nhận bot quay lại vùng cũ trên cùng tầng và tính lại đường. `portal-out-of-reach` cho biết cửa đã mở nhưng bot vẫn ở xa. Các dòng này giúp tìm đoạn cần xem lại trong Replay.
+
 ## Lịch ván và AutoHop
 
 - Lịch lặp gồm 2 ván AutoFarm và 2 ván AutoFollow. Bot giữ lựa chọn trong cả ván. Đổi map hoặc mất tín hiệu trận ít nhất 5 giây mới chốt ván. Ván Survivor phải có ít nhất 5 giây ở đúng chế độ mới tăng bộ đếm. Ván Beast, ngồi xem, hoặc không tìm được ai để theo đều được ghi riêng và không lấy lượt. Bảng hiện kế hoạch, còn trường mode trong frame là chế độ thực tế.

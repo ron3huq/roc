@@ -66,8 +66,8 @@ def analyze(folder):
             k, t, d = row["k"], row["t"], row.get("d")
             if k == "frame":
                 mode = d.get("mode",mode)
-            elif k == "decision" and d.get("k") in ("exit","hack","escalator"):
-                if any(word in str(d.get("v")) for word in ("blocked","reject","fail","retry","unconfirmed","lost","shut")):
+            elif k == "decision" and d.get("k") in ("exit","hack","escalator","walk"):
+                if any(word in str(d.get("v")) for word in ("blocked","reject","fail","retry","unconfirmed","lost","shut","loop-replan","no-progress","out-of-reach")):
                     issue(d["k"], detail=d["v"])
             elif k in ("marker","stall","gap","error","hop"):
                 issue(k,d.get("who","me"),d.get("p"),d.get("reason",d.get("status",d.get("at",""))))

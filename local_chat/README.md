@@ -4,13 +4,17 @@ Dùng Windows 10/11, Python 3.9 trở lên (khuyên dùng 3.11 hoặc 3.12), Oll
 
 ## Cập nhật một lần
 
-Dialogue 6 thay đổi cả v5.lua, mã Python và trọng số nhận diện phản ứng. Nếu đã cài bản trước, dừng v5 và server cũ, giải nén **toàn bộ ZIP** rồi chạy lại Start_AI.bat và nạp v5.lua mới. Bạn giữ nguyên Ollama, platform-tools và mumu_port.txt.
+Dialogue 5.1 dùng lại bộ chọn và trọng số của Dialogue 5. Khi Tango là Survivor, tin báo ngắn như `hit` sẽ được bỏ qua. Khi là Beast, vẫn nhận `hit` và `come hit me`. Nếu đã cài bản trước, dừng v5 và server cũ, giải nén **toàn bộ ZIP** rồi chạy lại Start_AI.bat và nạp v5.lua mới. Bạn giữ nguyên Ollama, platform-tools và mumu_port.txt.
 
 1. Dừng server cũ bằng Ctrl+C. Giải nén toàn bộ ZIP vào thư mục đang dùng, thay các file trùng tên và giữ thư mục platform-tools cùng cổng MuMu đã cấu hình. Giữ tất cả tệp của gói cạnh nhau và nạp lại v5.lua mới. ZIP chỉ chứa mumu_port.example.txt để không ghi đè cổng riêng. Nếu chưa có mumu_port.txt, launcher dùng 16384. Muốn đặt cổng khác thì sao chép tệp mẫu thành mumu_port.txt và sửa số bên trong.
 2. Nếu chưa có ADB, tải [Android SDK Platform Tools cho Windows](https://developer.android.com/tools/releases/platform-tools), giải nén và đặt thư mục platform-tools cạnh Start_AI.bat. Chỉ bật ADB nội bộ trên giả lập của bạn. mumu_port.txt mặc định là 16384. Nếu cổng thay đổi, sửa số trong file này. Không cần mở cổng LAN hay bật root.
 3. Nếu chưa có cả hai model, chạy `ollama pull qwen2.5:3b` một lần.
 
-Launcher chỉ dùng các model đã có trên máy. Nếu có bản Qwen3 4B Instruct 2507 được nhận diện, launcher thử bản đó trước, sau đó đến qwen3:4b với thinking tắt và qwen2.5:3b. Sau khi làm nóng, nếu câu chào thử không dùng được hoặc tốn hơn 5 giây thì launcher thử model tiếp theo nếu có. Để ưu tiên bản 3B, mở CMD trong thư mục này, nhập `set ROC_MODEL=qwen2.5:3b` rồi chạy Start_AI.bat trong cùng cửa sổ. Dòng ROC dialogue 5 xác nhận đúng phiên bản. Dòng Model cho biết model đã chọn.
+Launcher chỉ dùng các model đã có trên máy. Nếu có bản Qwen3 4B Instruct 2507 được nhận diện, launcher thử bản đó trước, sau đó đến qwen3:4b với thinking tắt và qwen2.5:3b. Sau khi làm nóng, nếu câu chào thử không dùng được hoặc tốn hơn 5 giây thì launcher thử model tiếp theo nếu có. Để ưu tiên bản 3B, mở CMD trong thư mục này, nhập `set ROC_MODEL=qwen2.5:3b` rồi chạy Start_AI.bat trong cùng cửa sổ. Dòng ROC dialogue 5.1 xác nhận đúng phiên bản. Dòng Model cho biết model đã chọn.
+
+## Bản di chuyển trước khi sửa ExitDoor
+
+[ZIP gốc bd10033](https://github.com/ron3huq/roc/raw/bd100334b9c6ebd237a62b437215f9bece61aa7d/ROC_AI_60s.zip) và [mã v5 gốc](https://github.com/ron3huq/roc/blob/backup-before-exitdoor-bd10033/v5) là bản ngay trước lần sửa ExitDoor ở 489a8bc. Muốn so sánh đường đi, hãy giải nén ZIP cũ ở thư mục riêng và chỉ chạy một phiên bản mỗi lần. Bản cũ giữ nguyên chat thời đó và chưa có phần ghi.
 
 ## Mỗi lần dùng
 
@@ -45,7 +49,7 @@ Launcher chỉ dùng các model đã có trên máy. Nếu có bản Qwen3 4B In
 
 Trước khi vào game, mở Try_AI.bat và gõ `/check`. Bài thử tự chạy 21 lượt giữa Alex và Blair, bỏ thời gian chờ giữa các dòng để dễ đọc. Có 17 mục kiểm tra bằng từ khóa. Những câu còn lại dùng để bạn tự đánh giá cách nói và lập luận. Gõ `/bye` để thoát. Chạy thử tạo phiên nhớ mới.
 
-- `ranker/...` là câu chọn bằng mạng nhỏ đã huấn luyện cho 27 tình huống trò chuyện. Tệp response_weights.json.gz chứa trọng số, không cần cài thêm thư viện.
+- `ranker/...` là câu chọn bằng mạng nhỏ đã huấn luyện cho 24 tình huống trò chuyện. Tệp response_weights.json.gz chứa trọng số, không cần cài thêm thư viện.
 - `local` là câu dựa trên dữ liệu hoặc quy tắc trong máy. Một số sở thích như Haikyuu hay boba dùng để xây dựng nhân vật nhất quán.
 - `qwen` và `qwen/retry` là câu do mô hình ngôn ngữ sinh. Khi câu đầu có vấn đề và còn đủ thời gian, server có thể thử lại một lần. Gói này không thay trọng số Qwen.
 
