@@ -27124,10 +27124,16 @@ function CB.llmStatus(item, status)
         CB.SetLabel()
     end
 end
+function CB.liveRole()
+    if not FH.MatchOn() then return "lobby" end
+    if FH.AmBeast() then return "beast" end
+    if FH.True(LocalPlayer,FH.ESC) or not FH.InMatchPlayer(LocalPlayer) then return "lobby" end
+    return "survivor"
+end
 function CB.liveFacts(item)
     local inGame=FH.MatchOn()
     local player=item.player
-    local role=FH.AmBeast() and "beast" or inGame and "survivor" or "lobby"
+    local role=CB.liveRole()
     local info={
         role=role,freeRound=Cmd.round~=nil and Cmd.round.mode=="free",
         guiding=Cmd.guide~=nil and Cmd.guide.player==player,
@@ -27135,6 +27141,7 @@ function CB.liveFacts(item)
         dispute=item.dispute,action=item.action,
     }
     if inGame then
+        info.roundLive=true
         info.captured=FH.True(LocalPlayer,FH.CAP)
         info.speakerCaptured=FH.True(player,FH.CAP)
         info.hacking=FH.True(LocalPlayer,FH.HACK_TYPING)
@@ -27165,7 +27172,7 @@ function CB.tryLocal(item)
     local function current()
         return client.latest[uid]==item and item.player.Parent==Players and CB.ReplyAlive(item)
             and (not item.guard or item.guard()) and (item.sentCount or os.clock()-item.at<18)
-            and (not item.role or item.role==(FH.AmBeast() and "beast" or FH.MatchOn() and "survivor" or "lobby"))
+            and (not item.role or item.role==CB.liveRole())
     end
     if not current() then return false end
     local exact=CB.PlayerLocal(item)

@@ -23,7 +23,13 @@ do
     FH.MatchOn,FH.AmBeast=yes,none
     CB.PlayerRepValue=function()return 2 end
     FH.True=function(t,f)return t==p and f==FH.BEASTN end
+    local inside=FH.InMatchPlayer
+    FH.InMatchPlayer=none
+    local waiting=CB.liveFacts({player=p,text="u in?"})
+    assert(waiting.roundLive and waiting.role=="lobby")
+    FH.InMatchPlayer=yes
     local facts=CB.liveFacts({player=p,text="whos the beast?"})
+    FH.InMatchPlayer=inside
     assert(facts.pcs==2 and facts.beast=="Alex" and facts.role=="survivor")
     local spoken={}
     CB.tryLocal=function(i)table.insert(spoken,i.action or i.text) return true end

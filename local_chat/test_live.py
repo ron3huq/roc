@@ -91,6 +91,8 @@ class DialogueTest(unittest.TestCase):
         self.assertEqual(self.room.reply(turn("really?"),model=lambda *a,**kw:next(lines)),["you got me there"])
         self.assertTrue(live.mismatch(["i'm not even in the game"],dict(role="lobby")))
         self.assertFalse(live.mismatch(["i'm in the lobby"],dict(role="lobby")))
+        self.assertTrue(live.mismatch(["Tango been playing this game since it launched"],dict(role="lobby")))
+        self.assertTrue(live.mismatch(["i'm already behind you"],dict(role="survivor")))
         self.assertTrue(live.mismatch(["going to the pod now"],dict(role="beast",action="capture_self")))
 
     def test_irony(self):
@@ -98,6 +100,13 @@ class DialogueTest(unittest.TestCase):
         self.reply(turn("look who's talking",turn=2,heardTurn=1,heardCount=1),"ok fair")
         self.assertIn("irony",self.seen[-1][0]["content"])
         self.assertIn("you type more than him",str(self.seen[-1]))
+
+    def test_correct_subject(self):
+        self.reply(turn("my brother unplugged my keyboard",turn=1),"mid round?")
+        self.reply(turn("i meant my friend",turn=2,heardTurn=1,heardCount=1),"did your friend fix it?")
+        self.assertIn("my friend unplugged my keyboard",self.seen[-1][-1]['content'])
+        self.reply(turn("i meant my cousin",uid="B",turn=3),"what happened?")
+        self.assertNotIn("keyboard",str(self.seen[-1]))
 
     def test_constraints(self):
         for raw in ("call 555 123 4567","@alex","/e wave","ok | !command","www.example.com","hey\n/dance"):

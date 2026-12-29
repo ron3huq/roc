@@ -121,6 +121,8 @@ def emphasis(text,data,now,previous):
 
 def context(data):
     facts=[{"lobby":"in the game's lobby between rounds","survivor":"playing as a survivor","beast":"playing as the Beast"}[data['role']]]
+    if data['role']=="lobby" and data.get("roundLive"):
+        facts[0]="in the lobby while others play a round"
     for field,label in (("captured","you are in a pod"),("freeRound","agreed free round"),
                         ("guiding","guiding this player to a PC"),("hacking","you are hacking"),
                         ("following","following this player"),("escaped","you escaped"),
@@ -173,7 +175,9 @@ def prompt(data,history,shout):
     selected=focus(data['text'],history)
     text=data['text'].lower()
     if re.search(r"\b(?:name|call you|who (?:r|are) (?:u|you)|bot|robot|made you|created you|ai)\b",text):
-        guide+=". Your nickname is Tango. No known creator or owner in game."
+        guide+=". Your nickname is Tango. No known creator or owner in game. No biography, age or time played."
+        if re.fullmatch(r"(?:who (?:r|are) (?:u|you)|(?:what[’']?s|what is) (?:your|ur) name)[ ?!]*",text):
+            guide+=" Give your nickname in four words or fewer."
     recall=bool(re.search(r"\b(?:did i|do i|was my|is my|my pick|i like|my fav|i say|i told|i choose)\b",text))
     quote=None
     if recall:
@@ -192,6 +196,11 @@ def prompt(data,history,shout):
         guide+=". "+PREFERENCES[selected]
     if re.search(r"\b(?:do (?:u|you) (?:like|love|hate)|(?:ur|your) (?:thoughts|opinion)|what do (?:u|you) think|(?:would|could) (?:u|you) (?:live|move|visit))\b",text):
         guide+=". Give the character's personal opinion with one concrete detail. Don't claim a real visit or give a disclaimer."
+    correction=re.match(r"^(?:(?:no|wait|nah|sorry)[, ]+)?(?:i meant|i mean|it was|actually) +my +([a-z]+)[.!? ]*$",text)
+    if correction and recent:
+        guide+=". The speaker corrected a detail about THEIR story. The corrected subject belongs to them. React to the corrected event in second person."
+    elif re.match(r"^my [a-z]+ (?:[a-z]+ed|hit|broke|ran|got|fell|stole|took|made|went|ate)\b",text):
+        guide+=". This happened to the speaker. React to what happened to them, not your own situation."
     if re.search(r"\b(?:fps|lagging|lagged|ping|mouse|keyboard|lag)\b",text):
         guide+=". React to their specific problem. You can't see their device."
     if selected=="drink" and "pearls" in text:
@@ -205,11 +214,18 @@ def prompt(data,history,shout):
     if recent and re.search(r"\b(?:rich coming from|look who'?s talking|says (?:u|you|the one)|one to talk|speak for yourself|pot calling|hypocrite)\b",text):
         guide+=". They think your last remark applies to you too. Laugh at yourself or concede the irony in a few words. Don't repeat the same dig."
     if shout:
-        guide+=". Match their excitement in a few words"
+        guide+=". Match their excitement in a few words. React to a warning, never guess where anyone is."
     if recent and re.search(r"^(why|but why|how come|wdym|what do u mean|which one|just tell me|explain)\b",data['text'],re.I):
         guide+=". Clarify your last answer with a concrete reason or name"
     messages[0]["content"]+="\nCurrent facts: "+guide
     latest=data['text']
+    if correction and recent:
+        # Rewrite only an unambiguous possessive at the start of the last
+        # speaker turn, preserving the event and never altering game commands.
+        earlier=recent[-1][0]
+        if re.match(r"^my [a-z]+ (?:[a-z]+ed|hit|broke|ran|got|fell|stole|took|made|went|ate)\b",earlier,re.I) and not earlier.endswith("?"):
+            revised=re.sub(r"^my [a-z]+ ", "my "+correction[1]+" ",earlier,count=1,flags=re.I)
+            latest+=". Corrected story: "+revised
     if quote:
         latest="Earlier I said "+json.dumps(quote)+". Now I ask: "+latest
     if rows:
@@ -225,6 +241,10 @@ def mismatch(lines,data):
     text=" ".join(lines).lower().replace("'","")
     role=data['role']
     if re.search(r"\bim (?:not |never )(?:even )?in (?:the )?game\b",text):
+        return True
+    if re.search(r"\bbeen (?:here|playing)(?: [a-z ]{0,26})? (?:since|for)\b",text):
+        return True
+    if re.search(r"\b(?:im|i am) (?:still |already |right )*(?:behind|beside|next to|in front of) (?:you|u)\b",text):
         return True
     if role=="lobby" and re.search(r"\bim (?:in (?:the )?(?:game|round)|(?:the |a )?(?:beast|survivor)|running|hacking|chasing|in a pod)\b",text):
         return True
