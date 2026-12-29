@@ -19,7 +19,7 @@ Bản này dựa trên `v5org`. Gói gồm `v5.lua` và dịch vụ hội thoạ
 
 ## Chat và xử lý lỗi
 
-Hội thoại và phản hồi lệnh thông thường do model cục bộ sinh. Luau xử lý lệnh, phép tính và những tín hiệu cần phản ứng đúng lúc như hỏi xác nhận free round, dẫn đường hay cầu cứu. Câu do model tạo chỉ đi tới hàng đợi chat. Phím và hành động do logic trong game điều khiển.
+Hội thoại và phản hồi lệnh thông thường do model cục bộ sinh. Khi hỏi trực tiếp tên, dịch vụ đối chiếu với biệt danh Tango trong hồ sơ. Luau xử lý lệnh, phép tính và những tín hiệu cần phản ứng đúng lúc như hỏi xác nhận free round, dẫn đường hay cầu cứu. Câu do model tạo chỉ đi tới hàng đợi chat. Phím và hành động do logic trong game điều khiển.
 
 - **LLM? [5]** báo dịch vụ chậm, sai phiên bản hoặc chưa kết nối. Kiểm tra Ollama, cửa sổ Ready, cổng giả lập và phiên bản ZIP. Khi có lượt tiếp theo, client tự thử lại.
 - **HTTP? [5]** báo môi trường chạy thiếu hàm HTTP. Chat cần gọi được địa chỉ loopback `127.0.0.1:18765`. Không cần mở cổng mạng LAN.

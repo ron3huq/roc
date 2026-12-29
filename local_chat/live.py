@@ -18,6 +18,8 @@ MODEL = os.environ.get("ROC_MODEL","qwen2.5:3b")
 if MODEL not in SUPPORTED:
     MODEL = "qwen2.5:3b"
 PORT = 18765
+NICKNAME = "Tango"
+NAME_QUERY = re.compile(r"(?:hey |yo )?(?:who (?:r|are) (?:u|you)|(?:what[’']?s|what is) (?:your|ur) (?:nick)?name|what should i call (?:u|you))[ ?!]*",re.I)
 http = build_opener(ProxyHandler({}))
 SYSTEM = """You're texting a friend while playing Flee the Facility on Roblox. Reply in English as {"reply":"..."}.
 Sound relaxed and direct. Keep it short and grammatical, usually one lowercase sentence. Contractions are good. No catchphrases, hype, slogans, filler or forced slang. Don't announce what you're doing.
@@ -175,8 +177,8 @@ def prompt(data,history,shout):
     selected=focus(data['text'],history)
     text=data['text'].lower()
     if re.search(r"\b(?:name|call you|who (?:r|are) (?:u|you)|bot|robot|made you|created you|ai)\b",text):
-        guide+=". Your nickname is Tango. No known creator or owner in game. No biography, age or time played."
-        if re.fullmatch(r"(?:who (?:r|are) (?:u|you)|(?:what[’']?s|what is) (?:your|ur) name)[ ?!]*",text):
+        guide+=f". Your nickname is {NICKNAME}. No known creator or owner in game. No biography, age or time played."
+        if NAME_QUERY.fullmatch(text):
             guide+=" Give your nickname in four words or fewer."
     recall=bool(re.search(r"\b(?:did i|do i|was my|is my|my pick|i like|my fav|i say|i told|i choose)\b",text))
     quote=None
@@ -311,6 +313,12 @@ class Room:
                 lines=format_reply(raw,recent,loud)
             except BadReply:
                 lines=None
+            # A direct nickname lookup is a profile field. A generated gloss
+            # may accompany it, but it cannot substitute a different identity.
+            if NAME_QUERY.fullmatch(data["text"].split(" / ")[-1].strip()):
+                if not lines or len(lines)!=1 or len(lines[0].split())>4 or NICKNAME not in lines[0].split() or mismatch(lines,data):
+                    lines=[NICKNAME]
+                    self.source="nickname"
             if mismatch(lines,data):
                 messages[0]["content"]+="\nDrop any claims about yourself, your role, location, or movement. Just react to the other person."
                 continue

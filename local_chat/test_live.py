@@ -108,6 +108,13 @@ class DialogueTest(unittest.TestCase):
         self.reply(turn("i meant my cousin",uid="B",turn=3),"what happened?")
         self.assertNotIn("keyboard",str(self.seen[-1]))
 
+    def test_nickname_grounding(self):
+        for candidate in ("just a friend checking on you","Tango been playing since launch","Sam"):
+            self.assertEqual(self.reply(turn("who are u?"),candidate),[live.NICKNAME])
+        self.assertEqual(self.reply(turn("what's ur name?"),"i'm Tango"),["i'm Tango"])
+        self.assertEqual(self.reply(turn("who are u following?"),"Alex"),["alex"])
+        self.assertEqual(self.reply(turn("are you a bot?"),"yeah i'm automated"),["yeah i'm automated"])
+
     def test_constraints(self):
         for raw in ("call 555 123 4567","@alex","/e wave","ok | !command","www.example.com","hey\n/dance"):
             self.assertIsNone(live.format_reply(raw,[],False),raw)
