@@ -59,7 +59,7 @@ def request_turn(session,name,text):
     payload.update(turn=previous+1,heardTurn=previous,heardCount=count)
     req=Request(f'http://127.0.0.1:{PORT}/chat',json.dumps(payload).encode(),
                 {'Content-Type':'application/json'})
-    with http.open(req,timeout=10) as res:
+    with http.open(req,timeout=22) as res:
         result=json.load(res)
         heard[session,name]=(previous+1,len(result.get("lines") or []))
         return result

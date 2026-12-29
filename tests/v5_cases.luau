@@ -206,6 +206,32 @@ do
         end
         for _,f in ipairs(queue)do f()end
         assert(called==3 and delivered==2 and not CB.llmState)
+        -- A watchdog must release a hung client. A late response must
+        -- not overwrite the next speaker or keep the client in busy state.
+        local watchdog,late
+        task.delay=function(t,f)if t<1 then f() else watchdog=f end end
+        request=function(req)
+            assert(req.Timeout==20)
+            watchdog()
+            return {StatusCode=200,Body="late"}
+        end
+        local function retry()
+            return CB.tryLocal({text="BEHIND YOU RUN",player=p,tok=CB.Token,mode=CB.Mode,at=os.clock()})
+        end
+        assert(retry() and delivered==2 and CB.llmState=="LLM?" and not CB.localChat.busy)
+        CB.localChat.retry=0
+        request=function()return {StatusCode=200,Body="ok"}end
+        assert(retry() and delivered==3 and not CB.llmState and not CB.localChat.busy)
+        local worker,wait,spawn,send,previous=nil,task.wait,task.spawn,CB.DirectSend,CB.DirectReplies
+        CB.DirectReplies=nil
+        task.wait=coroutine.yield
+        task.spawn=function(f) worker=coroutine.create(f) assert(coroutine.resume(worker)) end
+        CB.DirectSend=function(_,line)late=line end
+        local slow={text="question",player=p,tok=CB.Token,mode=CB.Mode,at=os.clock()-15}
+        assert(deliver(slow,"after 15 seconds"))
+        assert(coroutine.resume(worker) and late=="after 15 seconds")
+        task.wait,task.spawn,CB.DirectSend,CB.DirectReplies=wait,spawn,send,previous
+        print("watchdog, stale transport result, automatic recovery and slow delivery ok")
         request,task.delay,HttpService.JSONEncode,HttpService.JSONDecode,CB.DirectDeliver=transport,delay,encode,decode,deliver
         FH.MatchOn,FH.AmBeast=oldMatch,oldBeast
     end
@@ -223,6 +249,15 @@ do
     local now=real.clock()
     os={clock=function() return now end}
     task.wait=function(d) now+=math.max(d,0.001) end
+    local spawn,pending=task.spawn
+    task.spawn=function(fn)pending=fn end
+    local sentCount=0
+    FH.Chat=function()sentCount+=1 return true end
+    assert(not CB.sendOnce("expired") and not CB.ChatSendBusy)
+    pending()
+    assert(sentCount==0)
+    task.spawn=function(fn)fn()end
+    assert(CB.sendOnce("test") and sentCount==1)
     for interrupt=1,3 do
         CB.LastHumanAt=now
         local sent,times={},{}
@@ -244,6 +279,7 @@ do
             assert(gap>=2 and gap<=4,"unexpected delay "..gap)
         end
     end
+    task.spawn=spawn
     print("three messages, interruption and 2-4 second gaps ok")
     os,task.wait,FH.Chat,CB.LastHumanAt,CB.OutAt,CB.LastSend,CB.LastBotAt,CB.PlayerThread=real,wait,chat,last,out,lastSend,lastBot,thread
 end
@@ -341,7 +377,7 @@ local function mainEmotes()
     end
     return table.concat(names,",")
 end
-local mainNames="Tilt Head,Typing,Sail Fail,uh yes,Hug"
+local mainNames="Tilt Head,Typing,Head Sway,Head Sorry,Head Shake"
 key("Tab") assert(Hub.page.Visible and mainEmotes()==mainNames)
 key("Five") assert(not CB.Active)
 local selectedColor
@@ -370,12 +406,12 @@ Hub.clear()
 for _,rate in ipairs({0.1,8,32,1}) do key("C") assert(EM.EmoteMult()==rate) end
 assert(uiLocked) key("P") assert(not uiLocked) key("P") assert(uiLocked)
 key("Q") assert(mainEmotes()=="Cough,Enrage,Goon,Dance,Fling")
-for i=3,19 do
+for i=3,21 do
     key("Q")
     local names=mainEmotes()
     if i==3 then assert(names=="Manipulate,Drink,Unfold,Bomb,Painting",names) end
     if i==4 then assert(names=="Cancel,Overwhelmed,Freezing Hands,NoHead,Pray",names) end
-    if i==14 then assert(names=="Walk Loop,Spinner,Fall Loop,Tool Handle,Jeff Run",names) end
+    if i==16 then assert(names=="Walk Loop,Spinner,Fall Loop,Tool Handle,Jeff Run",names) end
     assert(#names:split(",")==5 and names~=mainNames,names)
 end
 key("Q") assert(mainEmotes()==mainNames)
@@ -390,20 +426,85 @@ UserInputService.GetFocusedTextBox=none
 key("V") assert(Btn.Spider.TextColor3==GREEN)
 key("V") assert(Btn.Spider.TextColor3~=GREEN)
 do
-    assert(Hub.groups[12].name=="Effects" and Hub.groups[13].name=="Music")
-    local guitar=Hub.groups[13][1].layers
-    assert(guitar[1].id==243592320 and guitar[2].id==272761516)
-    local ids={}
-    for _,group in ipairs(Hub.groups) do
+    assert(#Hub.groups==21 and Hub.groups[14].name=="Effects" and Hub.groups[15].name=="Music")
+    local scratch=Hub.groups[15][1]
+    assert(scratch.name=="Head Scratch" and scratch.layers[1].id==243592320 and scratch.layers[2].id==272761516)
+    assert(Hub.groups[14][1].name=="I beg U" and Hub.groups[14][1].freezeEnd)
+    local ids,heads,freezes={},{},{}
+    for index,group in ipairs(Hub.groups) do
         assert(#group==5)
         for _,entry in ipairs(group) do
             if entry.id then ids[entry.id]=true end
-            assert(not entry.freezeEnd or entry.name=="NoHead")
+            if entry.freezeEnd then freezes[entry.name]=true end
+            if entry.head then
+                assert(not heads[entry.id] and index<16)
+                heads[entry.id]=entry
+                assert(entry.layers[1].id==entry.id and entry.speed==(entry.id==466761832 and 0.8 or 1))
+                if entry.id==85721204 then
+                    assert(#entry.layers==2 and entry.layers[2].id==126741747 and entry.layers[2].time==2.15)
+                elseif entry.id==466755434 or entry.id==466761832 then
+                    assert(#entry.layers==1)
+                else
+                    assert(#entry.layers==3 and entry.layers[2].id==289338750 and entry.layers[3].id==101862746)
+                    assert(entry.layers[2].time==0 and entry.layers[3].time==0)
+                end
+            end
         end
     end
-    for _,id in ipairs({398077299,398078743,78674033,79155095,79155055,94331086,128853357}) do assert(not ids[id]) end
-    for _,id in ipairs({45832220,52155014,101862746,233322916,68339848,68433924,90814669,56153856,56146409,
+    for _,name in ipairs({"Head Robot 1","I beg U","NoHead"})do assert(freezes[name]) freezes[name]=nil end
+    assert(not next(freezes))
+    for _,id in ipairs({93693205,85721204,45036843,216937924,160934530,160934142,252557606,101004654,
+        120735709,105211514,132546884,94332152,95424077,162250536,95389971,182749109,233322916,
+        248263260,218504594,95415492,466761832,466755434})do
+        assert(heads[id],tostring(id))
+        heads[id]=nil
+    end
+    assert(not next(heads))
+    for _,id in ipairs({398077299,398078743,78674033,79155095,79155055,94331086,128853357,
+        30235165,87684948,420461070,182463144,93642075,125764500,247748354,45504977,122342062,56146409,56153856}) do
+        assert(not ids[id])
+    end
+    for _,id in ipairs({45832220,52155014,101862746,68339848,68433924,90814669,243663079,
         299246734,45733005,96619712,170720901,1029272316,1149315807,2954124238}) do assert(ids[id]) end
+    local worship=Hub.groups[12][4]
+    assert(worship.name=="Worship" and worship.once and worship.sequence)
+    assert(worship.layers[1].id==56146409 and worship.layers[2].id==56153856)
+    local plays={}
+    local function track(id)
+        local stopped={}
+        function stopped:Connect(cb)
+            self.fire=cb
+            return {Disconnect=function() self.fire=nil end}
+        end
+        return {Length=3,Stopped=stopped,Play=function(self,fade,w,speed)
+            table.insert(plays,{id,speed})
+            self.IsPlaying=true
+        end}
+    end
+    local first,last=track(1),track(2)
+    local st={tracks={first,last},preparing=true,at=os.clock()}
+    last.Length=0
+    Hub.beginPrepared(worship,st)
+    assert(st.preparing and #plays==0)
+    last.Length=3
+    Hub.beginPrepared(worship,st)
+    assert(#plays==1 and plays[1][1]==1)
+    local endFirst=first.Stopped.fire
+    worship.mult=8
+    endFirst()
+    endFirst()
+    assert(#plays==2 and plays[2][1]==2 and plays[2][2]==8)
+    last.Stopped.fire()
+    assert(st.finished and not st.endConn)
+    worship.mult=1
+    st={tracks={first,last},preparing=true,at=os.clock()}
+    Hub.beginPrepared(worship,st)
+    st.disposed=true
+    first.Stopped.fire()
+    assert(#plays==3 and plays[3][1]==1,"late Worship after manual stop")
+    local arms=track(2)
+    Hub.beginPrepared(Hub.groups[6][2],{tracks={track(1),arms},preparing=true,at=os.clock()})
+    assert(plays[4][1]==2 and plays[4][2]==0 and arms.TimePosition==2.15 and plays[5][1]==1)
     local tr={Length=0,TimePosition=0,Speed=1,IsPlaying=true,AdjustSpeed=function(t,n)t.Speed=n end}
     local state={}
     Hub.holdEnd(state,tr,false)
@@ -417,7 +518,7 @@ do
     assert(not state.frozen)
     Hub.holdEnd(state,tr,true)
     assert(state.frozen and tr.Speed==0 and tr.TimePosition>1.98)
-    print("19 five-slot tabs, all Keep assets, no New assets, Guitar and NoHead restart ok")
+    print("21 five-slot tabs, all 22 V17 head clips, Worship transition/cancel, Head Scratch and end poses ok")
 end
 print("tabs spider ok")
 key("Zero") assert(Follow.AutoFarm and AH.Active and AR.Active)
@@ -798,6 +899,83 @@ do
     end
     assert(select(2,Cmd.gameRequest("hit me then"))=="me")
     assert(not Cmd.Intent("don't try to hit me"))
+    do
+        local oldNow,oldWait,roster=os,task.wait,Players.GetPlayers
+        local stat,trueFlag,done,clear,slots,move,mark=FH.Stat,FH.True,FH.Done,FH.ComputerContactClear,FH.CompTriggers,FH.Move,FH.MarkWork
+        local hold,release,contact,gate=Follow.Hold,Follow.Release,FH.SetContactApproach,Ctl.Gate
+        local prevA,prevB,prevV=a.Position,b.Position,b.AssemblyLinearVelocity
+        local comp=node()
+        local first=node({Parent=comp,Position=vec(1,0,0),FindFirstChild=function()return comp end})
+        local side=node({Parent=comp,Position=vec(5,0,0),FindFirstChild=function()return comp end})
+        local clock,presses,held,scenario
+        a.Position,b.Position,b.AssemblyLinearVelocity=vec(0,0,0),vec(5.1,0,0),vec(0,0,0)
+        FH.CompTriggers=function()return {first,side}end
+        Players.GetPlayers=function()return {LocalPlayer,p}end
+        FH.Stat=function(player,key)
+            if key==FH.HACK_EVENT then return {Value=first} end
+            if key==FH.HACK_INPUT then return {Value=player==p or held and scenario=="own"} end
+            if key==FH.HACK_PROGRESS then return {Value=(clock-10)/10} end
+        end
+        FH.True=actualTrue
+        assert(FH.ComputerSlotTaken(comp,first) and not FH.ComputerSlotTaken(comp,side))
+        Players.GetPlayers=function()return {LocalPlayer}end
+        FH.ComputerContactClear,FH.Move,FH.SetContactApproach,FH.MarkWork,Ctl.Gate=yes,yes,none,none,none
+        os={clock=function()return clock end}
+        task.wait=function(dt)clock+=dt assert(clock<18,"PC stall")end
+        Follow.Hold=function()
+            if not held then presses+=1 end
+            held=true
+            return scenario~="refused"
+        end
+        Follow.Release=function()held=false end
+        FH.Done=function()return scenario=="own" and clock>=13 end
+        for _,case in ipairs({"shared","refused","own"}) do
+            clock,presses,held,scenario=10,0,false,case
+            local result=FH.ComputerContact(77,comp,first,none)
+            assert(not held)
+            if case=="own" then assert(result=="done" and presses==1)
+            else assert(result=="unconfirmed" and clock<13 and presses<=2,case) end
+        end
+        a.Position,b.Position,b.AssemblyLinearVelocity=prevA,prevB,prevV
+        FH.Stat,FH.True,FH.Done,FH.ComputerContactClear,FH.CompTriggers,FH.Move,FH.MarkWork=stat,trueFlag,done,clear,slots,move,mark
+        Follow.Hold,Follow.Release,FH.SetContactApproach,Ctl.Gate=hold,release,contact,gate
+        os,task.wait,Players.GetPlayers=oldNow,oldWait,roster
+        print("PC selected side, shared progress, refused input and own typing ok")
+    end
+    do
+        local facing,oldPos,other=a.CFrame,a.Position,b.Position
+        local profile,cast,oldJump,beast=FH.MotionProfile,Workspace.Raycast,FH.LastJump,FH.AmBeast
+        local move=hum.MoveDirection
+        a.Position,a.CFrame,b.Position=vec(0,3,0),node({LookVector=vec(1,0,0)}),vec(8,3,0)
+        hum.MoveDirection=vec(1,0,0)
+        local chase={auto={},motion={}}
+        assert(Cmd.observe(chase,a,b,10))
+        blocked=true
+        b.Position=vec(26,3,0)
+        assert(not Cmd.observe(chase,a,b,11) and chase.lastPoint.X==8,"hidden position leaked")
+        blocked=false
+        assert(Cmd.observe(chase,a,b,12) and chase.lastPoint.X==26)
+        FH.AmBeast=yes
+        FH.LastJump=0
+        local kind
+        FH.MotionProfile=function()return kind,2 end
+        Workspace.Raycast=function()return {Normal=vec(0,1,0),Position=vec(4,0,0)}end
+        assert(not FH.BeastVault(hum,a,b.Position,{},10),"flat ground")
+        for _,k in ipairs({"door","wall","stairs","jump2"}) do
+            kind=k
+            assert(not FH.BeastVault(hum,a,b.Position,{},10))
+        end
+        kind="jump"
+        assert(FH.BeastVault(hum,a,b.Position,{},10))
+        assert(not FH.BeastVault(hum,a,b.Position,{runnerUntil=11},10))
+        assert(not FH.BeastVault(hum,a,b.Position,{carrying=true},10))
+        assert(not FH.PeriodicSpaceStep() and not FH.NormalJump(hum))
+        Workspace.Raycast=none
+        assert(not FH.BeastVault(hum,a,b.Position,{},10),"blind jump over a void")
+        FH.MotionProfile,Workspace.Raycast,FH.LastJump,FH.AmBeast=profile,cast,oldJump,beast
+        a.CFrame,a.Position,b.Position,hum.MoveDirection=facing,oldPos,other,move
+        print("Beast last visible point, floor, obstacles, landing, carry and Runner ok")
+    end
     -- Simulate an in-range Beast command. Never issue actual mouse input.
     local swings=0
     local oldSay, oldBeast, oldClick, oldAim = CB.Say,FH.AmBeast,Cmd.Click,Cmd.AimBind
@@ -967,6 +1145,62 @@ do
             assert(not Cmd.chase and not Cmd.ActiveId)
             os,task.wait,Cmd.Click=prevClock,prevWait,prevClick
             print("long pursuit, lost rope, recovery, occupied pod and target departure ok")
+        end
+        do
+            -- Ragdoll torso is low enough to break the previous 3-D range
+            -- check. Slot replication arrives before the Captured flag.
+            local oldTorso,oldPos,otherPos=b.GetChildren,a.Position,b.Position
+            local oldSelect,oldWalk2,oldRelease=FH.SelectedTrigger,Follow.WalkTo,FH.ReleaseMotion
+            local oldStim,oldWait2=FH.True,task.wait
+            local hJump=hum.AutoJumpEnabled
+            hum.AutoJumpEnabled=true
+            local id=Cmd.Token
+            Cmd.ActiveId=id
+            local token=Cmd.MotionFor(id,yes)
+            assert(hum.AutoJumpEnabled==false)
+            token.ok=yes
+            local clickCount,releasedE,pressCount=0,false,0
+            local occupant=node({IsA=function(_,kind)return kind=="ObjectValue"end,Value=false})
+            local pod=node({Parent=map,Position=vec(9,0,0),FindFirstAncestor=function()return map end,
+                FindFirstChild=function(_,name) if name=="CapturedTorso" then return occupant end return map end})
+            local rope=node({Enabled=false,IsA=function(_,kind)return kind=="RopeConstraint"end})
+            rope.Attachment0=node({IsDescendantOf=function(_,model)return model==LocalPlayer.Character end})
+            rope.Attachment1=node({IsA=function(_,kind)return kind=="Attachment"end,
+                IsDescendantOf=function(_,model)return model==p.Character end,GetConstraints=function()return {rope}end})
+            b.GetChildren=function()return {rope.Attachment1}end
+            a.Position,b.Position=vec(0,3,0),vec(2.7,0.5,0)
+            b.IsDescendantOf=function(_,model)return model==p.Character end
+            Cmd.linked,Cmd.freePod=oldLinked,oldFree
+            FH.PodContactReady=none
+            FH.SelectedTrigger=function(t)return t==pod and a.Position.X>5 end
+            AR.PodTriggers={pod}
+            FH.True=function(t,f)return t==p and f==FH.RAG end
+            Cmd.bindClick=function(body)assert(body==b) clickCount+=1 rope.Enabled=true return true end
+            Follow.WalkTo=function(_,goal)
+                assert(Cmd.linked(p) and goal()==pod.Position)
+                a.Position=vec(6,3,0)
+            end
+            VIM={SendKeyEvent=function(_,down)
+                if down then
+                    pressCount+=1
+                    occupant.Value=b
+                    rope.Enabled=false
+                else releasedE=true end
+            end}
+            FH.ReleaseMotion=none
+            task.wait=none
+            assert(Cmd.capture({id=id,target=p,character=p.Character,map=map},token))
+            assert(releasedE and pressCount==1 and clickCount==1 and Cmd.inPod(pod,p))
+            occupant.Value=node({IsDescendantOf=none})
+            assert(not Cmd.inPod(pod,p))
+            Cmd.Cleanup(id)
+            assert(hum.AutoJumpEnabled==true)
+            hum.AutoJumpEnabled=hJump
+            b.IsDescendantOf=nil
+            b.GetChildren,a.Position,b.Position=oldTorso,oldPos,otherPos
+            FH.SelectedTrigger,Follow.WalkTo,FH.ReleaseMotion=oldSelect,oldWalk2,oldRelease
+            FH.True,task.wait=oldStim,oldWait2
+            print("low torso, external rope, pod selection, early slot sync, E up and mobile jump restore ok")
         end
         VIM,Cmd.linked,Cmd.bindClick,Cmd.freePod=oldVIM,oldLinked,oldBind,oldFree
         FH.PodContactReady,AR.PodTriggers,FH.True=oldContact,oldTriggers,oldTrue
@@ -1305,6 +1539,24 @@ do
                 end
                 assert(not saved.ExitTraverse(55,{door=door,stand=tr,center=state.center,triggers={tr}},none))
                 assert(inward and clock-begin<2 and not FH.ExitTraversal)
+                local truth,lobby,release=FH.True,FH.InLobby,FH.ReleaseMotion
+                local count=0
+                FH.True=function(_,flag)return flag==FH.ESC end
+                FH.InLobby=yes -- the loose lobby box overlaps the door
+                FH.ReleaseMotion=none
+                a.Position=vec(2,0,0)
+                FH.Move=function(_,_,point)
+                    assert(point.X>a.Position.X,"paused or turned around in the exit")
+                    count+=1
+                    a.Position=vec(count==15 and 650 or a.Position.X+0.4,0,0)
+                    return true
+                end
+                assert(saved.ExitTraverse(55,{door=door,stand=tr,center=state.center,triggers={tr}},function()
+                    return FH.EscapedLocal()
+                end))
+                assert(count==15 and not FH.ExitTraversal)
+                FH.True,FH.InLobby,FH.ReleaseMotion=truth,lobby,release
+                print("early Escaped flag ignored, continued through open gate to physical teleport ok")
                 FH.ExitPanelAhead=panel
             end
             do
@@ -1769,8 +2021,13 @@ do
         p.Parent=Players
         CB.OnChat(p,"play normally now")
         q.readyAt=0
+        local facing=a.CFrame
+        a.CFrame=node({LookVector=vec(1,0,0)})
         Cmd.beastStep()
+        assert(not Cmd.beastPick(q,a,os.clock()),"do not see the player behind us")
+        a.CFrame=node({LookVector=vec(-1,0,0)})
         Cmd.beastStep()
+        a.CFrame=facing
         assert(hits[1]==p and hits[2]==other and not Cmd.ActiveId)
         CB.OnChat(p,"free round?")
         assert(q.asker==p)

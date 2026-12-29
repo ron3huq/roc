@@ -137,6 +137,91 @@ class DialogueTest(unittest.TestCase):
         self.assertEqual(len(self.room.people),32)
         self.assertEqual(len(self.room.pending),64)
 
+    def test_neural_turn_hints(self):
+        for text,kind in [('wdym by that','clarify'),('but why tho','reason'),
+                          ('i meant my dog','correction'),('who did i pick','recall'),
+                          ('skill issue bro','tease'),('','neutral')]:
+            self.assertEqual(live.turn_type(text),kind,text)
+        self.assertTrue(live.mismatch(['i just ran from a ghost in the lobby'],turn('really')))
+        before=[("what's your pick","boba"),("where is Hanoi","Vietnam"),("what about passing","Messi")]
+        compact=live.prompt(turn("why tho"),before,False,True)
+        self.assertLess(len(compact),len(live.prompt(turn("why tho"),before,False)))
+        self.assertIn("Messi",str(compact))
+        self.assertIn("reason",compact[0]["content"])
+
+    def test_recovery_without_restart(self):
+        calls=[]
+        def model(msgs,timeout):
+            calls.append((msgs,timeout))
+            if len(calls)<3:
+                raise TimeoutError("late response")
+            return "back now"
+        queue=live.InferenceQueue()
+        with ThreadingHTTPServer(("127.0.0.1",0),live.Handler) as http, \
+            patch.object(live,"PORT",http.server_port),patch.object(live,"queue",queue), \
+            patch.object(live,"generate",model),patch.object(live,"MODEL","qwen3:4b"), \
+            patch.object(live,"INSTALLED",{"qwen2.5:3b"}),patch.dict(live.os.environ,{"ROC_MODEL":""}):
+            thread=threading.Thread(target=http.serve_forever,daemon=True)
+            thread.start()
+            def send(n):
+                pkt=turn("still here?",turn=n)
+                req=Request(f'http://127.0.0.1:{live.PORT}/chat',json.dumps(pkt).encode(),{'Content-Type':'application/json'})
+                with live.http.open(req,timeout=4) as res:
+                    return json.load(res)
+            try:
+                for n in (1,2):
+                    with self.assertRaises(HTTPError) as err:
+                        send(n)
+                    self.assertEqual(err.exception.code,504)
+                    self.assertFalse(queue.active)
+                    self.assertGreater(queue.resume,live.time.monotonic())
+                    queue.resume=0
+                self.assertEqual(send(3)["lines"],["back now"])
+                self.assertEqual(live.MODEL,"qwen2.5:3b")
+                self.assertEqual(queue.failures,0)
+                self.assertGreater(calls[0][1],12)
+                self.assertIn("One short sentence.",str(calls[2][0]))
+            finally:
+                http.shutdown()
+                thread.join()
+
+    def test_queue_order_and_coalescing(self):
+        q=live.InferenceQueue()
+        def deadline():return live.time.monotonic()+3
+        self.assertIsNone(q.enter("active",deadline()))
+        order=[]
+        def enter(key,n):
+            result=q.enter(key,deadline())
+            order.append((n,result))
+            if result is None:
+                q.leave(.1,False)
+        threads=[]
+        try:
+            for n,key in enumerate(["a","b","a","c","d","e","f"]):
+                t=threading.Thread(target=enter,args=(key,n),daemon=True)
+                t.start()
+                threads.append(t)
+                with q.condition:
+                    self.assertTrue(q.condition.wait_for(lambda:key in q.waiting,1))
+                if n==2:
+                    threads[0].join(1)
+                    self.assertEqual(order,[(0,"superseded")])
+            self.assertEqual(q.enter("overflow",deadline()),"busy")
+        finally:
+            q.leave(.1,False)
+            for t in threads:t.join(2)
+        self.assertEqual(order[1:],[(i,None) for i in [2,1,3,4,5,6]])
+        self.assertFalse(q.waiting or q.active)
+
+    def test_long_run_no_pending_growth(self):
+        q=live.InferenceQueue()
+        for i in range(5000):
+            self.assertIsNone(q.enter(i,live.time.monotonic()+1))
+            q.leave(.1,i%63==0)
+            q.resume=0
+        self.assertFalse(q.waiting or q.active)
+        self.assertLessEqual(q.failures,4)
+
     def test_http_bridge(self):
         with ThreadingHTTPServer(('127.0.0.1',0),live.Handler) as http:
             with patch.object(live,"PORT",http.server_port), patch.object(live,"generate",return_value="go left") as model:

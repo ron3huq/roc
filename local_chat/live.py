@@ -1,5 +1,7 @@
 """Loopback-only conversation service for Ollama. Python 3.9+, no packages."""
 import json
+import math
+from http.client import HTTPException
 import os
 import re
 import threading
@@ -18,6 +20,7 @@ MODEL = os.environ.get("ROC_MODEL","qwen2.5:3b")
 if MODEL not in SUPPORTED:
     MODEL = "qwen2.5:3b"
 PORT = 18765
+INSTALLED=set()
 NICKNAME = "Tango"
 NAME_QUERY = re.compile(r"(?:hey |yo )?(?:who (?:r|are) (?:u|you)|(?:what[’']?s|what is) (?:your|ur) (?:nick)?name|what should i call (?:u|you))[ ?!]*",re.I)
 http = build_opener(ProxyHandler({}))
@@ -83,6 +86,40 @@ def weights():
     return json.loads(Path(__file__).with_name('context.json').read_text())
 
 
+@lru_cache(maxsize=1)
+def turn_net():
+    net=json.loads(Path(__file__).with_name('turns.json').read_text())
+    return {v:i for i,v in enumerate(net["vocab"])},net["layers"],net["labels"]
+
+
+def turn_type(text):
+    """Inference with the exported binary n-gram MLP, no runtime ML dependencies."""
+    vocab,layers,labels=turn_net()
+    active=[(vocab[t],1) for t in features(text) if t in vocab]
+    if not active:
+        return 'neutral'
+    for matrix,bias in layers:
+        scores=bias.copy()
+        for i,x in active:
+            for j,w in enumerate(matrix[i]):
+                scores[j]+=w*x
+        active=[(i,x) for i,x in enumerate(scores) if x>0]
+    top=max(scores)
+    confidence=1/sum(math.exp(x-top) for x in scores)
+    return labels[scores.index(top)] if confidence>=.81 else 'neutral'
+
+
+TURN_GUIDE={
+    'reason':"Explain the reason behind your last answer in one detail.",
+    'clarify':"Make the last answer specific. Name the thing if known.",
+    'challenge':"Check what you actually said. Own a contradiction or explain the distinction directly. Keep the same pick.",
+    'correction':"Use their correction to update the previous event. Keep the speaker and subject straight.",
+    'recall':"Recall only this friend's own statements. If absent ask them to remind you.",
+    'share':"React to the detail they shared. A short follow-up is fine.",
+    'tease':"Respond to this particular joke with a playful jab or self-deprecating humor."
+}
+
+
 def topic(text):
     tokens=features(text)
     scores={k:sum(w.get(t,0) for t in tokens) for k,w in weights().items()}
@@ -93,7 +130,7 @@ def topic(text):
 def focus(text,history):
     current=topic(text)
     if current in ('other','urgent') and len(words(text))<=10 and re.search(
-        r"^(?:and|but|why|what if|what about|so|no i|i meant|just|which|explain|yours|who did|do you|do u|how about|are you sure|wbu|hbu|u sure)\b",text,re.I):
+        r"^(?:and|but|why|what if|what about|so|no i|i meant|no your|not mine|did you switch|why did u|wait i mean|just|which|explain|yours|who did|do you|do u|how about|are you sure|wbu|hbu|u sure)\b",text,re.I):
         for q,a in reversed(history[-3:]):
             current=topic(q)
             if current not in ('other','urgent'):
@@ -150,12 +187,13 @@ def context(data):
     return "; ".join(facts)
 
 
-def prompt(data,history,shout):
-    recent=list(history)[-3:]
+def prompt(data,history,shout,compact=False):
+    turns=1 if compact else 3
+    recent=list(history)[-turns:]
     wanted=set(words(data['text']))-set("i a the in do you u what did is are and to me my like your who how".split())
     # Recall one relevant older turn, retaining the most recent correction on ties.
-    if wanted and len(history)>3:
-        best=max(reversed(history[:-3]),key=lambda pair:len(wanted.intersection(words(' '.join(pair)))))
+    if wanted and len(history)>turns:
+        best=max(reversed(history[:-turns]),key=lambda pair:len(wanted.intersection(words(' '.join(pair)))))
         if wanted.intersection(words(' '.join(best))):
             recent.insert(0,best)
     messages=[dict(role="system",content=SYSTEM)]
@@ -174,26 +212,37 @@ def prompt(data,history,shout):
         who={"speaker":"current friend","game":"Tango","self":"Tango to another player"}.get(label,label)
         rows.append([who,row['text'][:85]])
     guide=context(data)
+    last=data['text'].split(" / ")[-1]
+    kind="neutral"
+    if not (shout or data.get("action") or data.get("dispute")):
+        kind=turn_type(last)
+        if kind in TURN_GUIDE and (recent or kind in ("share","tease","recall")):
+            guide+=". "+TURN_GUIDE[kind]
+    if compact:
+        guide+=". One short sentence."
+        rows=rows[-(3 if data.get("dispute") else 1):]
     selected=focus(data['text'],history)
     text=data['text'].lower()
     if re.search(r"\b(?:name|call you|who (?:r|are) (?:u|you)|bot|robot|made you|created you|ai)\b",text):
         guide+=f". Your nickname is {NICKNAME}. No known creator or owner in game. No biography, age or time played."
         if NAME_QUERY.fullmatch(text):
             guide+=" Give your nickname in four words or fewer."
-    recall=bool(re.search(r"\b(?:did i|do i|was my|is my|my pick|i like|my fav|i say|i told|i choose)\b",text))
+    recall=kind=="recall" or bool(re.search(r"\b(?:did i|do i|was my|is my|i told you|remember my|what was mine)\b",text))
     quote=None
     if recall:
         # Label evidence as the player's words, never as Tango's preferences.
         claims=[q for q,_ in history if re.search(r"\b(?:my .{1,38} is|i (?:pick|choose|love|like|prefer|meant|support))\b",q,re.I)
-                and not q.endswith("?")]
+                and not q.endswith("?") and not re.match(r"^(what|who|how|where|when|why|which|do |did |can )",q,re.I)]
         matches=[q for q in claims if selected in PREFERENCES and topic(q)==selected]
-        if matches or claims:
-            guide+=". Recall only what the other player likes."
+        if matches or (claims and selected not in PREFERENCES):
+            guide+=". Recall only what the other player said."
             quote=(matches or claims)[-1][:100]
+        elif selected in PREFERENCES:
+            guide+=". No confirmed pick for this friend on that subject. Ask them."
     elif re.match(r"^(?:my .{1,30} is|i (?:like|love|prefer|support|pick)) ",text):
         guide+=". They're sharing their own taste. Respond to their pick first without correcting them."
         if selected=="football":
-            guide+=". You're a Ronaldo fan."
+            guide+=". You're a Ronaldo fan for finishing and headers. Credit Messi for passing. No stories, match results or records."
     elif selected in PREFERENCES:
         guide+=". "+PREFERENCES[selected]
     if re.search(r"\b(?:do (?:u|you) (?:like|love|hate)|(?:ur|your) (?:thoughts|opinion)|what do (?:u|you) think|(?:would|could) (?:u|you) (?:live|move|visit))\b",text):
@@ -202,23 +251,32 @@ def prompt(data,history,shout):
     if correction and recent:
         guide+=". The speaker corrected a detail about THEIR story. The corrected subject belongs to them. React to the corrected event in second person."
     elif re.match(r"^my [a-z]+ (?:[a-z]+ed|hit|broke|ran|got|fell|stole|took|made|went|ate)\b",text):
-        guide+=". This happened to the speaker. React to what happened to them, not your own situation."
+        guide+=". React to the speaker's specific story. Mention the subject of the event. Ask a short follow-up if it fits."
     if re.search(r"\b(?:fps|lagging|lagged|ping|mouse|keyboard|lag)\b",text):
-        guide+=". React to their specific problem. You can't see their device."
+        guide+=". They're venting about their device. React to them. Don't offer tech support unless asked."
     if selected=="drink" and "pearls" in text:
-        guide+=". Without pearls you still like the milk tea."
+        guide+=". Without pearls you still like the milk tea. Explain what you like about the tea itself."
     if selected=="football" and re.search(r"switch|chang|pass",text):
         guide+=". Messi passes better while Ronaldo remains your overall pick. Distinguish those in your answer if challenged."
     if rows and data.get('dispute'):
         guide+=". Refer to a concrete point from each side without pretending you saw it."
     if re.search(r"\b(?:shut up|ur trash|you suck|u suck|so bad|ur bad)\b",text):
-        guide+=". Respond to the dig with a short dry comeback. No insults or formal apology."
-    if recent and re.search(r"\b(?:rich coming from|look who'?s talking|says (?:u|you|the one)|one to talk|speak for yourself|pot calling|hypocrite)\b",text):
-        guide+=". They think your last remark applies to you too. Laugh at yourself or concede the irony in a few words. Don't repeat the same dig."
+        guide+=". Short dry comeback about what they just said. Focus on the chat itself. No apology, gameplay, lobby or next round."
+    if recent and re.fullmatch(r"(?:that(?:'s|s| is) )?(?:rich coming from (?:u|you)|look who'?s talking|says (?:u|you)|you'?re one to talk|speak for yourself|pot calling the kettle black|hypocrite)[!?. ]*",text):
+        # Their point is about our last comment. Incidental map facts can
+        # cause a small model to change the subject or invent a game event.
+        guide="Your friend points out the irony of your last words. Laugh at yourself or concede their point in two to five words."
+        rows=[]
+        messages=[messages[0],messages[-2],messages[-1]]
+        kind="tease"
     if shout:
-        guide+=". Match their excitement in a few words. React to a warning, never guess where anyone is."
+        guide+=". Show surprise in one to three words or ask a quick question. No action or location claims."
+    if recent and re.search(r"\b(?:switch(?:ed|ing)?|chang(?:ed|ing))\b",text) and topic(recent[-1][0])=="football":
+        guide+=". Distinguish skill from overall preference. Mention Messi's passing and Ronaldo as your GOAT."
     if recent and re.search(r"^(why|but why|how come|wdym|what do u mean|which one|just tell me|explain)\b",data['text'],re.I):
         guide+=". Clarify your last answer with a concrete reason or name"
+    if recent and re.search(r"\b(?:it|there|why|that city)\b",text) and re.search(r"\bhanoi\b"," ".join(recent[-1]),re.I):
+        guide+=". The subject is Hanoi, Vietnam's capital. You like the food, especially pho. No claims of travel."
     messages[0]["content"]+="\nCurrent facts: "+guide
     latest=data['text']
     if correction and recent:
@@ -228,8 +286,14 @@ def prompt(data,history,shout):
         if re.match(r"^my [a-z]+ (?:[a-z]+ed|hit|broke|ran|got|fell|stole|took|made|went|ate)\b",earlier,re.I) and not earlier.endswith("?"):
             revised=re.sub(r"^my [a-z]+ ", "my "+correction[1]+" ",earlier,count=1,flags=re.I)
             latest+=". Corrected story: "+revised
+    if re.match(r"^my [a-z]+ (?:[a-z]+ed|hit|broke|ran|got|fell|stole|took|made|went|ate)\b",text):
+        subject=text.split()[1]
+        if subject.isascii() and subject.isalpha():
+            latest+=" (ask me a short question about my "+subject+")"
     if quote:
         latest="Earlier I said "+json.dumps(quote)+". Now I ask: "+latest
+    elif kind in ("reason","challenge","clarify") and recent:
+        latest="Your answer to "+json.dumps(recent[-1][0][:100])+" was "+json.dumps(recent[-1][1][:120])+". My follow-up: "+latest
     if rows:
         latest="Nearby quotes for context: "+json.dumps(rows[-5:],ensure_ascii=False)+"\nReply to this: "+latest
     messages.append(dict(role="user",content=latest))
@@ -247,6 +311,15 @@ def mismatch(lines,data):
     if re.search(r"\bbeen (?:here|playing)(?: [a-z ]{0,26})? (?:since|for)\b",text):
         return True
     if re.search(r"\b(?:im|i am) (?:still |already |right )*(?:behind|beside|next to|in front of) (?:you|u)\b",text):
+        return True
+    if re.search(r"\b(?:most|more|fewer) (?:goals and )?(?:trophies|titles|cups)\b",text) and not re.search(r"troph|titles|cups",data.get("text",""),re.I):
+        return True
+    if re.search(r"\bi (?:did |have )?(?:just |actually |literally )?(?:ran from|escaped from|got caught by|saved|saw|killed|met|visited|went to|respawn(?:ed)?)\b",text):
+        return True
+    question=data.get("text","").lower()
+    if re.search(r"\b(?:rich coming from|look who'?s talking|one to talk|shut up)\b",question) and re.search(r"\b(?:lobby|game|round|playing)\b",text):
+        return True
+    if re.search(r"\b(?:game winning|in the final|won the final)\b",text) and "final" not in question:
         return True
     if role=="lobby" and re.search(r"\bim (?:in (?:the )?(?:game|round)|(?:the |a )?(?:beast|survivor)|running|hacking|chasing|in a pod)\b",text):
         return True
@@ -286,7 +359,7 @@ class Room:
         while len(self.people)>32:
             self.people.popitem(last=False)
 
-    def reply(self,data,model=None):
+    def reply(self,data,model=None,budget=15,compact=False):
         model=model or generate
         now=time.monotonic()
         uid=data['player']
@@ -298,11 +371,11 @@ class Room:
             return []
         history=[(q,a) for stamp,q,a,_ in self.people.get(uid,{}).values() if now-stamp<900]
         loud=emphasis(data['text'],data,now,self.last_shout)
-        messages=prompt(data,history,loud)
+        messages=prompt(data,history,loud,compact)
         recent=[s.strip() for _,a in history[-3:] for s in a.split('|')]
         for attempt in range(2):
-            remaining=7.8-(time.monotonic()-now)
-            if remaining<1.4:
+            remaining=budget-(time.monotonic()-now)
+            if remaining<(3.5 if attempt else 1.4):
                 break
             try:
                 raw=model(messages,timeout=remaining)
@@ -333,9 +406,9 @@ class Room:
         return []
 
 
-def generate(messages, warm=False, timeout=6.4):
+def generate(messages, warm=False, timeout=15):
     body = dict(model=MODEL, stream=False, keep_alive='30m', messages=messages,
-                options=dict(num_ctx=2048, num_predict=2 if warm else 64,
+                options=dict(num_ctx=2048, num_predict=2 if warm else (40 if "One short sentence." in messages[0]["content"] else 64),
                              temperature=0.58, top_p=0.88, repeat_penalty=1.05))
     if MODEL=="qwen3:4b":
         body["think"]=False
@@ -389,7 +462,50 @@ def beats(raw):
             yield sentence
 
 
-lock=threading.Lock()
+class InferenceQueue:
+    """One local GPU. Limit waiting connections and coalesce by conversation."""
+    def __init__(self):
+        self.condition=threading.Condition()
+        self.waiting=OrderedDict()
+        self.active=False
+        self.lean_until=0
+        self.failures=0
+        self.timeouts=0
+        self.resume=0
+
+    def enter(self,key,until):
+        ticket=object()
+        with self.condition:
+            if key not in self.waiting and len(self.waiting)>=6:
+                return "busy"
+            self.waiting[key]=ticket
+            self.condition.notify_all()
+            while True:
+                if self.waiting.get(key) is not ticket:
+                    return "superseded"
+                now=time.monotonic()
+                if now>=until or self.resume>=until:
+                    del self.waiting[key]
+                    self.condition.notify_all()
+                    return "busy"
+                if not self.active and next(iter(self.waiting))==key and now>=self.resume:
+                    del self.waiting[key]
+                    self.active=True
+                    return None
+                self.condition.wait(min(until-now,self.resume-now) if self.resume>now else until-now)
+
+    def leave(self,elapsed,failed):
+        with self.condition:
+            now=time.monotonic()
+            if failed or elapsed>6:
+                self.lean_until=now+90
+            self.failures=min(self.failures+1,4) if failed else 0
+            self.resume=now+min(4,.5*self.failures**2)
+            self.active=False
+            self.condition.notify_all()
+
+
+queue=InferenceQueue()
 rooms=OrderedDict()
 
 
@@ -397,8 +513,12 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):
         pass
 
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(5)
+
     def do_POST(self):
-        self.connection.settimeout(4)
+        global MODEL
         if self.path!='/chat' or self.headers.get('Origin') or self.headers.get('Host') not in (
                 f'127.0.0.1:{PORT}',f'localhost:{PORT}') or self.headers.get_content_type()!='application/json':
             return self.send_error(403)
@@ -426,36 +546,58 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError()
         except (ValueError,TypeError,KeyError):
             return self.send_error(400)
-        if not lock.acquire(False):
-            print('Chat unavailable/busy',flush=True)
-            return self.send_error(503)
+        arrived=time.monotonic()
+        error=queue.enter((data['session'],data['player']),arrived+12)
+        if error:
+            if error=="superseded":
+                return self.respond(200,dict(lines=[],skip=True,protocol=2,source=error,model=MODEL))
+            return self.respond(429,dict(error=error))
+        started=time.monotonic()
+        status=200
         try:
             key=data['session']
             room=rooms.pop(key,None) or Room()
             rooms[key]=room
             while len(rooms)>8:
                 rooms.popitem(last=False)
-            started=time.monotonic()
-            lines=room.reply(data)
-            print(f"Chat {time.monotonic()-started:.2f}s | {room.source} | {len(lines or [])}", flush=True)
-            # A model outage is different from choosing not to speak.
-            payload=json.dumps(dict(lines=lines,skip=lines==[],protocol=2,source=room.source,model=MODEL)).encode()
-        except (BadReply,OSError,ValueError,KeyError,TypeError) as exc:
-            print('Chat unavailable/ollama',type(exc).__name__,flush=True)
-            return self.send_error(502)
+            compact=started<queue.lean_until or started-arrived>2
+            lines=room.reply(data,budget=min(15,18-(started-arrived)),compact=compact)
+            print(f"Chat {time.monotonic()-started:.2f}s | {room.source} | {len(lines or [])}"+(" | compact" if compact else ""),flush=True)
+            result=dict(lines=lines,skip=lines==[],protocol=2,source=room.source,model=MODEL)
+        except (BadReply,OSError,HTTPException,ValueError,KeyError,TypeError) as exc:
+            status=504 if isinstance(getattr(exc,"reason",exc),TimeoutError) else 502
+            print("Ollama",type(exc).__name__,"| retry enabled",flush=True)
+            result=dict(error="timeout" if status==504 else "offline")
+            if (status==504 and queue.timeouts>=1 and MODEL!="qwen2.5:3b"
+                    and "qwen2.5:3b" in INSTALLED and not os.environ.get("ROC_MODEL")):
+                MODEL="qwen2.5:3b"
+                print("Switching to the smaller installed model",flush=True)
         finally:
-            lock.release()
-        self.send_response(200)
-        self.send_header('Content-Type','application/json')
-        self.send_header('Content-Length',str(len(payload)))
-        self.end_headers()
-        self.wfile.write(payload)
+            queue.timeouts=min(2,queue.timeouts+1) if status==504 else 0
+            queue.leave(time.monotonic()-started,status!=200)
+        self.respond(status,result)
+
+    def respond(self,status,result):
+        payload=json.dumps(result).encode()
+        try:
+            self.send_response(status)
+            if status!=200:
+                self.send_header("Retry-After",str(max(1,math.ceil(queue.resume-time.monotonic()))))
+            self.send_header("Content-Type","application/json")
+            self.send_header("Content-Length",str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+        except OSError:
+            # The client may have left the round while inference was running.
+            pass
 
 
 def warm_model():
     global MODEL
     with http.open("http://127.0.0.1:11434/api/tags", timeout=10) as response:
         installed={row.get("name") for row in json.load(response)["models"]}
+    INSTALLED.clear()
+    INSTALLED.update(installed)
     choices=[name for name in SUPPORTED if name in installed]
     preferred=os.environ.get("ROC_MODEL")
     if preferred in choices:
@@ -466,7 +608,7 @@ def warm_model():
     probe=prompt(dict(role='lobby',text='yo tango'),[],False)
     for index,name in enumerate(choices):
         MODEL=name
-        print(f"ROC live 2 | Warming up {name}",flush=True)
+        print(f"ROC live 3 | Warming up {name}",flush=True)
         try:
             generate(probe,True)
             started=time.monotonic()
@@ -476,7 +618,7 @@ def warm_model():
             break
         except (BadReply, OSError, ValueError, KeyError, TypeError) as exc:
             if index+1==len(choices):
-                if isinstance(exc,BadReply):
+                if isinstance(exc,(BadReply,TimeoutError)):
                     print("Warm reply unavailable. Check Try_AI after startup.",flush=True)
                     break
                 raise
@@ -486,7 +628,13 @@ def warm_model():
 
 def main():
     with ThreadingHTTPServer(('127.0.0.1',PORT),Handler) as server:
-        warm_model()
+        while True:
+            try:
+                warm_model()
+                break
+            except (HTTPException,OSError) as exc:
+                print("Waiting for local Ollama",type(exc).__name__,flush=True)
+                time.sleep(5)
         print('Ready on 127.0.0.1:18765. Keep this window open. Ctrl+C to stop.')
         try:
             server.serve_forever()

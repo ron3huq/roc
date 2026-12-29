@@ -9,7 +9,7 @@ root=Path(__file__).resolve().parents[1]
 base=root/"local_chat"
 # Never package private chat logs, platform-tools, or overwrite a saved ADB port.
 names="""README.md Start_AI.bat Connect_MuMu.bat Try_AI.bat
-live.py launcher.py try_chat.py context.json test_live.py""".split()
+live.py launcher.py try_chat.py context.json turns.json test_live.py""".split()
 files={name:base/name for name in names}
 files.update({"v5.lua":root/"v5","mumu_port.example.txt":base/"mumu_port.txt"})
 with TemporaryDirectory() as tmp:
