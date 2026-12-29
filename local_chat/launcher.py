@@ -5,7 +5,7 @@ import subprocess
 import threading
 import time
 
-import server
+import live as server
 
 BASE = Path(__file__).resolve().parent
 

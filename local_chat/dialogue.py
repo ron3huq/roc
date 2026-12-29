@@ -29,7 +29,8 @@ def read_notes():
     base=Path(__file__).resolve().parent
     script=base/"v5.lua"
     if not script.is_file():
-        script=base.parent/"v5"
+        # Offline Dialogue 5 uses the matching legacy data, outside the live package.
+        script=base.parent/"v5org"
     if not script.is_file():
         return {}
     # Only read the tiny literal topic table, in either development or ZIP layout.

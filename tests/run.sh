@@ -8,9 +8,26 @@ casefile=$(mktemp --suffix=.luau)
 trap 'rm -f "$casefile"' EXIT
 cat tests/roblox_mock.luau v5 tests/v5_cases.luau > "$casefile"
 timeout 15 luau "$casefile"
-cat tests/roblox_mock.luau v5 recorder/session.luau tests/recorder_cases.luau > "$casefile"
+# The legacy recorder is a separate release. Test its own frozen controller,
+# with the disk mock inserted immediately before its session code.
+recorder_case() {
+    python3 - "$@" <<'PYTHON'
+from pathlib import Path
+import sys
+snapshot=Path("v5recordautohop").read_bytes()
+session=Path("recorder/session.luau").read_bytes()
+if not snapshot.endswith(session):
+    raise RuntimeError("Legacy recorder session differs from the shipped artifact")
+parts=[Path("tests/roblox_mock.luau").read_bytes(),snapshot[:-len(session)]]
+if len(sys.argv)>2:
+    parts.append(Path(sys.argv[2]).read_bytes())
+parts.extend((session,Path(sys.argv[1]).read_bytes()))
+sys.stdout.buffer.write(b"\n".join(parts))
+PYTHON
+}
+recorder_case tests/recorder_cases.luau > "$casefile"
 timeout 20 luau "$casefile"
 python3 -B tests/log_analysis.py
 node tests/replay.js
-cat tests/roblox_mock.luau v5 tests/night_setup.luau recorder/session.luau tests/night.luau > "$casefile"
+recorder_case tests/night.luau tests/night_setup.luau > "$casefile"
 timeout 35 luau "$casefile"

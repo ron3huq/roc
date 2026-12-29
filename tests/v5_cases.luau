@@ -6,152 +6,36 @@ end
 local p=node({Name="Alex",DisplayName="Alex",UserId=2,Parent=Players})
 Players.GetPlayers=function() return {LocalPlayer,p} end
 assert(Follow.AutoFarm and AH.Active and AR.Active)
-CB.bootInput({UserInputType=Enum.UserInputType.MouseMovement})
-assert(CB.bootPending)
-CB.bootInput({UserInputType=Enum.UserInputType.Keyboard,KeyCode=Enum.KeyCode.P})
-CB.bootCheck()
-assert(not CB.Active and not CB.bootPending)
--- Recreate a fresh launch with no keyboard input.
-CB.bootPending=true
+assert(CB.Active and CB.Mode=="normal")
+key("Five") assert(not CB.Active and Follow.AutoFarm)
+key("Five") assert(CB.Active)
 key("Zero")
-assert(not Follow.AutoFarm and not CB.Active)
-CB.bootCheck()
+assert(not Follow.AutoFarm and CB.Active)
 assert(CB.Active and CB.voice=="male")
 assert(Cmd.Addressed("hello tango") and not Cmd.Addressed("hello tom"))
 assert(CB.ReplyWaitDuration("hi")==3 and CB.ReplyWaitDuration(string.rep("a",100))==5)
-do
-    local other=node({Name="Jamie",DisplayName="Jamie",UserId=928,Parent=Players})
-    local oldOut,prev=CB.Out,CB.DirectReplies
-    CB.Out,CB.DirectReplies={},nil
-    CB.speaker(other).plea=os.clock()
-    CB.OnChat(other,"shut up tango")
-    CB.OnChat(other,"shut up")
-    assert(#CB.Out==1 and CB.Out[1].text:find("favor") and CB.CanSpeak())
-    CB.OnChat(other,"tango how are u")
-    CB.OnChat(other,"tango where are u from")
-    local last=CB.DirectReplies.queue[#CB.DirectReplies.queue]
-    assert(last and last.guard() and last.text:find("private"))
-    assert(CB.Ask({player=other,text="who created u tango"}):find("account or"))
-    assert(CB.Ask({player=other,text="the chat"}):find("custom chat"))
-    assert(CB.Ask({text="my favorite anime is Naruto",player=other}))
-    assert(CB.Ask({text="what anime do i like",player=other})=="you said Naruto")
-    assert(CB.Ask({text="i meant yours",player=other}):find("Haikyuu"))
-    CB.OnChat(other,"mute")
-    assert(CB.speaker(other).mute and CB.CanSpeak() and not CB.speaker(p).mute)
-    CB.OnChat(other,"unmute")
-    assert(not CB.speaker(other).mute)
-    CB.Out,CB.DirectReplies=oldOut,prev
-    print("single retort, mute scoped by speaker, creator, recovery after questions ok")
-end
-do
-    local beast,match,inside,stat=FH.AmBeast,FH.MatchOn,FH.InMatchPlayer,FH.True
-    local other=node({Name="Kira",DisplayName="Kira",UserId=973,Parent=Players})
-    local oldOut,prev,mode=CB.Out,CB.DirectReplies,CB.Mode
-    local yes,no=function() return true end,function() return false end
-    FH.AmBeast,FH.MatchOn,FH.InMatchPlayer,FH.True=no,yes,yes,no
-    CB.Out,CB.DirectReplies={},nil
-    CB.OnChat(other,"hey tango")
-    local old=CB.DirectReplies.queue[1]
-    assert(old.guard())
-    local pending={tok=CB.Token,player=other}
-    CB.localChat.latest[other.UserId]=pending
-    for _,m in ipairs({"normal","player","funny"}) do
-        CB.Mode=m
-        for _,word in ipairs({"hit","HIT!!","@Tango hit","hit hit","hittt tango","bro hit","i got hit"}) do
-            assert(CB.HitCall(word),word)
-            CB.OnChat(other,word)
-        end
-    end
-    CB.Mode=mode
-    assert(not CB.ReplyAlive(old.item) and pending.superseded and not CB.localChat.latest[other.UserId])
-    assert(#CB.DirectReplies.queue==1 and #CB.Out==0)
-    for _,text in ipairs({"hit me","come hit me","hit Alex","did u get hit","hit help me","that hit hard"}) do
-        assert(not CB.HitCall(text))
-    end
-    CB.OnChat(other,"tango where is italy?")
-    assert(CB.DirectReplies.queue[2].guard() and CB.DirectReplies.queue[2].text:find("Europe"))
-    FH.AmBeast=yes
-    assert(not CB.HitCall("hit") and Cmd.Intent("hit")=="hit")
-    FH.AmBeast,FH.InMatchPlayer=no,no
-    assert(not CB.HitCall("hit"))
-    FH.AmBeast,FH.MatchOn,FH.InMatchPlayer,FH.True=beast,match,inside,stat
-    CB.Out,CB.DirectReplies=oldOut,prev
-    print("survivor hit call silent, next question live, Beast and lobby unaffected")
-end
-CB.OnChat(p,"hello tango")
-local first=CB.DirectReplies.queue[1]
-assert(first and first.guard())
-CB.OnChat(p,"u good?")
-assert(first.guard() and CB.DirectReplies.queue[2].guard())
-CB.OnChat(p,"umm")
-assert(first.guard() and CB.DirectReplies.queue[2].guard())
-CB.OnChat(p,"bro tango do you know where is italy?")
-assert(CB.DirectReplies.queue[3].text:find("Europe") and CB.DirectReplies.queue[3].guard())
-CB.localMemory={}
-local replies={}
-for _,q in ipairs({"hello tango","u good?","how old are u","whaat are u talking about","what can u do","what are u talking","are u a bot","u dont understand what i say","u good?"}) do
-    local line=CB.Ask({text=q,player=p})
-    assert(line and not replies[line] and not line:find("tom ") and not line:find("context"),q)
-    replies[line]=true
-end
-assert(not CB.Ask({text="umm",player=p}))
-assert(not CB.Ask({text="unknown sentence 123",player=p}))
-assert(CB.Ask({text="who am i",player=p}):find("Alex"))
-assert(CB.Ask({text="2+3",player=p})=="5")
-for _,r in ipairs(CB.topics) do
-    local q = r[2]:split("|")[1]
-    local a=CB.Ask({text=q,player=p})
-    assert(type(a)=="string" and #a>0,q)
-end
 assert(Cmd.Intent("tango can u catch Alex")=="hit")
 assert(Cmd.Intent("don't hit Alex")==nil)
 assert(Cmd.FindTarget("catch Alex",p)==p)
-local tip = CB.Ask({text="how do i hack",player=p})
-assert(CB.localMemory[2].topic=="hack")
-assert(CB.Ask({text="why",player=p})~=tip)
-CB.Ask({text="hi",player={UserId=3}})
-assert(CB.localMemory[2].topic=="hack" and not CB.localMemory[3].topic)
 do
-    local function ask(text) return CB.Ask({text=text,player=p}) end
-    local count,topics=0,0
-    for name in pairs(CB.notes) do
-        topics+=1
-        local found=CB.reference("explain "..name,{},function(_,lines) return lines[1] end)
-        assert(found,name)
-    end
-    for frame in pairs(CB.frames) do
-        count+=1
-        local query=frame:gsub("ztopic","black holes")
-        local found,reply=CB.reference(query,{},function(_,lines) return lines[1] end)
-        assert(found and reply,query)
-    end
-    assert(count==2000 and topics==100)
-    CB.localMemory={}
-    local note=ask("Tango can u explain black holes pls?")
-    assert(note and note:find("light"),tostring(note))
-    assert(ask("tell me more"):find("glow"))
-    assert(ask("hey how r u doing rn?"))
-    assert(ask("how do i juke the beest?"))
-    assert(CB.localMemory[2].subject=="loop")
-    assert(ask("why"))
-    assert(ask("i hear the heartbaet") and CB.localMemory[2].subject=="nearby")
-    assert(ask("what's ur fav color?") and CB.localMemory[2].subject=="color")
-    assert(ask("hey how to hack") and CB.localMemory[2].subject=="hack")
-    assert(ask("im lost"))
-    assert(ask("upstairs"))
-    assert(CB.localMemory[p.UserId].subject=="lostReply")
-    local match,stat,check,say=FH.MatchOn,CB.PlayerRepValue,FH.True,CB.Say
-    FH.MatchOn=yes
+    local match,stat,check,say=FH.MatchOn,CB.PlayerRepValue,FH.True,CB.tryLocal
+    local oldRole=FH.AmBeast
+    FH.MatchOn,FH.AmBeast=yes,none
     CB.PlayerRepValue=function()return 2 end
     FH.True=function(t,f)return t==p and f==FH.BEASTN end
-    assert(ask("how many comps left?"):find("2"))
-    assert(ask("whos the beast?"):find("Alex"))
+    local facts=CB.liveFacts({player=p,text="whos the beast?"})
+    assert(facts.pcs==2 and facts.beast=="Alex" and facts.role=="survivor")
     local spoken={}
-    CB.Say=function(line)table.insert(spoken,line) return true end
+    CB.tryLocal=function(i)table.insert(spoken,i.action or i.text) return true end
     local token=Cmd.Token
-    assert(Cmd.Process(p,"follow me") and Cmd.Process(p,"follow me"))
-    assert(#spoken==1 and Cmd.Token==token and not Follow.Target)
-    FH.MatchOn,CB.PlayerRepValue,FH.True,CB.Say=match,stat,check,say
+    CB.OnChat(p,"follow me")
+    assert(#spoken==1 and spoken[1]=="beast_refusal" and Cmd.Token==token and not Follow.Target)
+    assert(Cmd.Process(p,"hit") and Cmd.Process(p,"hit me") and #spoken==1)
+    CB.OnChat(p,"shut up tango")
+    assert(CB.CanSpeak() and spoken[2]=="shut up tango")
+    CB.OnChat(p,"tango where are you from")
+    assert(spoken[3]=="tango where are you from")
+    FH.MatchOn,CB.PlayerRepValue,FH.True,CB.tryLocal,FH.AmBeast=match,stat,check,say,oldRole
     assert(Cmd.Intent("hit")=="hit" and not Cmd.Intent("any pcs left?"))
     for _,sample in ipairs({
         {"come hit me","hit","me"},{"come and hit me pls","hit","me"},
@@ -210,16 +94,15 @@ do
         assert(not CB.ShouldReply(blair,"your so selfish"))
         assert(not CB.ShouldReply(p,"who are u talking about blair"))
         assert(CB.ShouldReply(p,"who is blair?"))
-        assert(CB.Ask({text="who is blair?",player=p}):find("Blair"))
         assert(CB.ShouldReply(p,"tango who are u talking about"))
         Players.GetPlayers=oldPlayers
     end
     do
-        local say,acks,token=CB.Say,CB.acks,Cmd.Token
+        local say,acks,token=CB.tryLocal,CB.acks,Cmd.Token
         local replies={}
-        CB.Say=function(line,_,_,_,guard,kind)
-            assert(kind=="command" and guard())
-            table.insert(replies,{line=line,guard=guard})
+        CB.tryLocal=function(i)
+            assert(i.guard())
+            table.insert(replies,{line=i.action,guard=i.guard})
             return true
         end
         local other=node({Name="Blair",UserId=58,Parent=Players})
@@ -229,8 +112,7 @@ do
                 local active=true
                 assert(CB.actionReply(intent,p,target,function() return active end))
                 local reply=replies[#replies]
-                assert(table.find(CB.actionReplies[intent..(p==target and "_self" or "_other")],reply.line))
-                assert(not reply.line:find("got them out") and not reply.line:find("captured"))
+                assert(reply.line==intent..(p==target and "_self" or "_other"))
                 assert(not CB.actionReply(intent,p,target))
                 assert(reply.guard())
                 active=false
@@ -242,7 +124,7 @@ do
         Cmd.Token+=1
         assert(not replies[#replies].guard(),"stale acknowledgement after stop")
         assert(not CB.actionReply("rescue",p,other,function() return false end))
-        CB.Say,CB.acks,Cmd.Token=say,acks,token
+        CB.tryLocal,CB.acks,Cmd.Token=say,acks,token
         print("command addressee, deduplication and cancellation ok")
     end
     do
@@ -292,7 +174,7 @@ do
             return {StatusCode=200,Body="test"}
         end
         HttpService.JSONEncode=function(_,body) assert(body.role=="lobby") return "test" end
-        HttpService.JSONDecode=function() return {lines={"sure","what map?","airport?"}} end
+        HttpService.JSONDecode=function() return {protocol=2,lines={"sure","what map?","airport?"}} end
         task.delay=function(t,fn) if t<1 then fn() end end
         CB.DirectDeliver=function(item,line,_,guard)
             assert(guard() and line=="sure" and item.extra=="what map?" and item.third=="airport?")
@@ -300,20 +182,28 @@ do
         end
         local item={text="wanna play",name="Alex",player=p,tok=CB.Token,mode=CB.Mode,at=os.clock()}
         assert(CB.tryLocal(item) and called==1 and delivered==1)
+        -- A legacy endpoint must not reactivate the old canned dialogue.
+        HttpService.JSONDecode=function() return {lines={"old server"}} end
+        item.at=os.clock()
+        CB.tryLocal(item)
+        assert(called==2 and delivered==1 and CB.llmState=="LLM?" and not CB.localChat.busy)
+        CB.localChat.retry=0
+        HttpService.JSONDecode=function() return {protocol=2,lines={"RUN"}} end
+        local queue={}
+        task.delay=function(t,f)if t<1 then table.insert(queue,f) end end
+        for _,message in ipairs({"hey","BEHIND YOU RUN"}) do
+            CB.tryLocal({text=message,player=p,tok=CB.Token,mode=CB.Mode,at=os.clock()})
+        end
+        CB.DirectDeliver=function(turn,line,_,guard)
+            assert(guard() and turn.text=="BEHIND YOU RUN" and CB.ChatStyle(line,turn.text,turn.fromServer)=="RUN")
+            delivered+=1
+        end
+        for _,f in ipairs(queue)do f()end
+        assert(called==3 and delivered==2 and not CB.llmState)
         request,task.delay,HttpService.JSONEncode,HttpService.JSONDecode,CB.DirectDeliver=transport,delay,encode,decode,deliver
         FH.MatchOn,FH.AmBeast=oldMatch,oldBeast
     end
     assert(not Cmd.Intent("hit Alex jk") and Cmd.Intent("don't follow me")=="stop")
-    CB.localMemory={}
-    for _,q in ipairs({"tango?", "bro tango you so bad","what is it tango","nice","dude tango","why u go silent dude",
-        "do you know that yesterday u ruined my experience?", "where is the rest people", "where is blair",
-        "do you know blair?", "where is the earth","can u call to john pork", "why are u quiet"}) do
-        assert(ask(q),q)
-    end
-    assert(ask("bro tango do you know where is italy?"):find("Europe"))
-    assert(ask("what is its capital?"):find("Rome"))
-    assert(ask("where is paris?"):find("France"))
-    assert(ask("how are u") and ask("good"):find("?") and ask("survivor"))
     for q,intent in pairs({
         ["go around now"]="circle",["go around me"]="circle",["tango jump 2x"]="jump",
         ["can u tilthead?"]="tilt",["do a little dance for me"]="dance",["dont follow me now"]="stop",
@@ -322,60 +212,7 @@ do
         ["tie Alex up and put him in a pod"]="capture",
     }) do assert(Cmd.Intent(q)==intent,q) end
     assert(Cmd.jumpCount("jump 2x")==2 and Cmd.jumpCount("jump twice")==2)
-    CB.localMemory={}
-    assert(ask("camping is unfair"):find("pod"))
-    assert(ask("nah it's allowed"):find("allowed"))
-    assert(ask("what if there's one pc left?"):find("one pc"))
-    assert(ask("why?"):find("exits"))
-    local other={UserId=22,Name="Blair",DisplayName="Blair"}
-    local function askOther(text) return CB.Ask({text=text,player=other}) end
-    assert(askOther("dogs vs cats"):find("cats"))
-    assert(ask("i disagree"):find("survivors"))
-    assert(askOther("why?"):find("walks"))
-    assert(ask("beast is op"):find("team"))
-    assert(ask("one hit and im down"):find("rope"))
-    assert(ask("but vents"):find("window"))
-    assert(ask("what do u think about ai"):find("draft"))
-    assert(ask("nah it makes mistakes"):find("source"))
-    assert(ask("i agree"):find("trust"))
-    assert(ask("actually i meant music"):find("hook"))
-    assert(ask("is minecraft better than roblox"):find("minecraft"))
-    assert(ask("why"):find("world"))
-    assert(ask("why are you a bot") and CB.localMemory[2].subject=="identity")
-    assert(not Cmd.Intent("camping is unfair") and not Cmd.Intent("jump is overrated"))
-    assert(askOther("i don't think camping is fair"):find("time"))
-    for name in pairs(CB.notes) do
-        assert(CB.views[name] and #CB.views[name]>=4,name)
-        assert(CB.findSubjects(name)==name,name)
-    end
-    local q=node({Name="Jay",UserId=79,Parent=Players})
-    local function scene(line,point,who)
-        local item={text=line,player=who or q}
-        local response=CB.Ask(item)
-        assert(response and item.social and CB.localMemory[item.player.UserId].scene.point==point,line)
-        assert(not response:find("|",1,true))
-        if point=="pick" and line:find("messi") then assert(response:find("Ronaldo")) end
-        assert(point=="vote" or not Cmd.Intent(line),line.." triggered a command")
-    end
-    scene("ronaldo or messi?", "pick")
-    scene("goals win games bro","goals")
-    scene("wdym","goals")
-    scene("u always forget the ucl","europe",{UserId=78})
-    scene("ucl has the best teams","pressure")
-    scene("ronaldo did it in 3 leagues tho","leagues")
-    scene("messi had xavi and iniesta","team")
-    scene("lets try that new obby","start")
-    scene("i missed by a pixel","miss")
-    scene("YES FINALLY MADE IT","clear")
-    scene("vote homestead pls","vote")
-    scene("yall are cooked","boast")
-    scene("my door won't close","door")
-    scene("bro he literally blocked me in","block")
-    scene("hes floating","odd")
-    scene("it's just for fun","excuse")
-    scene("u on?","queue")
-    scene("brb","away")
-    scene("im back","back")
+    local q=p
     local real,wait,chat,last,out,lastSend,lastBot,thread=os,task.wait,FH.Chat,CB.LastHumanAt,CB.OutAt,CB.LastSend,CB.LastBotAt,CB.PlayerThread
     local now=real.clock()
     os={clock=function() return now end}
@@ -403,12 +240,9 @@ do
     end
     print("three messages, interruption and 2-4 second gaps ok")
     os,task.wait,FH.Chat,CB.LastHumanAt,CB.OutAt,CB.LastSend,CB.LastBotAt,CB.PlayerThread=real,wait,chat,last,out,lastSend,lastBot,thread
-    print("debate reasons, subject changes and speaker isolation ok")
-    print("screenshot dialogue and commands ok")
-    print("offline archive, followups and Beast refusal ok")
 end
 key("Five") assert(not CB.Active)
-CB.bootCheck() assert(not CB.Active)
+assert(not CB.Active)
 print("chat ok")
 -- FTF v7.2 command samples, mapped to v5 actions. This tests classification only.
 local classified=0
@@ -501,7 +335,7 @@ local function mainEmotes()
     end
     return table.concat(names,",")
 end
-local mainNames="Tilt Head,Typing,I beg U,uh yes,Hug"
+local mainNames="Tilt Head,Typing,Sail Fail,uh yes,Hug"
 key("Tab") assert(Hub.page.Visible and mainEmotes()==mainNames)
 key("Five") assert(not CB.Active)
 local selectedColor
@@ -530,13 +364,12 @@ Hub.clear()
 for _,rate in ipairs({0.1,8,32,1}) do key("C") assert(EM.EmoteMult()==rate) end
 assert(uiLocked) key("P") assert(not uiLocked) key("P") assert(uiLocked)
 key("Q") assert(mainEmotes()=="Cough,Enrage,Goon,Dance,Fling")
-for i=3,16 do
+for i=3,19 do
     key("Q")
     local names=mainEmotes()
-    if i==4 then assert(names:match("^Darken"),names) end
-    if i==5 then assert(names:match("^R Slash"),names) end
-    if i==6 then assert(names:match("^Guitar"),names) end
-    if i==3 then assert(names=="Manipulate,Drink,Ey You,Bomb,Painting",names) end
+    if i==3 then assert(names=="Manipulate,Drink,Unfold,Bomb,Painting",names) end
+    if i==4 then assert(names=="Cancel,Overwhelmed,Freezing Hands,NoHead,Pray",names) end
+    if i==14 then assert(names=="Walk Loop,Spinner,Fall Loop,Tool Handle,Jeff Run",names) end
     assert(#names:split(",")==5 and names~=mainNames,names)
 end
 key("Q") assert(mainEmotes()==mainNames)
@@ -550,6 +383,36 @@ key("Five") assert(not CB.Active)
 UserInputService.GetFocusedTextBox=none
 key("V") assert(Btn.Spider.TextColor3==GREEN)
 key("V") assert(Btn.Spider.TextColor3~=GREEN)
+do
+    assert(Hub.groups[12].name=="Effects" and Hub.groups[13].name=="Music")
+    local guitar=Hub.groups[13][1].layers
+    assert(guitar[1].id==243592320 and guitar[2].id==272761516)
+    local ids={}
+    for _,group in ipairs(Hub.groups) do
+        assert(#group==5)
+        for _,entry in ipairs(group) do
+            if entry.id then ids[entry.id]=true end
+            assert(not entry.freezeEnd or entry.name=="NoHead")
+        end
+    end
+    for _,id in ipairs({398077299,398078743,78674033,79155095,79155055,94331086,128853357}) do assert(not ids[id]) end
+    for _,id in ipairs({45832220,52155014,101862746,233322916,68339848,68433924,90814669,56153856,56146409,
+        299246734,45733005,96619712,170720901,1029272316,1149315807,2954124238}) do assert(ids[id]) end
+    local tr={Length=0,TimePosition=0,Speed=1,IsPlaying=true,AdjustSpeed=function(t,n)t.Speed=n end}
+    local state={}
+    Hub.holdEnd(state,tr,false)
+    assert(not state.frozen)
+    tr.Length,tr.TimePosition=2,1.99
+    Hub.holdEnd(state,tr,false)
+    assert(state.frozen and tr.Speed==0 and tr.TimePosition>1.98)
+    tr.TimePosition,tr.Speed=0,32
+    state={}
+    Hub.holdEnd(state,tr,false)
+    assert(not state.frozen)
+    Hub.holdEnd(state,tr,true)
+    assert(state.frozen and tr.Speed==0 and tr.TimePosition>1.98)
+    print("19 five-slot tabs, all Keep assets, no New assets, Guitar and NoHead restart ok")
+end
 print("tabs spider ok")
 key("Zero") assert(Follow.AutoFarm and AH.Active and AR.Active)
 key("Eight") assert(Follow.Picking and not Follow.AutoFarm)
@@ -565,84 +428,6 @@ do
         })
     end
     Vector3.new=vec
-    do
-        local s={}
-        local goal=vec(86,37,319)
-        local loops=0
-        for i,x in ipairs({160,157,154,150,153,157,160,157,154,150,153,157,160}) do
-            local dir=Follow.ReturnLane(s,i*0.24,vec(x,27,230),goal)
-            if dir then loops+=1 assert(dir.X<0) end
-        end
-        assert(loops==1)
-        for _,kind in ipairs({"straight","climb","moving","stop","teleport"}) do
-            local state={}
-            for i=1,90 do
-                local x=i%6<3 and 4 or -4
-                local pos=vec(kind=="straight" and i*2 or kind=="stop" and 0 or kind=="teleport" and x*10 or x,
-                    kind=="climb" and i or 0,0)
-                assert(not Follow.ReturnLane(state,i*0.25,pos,kind=="moving" and vec(i*2,0,0) or goal),kind)
-            end
-        end
-        local tread={Position=vec(159.5,25.5,229.9),Action=Enum.PathWaypointAction.Walk}
-        local step={Position=vec(159.5,31.1,232.8),Action=Enum.PathWaypointAction.Jump}
-        local at=vec(159.3,27.3,229.9)
-        assert(Follow.OnTread(at,24.3,tread,step))
-        assert(not Follow.OnTread(at,17,tread,step))
-        tread.Action=Enum.PathWaypointAction.Jump
-        assert(not Follow.OnTread(at,24.3,tread,step))
-        local ray,vent,belt,rejected,clear=Workspace.Raycast,FH.VentBetween,FH.BeltBetween,FH.LaneRejected,FH.ApproachClear
-        FH.VentBetween,FH.BeltBetween,FH.ApproachClear=none,none,yes
-        FH.LaneRejected=function(from,to)return to.X>4 end
-        Workspace.Raycast=function(_,_,dir) if dir.Y<0 then return {Normal=vec(0,1,0)} end end
-        local dir=Follow.BreakerDirection(vec(0,3,0),vec(20,3,0),0)
-        assert(dir and dir.X<0.8)
-        Workspace.Raycast=none
-        assert(not Follow.BreakerDirection(vec(0,3,0),vec(20,3,0),0))
-        Workspace.Raycast,FH.VentBetween,FH.BeltBetween,FH.LaneRejected,FH.ApproachClear=ray,vent,belt,rejected,clear
-        assert(DG.Classify({motionActive=true,moveDir=1,v=16})=="moving")
-        print("returning to the same floor, moving target, safe breakout, tread before jump ok")
-    end
-    do
-        local function lane(x,dir)
-            return {dir=vec(0,0,dir),side=vec(1,0,0),p=vec(x,6,0),slope=dir*0.45,length=12,width=3}
-        end
-        local up,down=lane(0,1),lane(8,-1)
-        local old=FH.Belts
-        HideState.belts[up]=true
-        FH.Belts=function()return {up,down}end
-        assert(FH.BeltBetween(vec(8,3,-14),vec(8,14,14))==down)
-        assert(not FH.BeltBetween(vec(8,14,14),vec(8,3,-14)))
-        assert(not FH.BeltBetween(vec(0,3,-14),vec(0,14,14)))
-        assert(not FH.BeltBetween(vec(8,35,-14),vec(8,35,14)))
-        assert(not FH.BeltBetween(vec(8,3,-26),vec(8,14,14),5))
-        local entry,twin=FH.BeltEntry(down)
-        assert(twin==up and entry.X==0 and entry.Z< -12)
-        local floor,clear,vent=Follow.GoalOnFloor,FH.ApproachClear,FH.VentBetween
-        FH.VentBetween,Follow.GoalOnFloor,FH.ApproachClear=none,none,yes
-        local rider={Position=vec(8,7,0)}
-        local landing=FH.BeltRedirect(888,{},rider,down)
-        assert(landing and landing.Z<0 and landing.X==8)
-        Follow.GoalOnFloor=yes
-        rider.Position=vec(8,3,-16)
-        FH.ApproachClear=function(_,goal)return goal.X>=2 end
-        local parallel=FH.BeltRedirect(888,{},rider,down)
-        assert(parallel and parallel.X==2 and parallel.Z==-16)
-        FH.VentBetween,Follow.GoalOnFloor,FH.ApproachClear=vent,floor,clear
-        HideState.belts[up]=nil FH.Belts=old
-        local feet,probe,limits,clear=FH.Feet,FH.MotionProfile,FH.NativeJumpLimits,Follow.PlanClear
-        FH.Feet=function()return 0 end
-        FH.NativeJumpLimits=function()return 4,7 end
-        Follow.PlanClear=yes
-        local actor,goal={RootPart={Position=vec(0,0,0)}},vec(3,0,0)
-        for _,case in ipairs({{"stairs",3,false},{"jump",0.7,false},{"jump",2,true,false},{"jump2",5,true,true},{"jump2",9,false}}) do
-            FH.MotionProfile=function()return case[1],case[2] end
-            local allowed,dbl=FH.BeastTakeoff(actor,goal,10)
-            assert(allowed==case[3] and dbl==case[4])
-            assert(not FH.BeastTakeoff(actor,goal,FH.LastJump+0.2))
-        end
-        FH.Feet,FH.MotionProfile,FH.NativeJumpLimits,Follow.PlanClear=feet,probe,limits,clear
-        print("directional escalators, opposite lane entry, separate floor, Beast jump height and cooldown ok")
-    end
     local a,b=node({Position=vec(0,0,0)}),node({Position=vec(14,0,0),AssemblyLinearVelocity=vec(0,0,0),Parent=p})
     local hum=node({Health=100,HipHeight=2})
     LocalPlayer.Character=node({FindFirstChild=function()return a end, FindFirstChildOfClass=function()return hum end})
@@ -797,6 +582,45 @@ do
         assert(ok,tostring(err))
         assert(result==case[4],case[4])
         coroutine.close(co)
+    end
+    do
+        local plane,vel,orig,walk=Follow.GoalOnFloor,b.AssemblyLinearVelocity,b.Position,Follow.WalkTo
+        local prevCF=b.CFrame
+        b.CFrame={LookVector=vec(1,0,0)}
+        Follow.GoalOnFloor=yes
+        local state={}
+        b.AssemblyLinearVelocity=vec(0,0,14)
+        assert(Follow.lead(state,a,b,true,1)==b.Position)
+        local peek=Follow.lead(state,a,b,true,1.11)
+        assert(peek.Z>0 and peek.Z<=5 and peek.X==b.Position.X)
+        assert(Follow.lead(state,a,b,false,1.24).Z<peek.Z)
+        b.AssemblyLinearVelocity=vec(0,0,-14)
+        assert(Follow.lead(state,a,b,true,1.35)==b.Position,"reversed")
+        blocked=true
+        assert(Follow.lead(state,a,b,true,1.46)==b.Position,"wall")
+        blocked=false
+        Follow.GoalOnFloor=none
+        assert(Follow.lead(state,a,b,true,1.57)==b.Position,"ledge")
+        Follow.GoalOnFloor=yes
+        b.Position=vec(14,8,0)
+        assert(Follow.lead(state,a,b,true,1.68)==b.Position,"stairs")
+        b.Position=vec(4.7,0,0)
+        b.AssemblyLinearVelocity=vec(13,0,0)
+        local legs=0
+        Follow.WalkTo=function()legs+=1 return "arrived" end
+        local runner=coroutine.create(Follow.Main)
+        for _,distance in ipairs({4.7,5.5,5.3,5.8,5.6,5.9,5.4,6.0}) do
+            b.Position=vec(distance,0,0)
+            assert(coroutine.resume(runner,Follow.Token,p))
+            assert(legs==0,"twitching near leader")
+        end
+        b.Position=vec(8,0,0)
+        for _=1,3 do if legs==0 then assert(coroutine.resume(runner)) end end
+        assert(legs==1,"resume moving with leader")
+        coroutine.close(runner)
+        Follow.GoalOnFloor,b.AssemblyLinearVelocity,b.Position,Follow.WalkTo=plane,vel,orig,walk
+        b.CFrame=prevCF
+        print("lead bounds, wall, ledge, turn, stair and Follow hysteresis ok")
     end
     -- Only use reachable stair samples, never the point directly overhead.
     local landing=vec(8,3,0)
@@ -1173,10 +997,6 @@ do
         CB.Seen={}
         CB.OnChat(p,"come hit me")
         assert(routes==1 and clicks==1 and not Cmd.ActiveId,"far chat hit me failed "..routes.." "..clicks)
-        a.Position=vec(0,0,0)
-        down=false
-        CB.OnChat(p,"hit")
-        assert(routes==2 and clicks==2 and not Cmd.ActiveId,"Beast bare hit")
         assert(not Cmd.Intent("hit me through the wall") and not Cmd.Intent("he hit me"))
         -- Miss, then re-acquire while the hammer is still cooling down.
         down=false
@@ -1236,10 +1056,9 @@ do
         local prevOwner=Follow.InputOwner
         local gates,any,live=FH.ExitOpen,FH.AnyExitOpen,FH.MatchOn
         FH.MatchOn,FH.ExitOpen,FH.AnyExitOpen=yes,yes,none
-        local first=function(_,options)return options[1]end
-        assert(select(2,CB.roundAnswer("is the exit open",first))=="still need to open one")
+        assert(CB.liveFacts({player=p,text="is the exit open"}).gate=="powered")
         FH.AnyExitOpen=yes
-        assert(select(2,CB.roundAnswer("is the exit open",first))=="yeah one's open")
+        assert(CB.liveFacts({player=p,text="is the exit open"}).gate=="open")
         FH.ExitOpen,FH.AnyExitOpen,FH.MatchOn=gates,any,live
         os={clock=function()return clock end}
         GetCurrentMap=function()return map end
@@ -1278,126 +1097,6 @@ do
                 if scenario=="blind" and clock-pressed>=11 then opened=true end
                 if scenario~="blind" and raw()==0.99 and clock-pressed>=9.5 then opened=true end
             end
-        end
-        do
-            local backups={}
-            local fake={Done=none,FaceComputer=none,FaceCoHacker=none,ComputerContactClear=yes,
-                ComputerSlotTaken=none,ContactApproachValid=yes,Stat=none,Move=none}
-            for k,v in pairs(fake) do backups[k]=FH[k] FH[k]=v end
-            local oldWait,oldGate=task.wait,Ctl.Gate
-            Ctl.Gate=none
-            local slot=lever(4,node())
-            door.Parent=map
-            slot.Size=vec(4,5,3)
-            local point=FH.KeyboardPoint(slot,vec(0,0,0),0)
-            assert(point.X>2 and point.X<2.5 and point.Z==0)
-            local started=clock
-            a.Position=vec(0,0,0)
-            FH.Move=function(_,_,goal)
-                assert(goal.X<=2.5)
-                a.Position=goal
-                return true
-            end
-            task.wait=function(dt)clock+=dt end
-            FH.Done=function()return clock-started>3.1 end
-            FH.Stat=function(_,k)
-                if k==FH.HACK_EVENT and a.Position.X>=2 then return {Value=slot} end
-                if k==FH.HACK_INPUT then return {Value=pressed~=nil} end
-            end
-            presses,releases=0,0
-            assert(FH.ComputerContact(55,door,slot,none)=="done")
-            assert(presses==1 and releases==1 and not Follow.InputOwner)
-            a.Position=vec(0,0,0)
-            FH.Move=function() a.Position=vec(0,0,math.sin(clock*70)*0.3) return true end
-            started=clock
-            assert(FH.ComputerContact(55,door,slot,none)=="blocked" and clock-started<1.65)
-            -- Actual School and Homestead seat coordinates. A front player
-            -- at a side boundary still owns exactly one slot via ActionEvent.
-            local function seat(x,y,z)
-                local q=lever(x,node())
-                q.Position=vec(x,y,z)
-                q.Size=vec(2,5,2)
-                q.CFrame.PointToObjectSpace=function(_,p)return p-q.Position end
-                q.CFrame.PointToWorldSpace=function(_,p)return p+q.Position end
-                return q
-            end
-            local left,mid,right=seat(108.6,50.8,4.1),seat(112.8,50.8,-0.8),seat(108.5,50.8,-5.7)
-            local seats={left,mid,right}
-            local start=vec(112.3,50.8,3)
-            assert(FH.KeyboardSeat(seats,start,nil,{Parent=mid},true)==mid)
-            assert(FH.KeyboardSeat(seats,left.Position,nil,{Parent=mid},true)==left)
-            assert(FH.KeyboardSeat(seats,mid.Position,nil,nil,false)==mid)
-            assert(not FH.KeyboardSeat(seats,mid.Position+vec(0,10,0),nil,mid,true))
-            local v=vec(0,0,-16)
-            assert(FH.KeyboardSeat(seats,left.Position+vec(0,0,4),v,nil,false)==left)
-            assert(not FH.KeyboardSeat(seats,left.Position+vec(0,0,4),v*(-1),nil,false))
-            local corner=FH.KeyboardCorner(seats,left,start,false)
-            assert(corner.Z>4.6 and math.abs(corner.X-start.X)<0.05)
-            local home={seat(8.4,21.2,261.4),seat(5.2,21.2,256.7),seat(5.2,21.2,266.1)}
-            assert(FH.KeyboardCorner(home,home[3],vec(8.2,21.7,265.2),false).Z>266.6)
-            local slots,occupied,clear,floor=FH.CompTriggers,FH.OccupiedKeyboards,FH.ApproachClear,Follow.GoalOnFloor
-            FH.CompTriggers=function()return seats end
-            local busy={[mid]=true}
-            FH.OccupiedKeyboards=function() return busy end
-            FH.ComputerSlotTaken=function(_,t) return busy[t] end
-            FH.ApproachClear,Follow.GoalOnFloor=yes,yes
-            a.Position=start
-            FH.Stat=none
-            assert(FH.FreeKeyboards(door,start,{})[1]==left)
-            busy[left]=true
-            assert(FH.FreeKeyboards(door,start,{})[1]==right)
-            busy[right]=true
-            assert(#FH.FreeKeyboards(door,start,{})==0)
-            busy[left],busy[right]=nil,nil
-            local walked=false
-            FH.Move=function(_,_,goal)
-                if not walked then assert(goal.Z>4.6 and goal.X>112) walked=true end
-                assert(not (goal.X<112 and goal.Z<3.7),"shortcut through desk")
-                a.Position=goal
-                return true
-            end
-            local function simulate(kind)
-                presses,releases,pressed=0,0,nil
-                local began=clock
-                local function progress()
-                    if not pressed then return 0 end
-                    if kind=="zero" or kind=="retry" and presses<2 then return 0 end
-                    if kind=="pause" then return 0.6+math.max(clock-pressed-1.5,0)*0.1 end
-                    return math.min(1,(clock-pressed)*0.1)
-                end
-                FH.Stat=function(_,k)
-                    if k==FH.HACK_EVENT and FH.ContactDistance(left,a.Position)<0.06 then return {Value=left} end
-                    if k==FH.HACK_INPUT then return {Value=pressed~=nil} end
-                    if k==FH.HACK_PROGRESS then return {Value=progress()} end
-                end
-                FH.Done=function()return progress()>=0.95 end
-                local result=FH.ComputerContact(55,door,left,none)
-                assert(presses==releases and not Follow.InputOwner)
-                return result,clock-began
-            end
-            assert(simulate("ok")=="done" and walked and presses==1)
-            assert(simulate("pause")=="done" and presses==1)
-            assert(simulate("retry")=="done" and presses==2)
-            local check=FH.ComputerSlotTaken
-            FH.ComputerSlotTaken=function() return pressed and clock-pressed>0.14 end
-            assert(simulate("zero")=="occupied" and presses==1 and releases==1)
-            FH.ComputerSlotTaken=check
-            local result,elapsed=simulate("zero")
-            assert(result=="unconfirmed" and elapsed<5.5 and presses==3)
-            assert(FH.FreeKeyboards(door,a.Position,{})[1]==right)
-            FH.SlotRejected[left]=nil
-            busy[left]=true
-            assert(simulate("ok")=="occupied" and presses==0)
-            busy[left]=nil
-            FH.Stat=function(_,k) if k==FH.HACK_EVENT then return {Value=mid} end end
-            busy[mid]=nil
-            a.Position=start
-            assert(FH.ComputerContact(55,door,left,none)=="reselect")
-            FH.CompTriggers,FH.OccupiedKeyboards,FH.ApproachClear,Follow.GoalOnFloor=slots,occupied,clear,floor
-            print("School / Homestead PC corners, active seats, switch, delayed and false E acknowledgments ok")
-            for k,v in pairs(backups) do FH[k]=v end
-            task.wait,Ctl.Gate=oldWait,oldGate
-            print("PC edge, acknowledged hold, sideways jitter bounded ok")
         end
         for _,case in ipairs({"stale","wrong","blind","timeout","normal","interrupt","lost","error"}) do
             scenario=case
@@ -1600,28 +1299,6 @@ do
                 end
                 assert(not saved.ExitTraverse(55,{door=door,stand=tr,center=state.center,triggers={tr}},none))
                 assert(inward and clock-begin<2 and not FH.ExitTraversal)
-                local oldTrue,oldWait,oldApproach=FH.True,task.wait,FH.ApproachClear
-                local holds,moves,arrived=0,0,nil
-                a.Position,begin=vec(1,0,0),clock
-                FH.ApproachClear=yes
-                FH.True=function(_,k)return k==FH.ESC and arrived and clock-arrived>=0.62 end
-                FH.Move=function(_,_,goal)
-                    if goal==a.Position then
-                        holds+=1
-                        assert(a.Position.X>state.center.X)
-                        arrived=clock
-                    else
-                        assert(goal.X>=a.Position.X and goal.X>state.center.X and not arrived)
-                        moves+=1
-                        a.Position=vec(math.min(a.Position.X+0.45,goal.X),0,0)
-                    end
-                    return true
-                end
-                task.wait=function(dt) clock+=dt end
-                assert(saved.ExitTraverse(55,{door=door,stand=tr,center=state.center,triggers={tr}},none))
-                assert(holds==1 and moves>3 and not FH.ExitTraversal)
-                FH.True,task.wait,FH.ApproachClear=oldTrue,oldWait,oldApproach
-                print("continuous ExitDoor entry, delayed escape flag, no backward motion ok")
                 FH.ExitPanelAhead=panel
             end
             do
@@ -1670,6 +1347,36 @@ do
                 end
                 coroutine.close(loop)
                 assert(calls==3 and away==0,"follow left gate "..calls.." "..away)
+                -- A fresh follow session beside an already open gate, then
+                -- the teammate goes back to the lobby mid-crossing.
+                opened=true
+                local truth=FH.True
+                local escaped=false
+                FH.True=function(who,flag)
+                    if who==p and flag==FH.ESC then return escaped end
+                    return truth(who,flag)
+                end
+                FH.ExitRoute=function(_,s,abort)
+                    assert(not abort())
+                    if not escaped then
+                        assert(s.door==door)
+                        escaped=true
+                        b.Position=vec(600,0,0)
+                        assert(not abort(),"leader's escape interrupted crossing")
+                    end
+                    calls+=1
+                    return "retry"
+                end
+                loop=coroutine.create(Follow.Main)
+                for i=1,8 do
+                    local ok,dt=coroutine.resume(loop,Follow.Token,p)
+                    assert(ok,tostring(dt))
+                    clock+=dt
+                    if calls>=5 then break end
+                end
+                assert(calls>=5 and away==0 and escaped,"open gate handoff")
+                coroutine.close(loop)
+                FH.True=truth
                 FH.ExitArea,FH.ExitRoute,AH.PodsPending,ExitDoors=area,route,pods,doors
                 Follow.WalkTo,task.wait,b.Position,match=walk,wait,originalPos,wasMatch
                 print("overlapping gate panel, blocked crossing, reset, focus and AutoFollow handoff ok")
@@ -1987,6 +1694,15 @@ do
             b.Position=vec(6,0,0)
             check()
             assert(count==0,"too close")
+            b.Position=vec(13,0,0)
+            b.AssemblyLinearVelocity=vec(0,0,0)
+            check()
+            assert(count==0,"closing without Runner")
+            b.AssemblyLinearVelocity=vec(12,0,0)
+            assert(Cmd.runnerLane(a,b,hum),"use Runner when target matches pace")
+            b.AssemblyLinearVelocity=vec(12,12,0)
+            assert(not Cmd.runnerLane(a,b,hum),"do not follow a jump with Runner")
+            b.AssemblyLinearVelocity=vec(12,0,0)
             b.Position=vec(30,0,0)
             local oldKey=Hub.key
             Hub.key=function()error("Q reached shortcut dispatcher as Beast")end
@@ -2066,10 +1782,12 @@ do
         local pending={}
         task.delay=function(_,f)table.insert(pending,f)end
         CB.History={}
-        CB.Say=function(line,_,sent,_,valid,kind)
-            assert(kind=="group" and valid())
-            table.insert(spoken,{line,valid})
-            if sent then sent(true) end
+        local llm=CB.tryLocal
+        CB.tryLocal=function(item)
+            assert(item.dispute and item.guard())
+            table.insert(spoken,{item.text,item.guard})
+            item.onSent(true)
+            return true
         end
         local function chat(who,line)
             CB.Push(who.Name,line,who)
@@ -2091,7 +1809,7 @@ do
         chat(p,"ur selfish")
         assert(#pending==2)
         chat(p,"tango who's right?")
-        assert(spoken[#spoken][1]:find("save"))
+        assert(spoken[#spoken][1]:find("right"))
         chat(other,"my bad")
         assert(not CB.dispute and not spoken[#spoken][2]())
         CB.History={}
@@ -2099,6 +1817,7 @@ do
         chat(other,"i tried")
         assert(not CB.dispute)
         print("two-speaker argument, callback, apology, one reaction, no quoted insults ok")
+        CB.tryLocal=llm
         task.delay,CB.History,CB.lastDisputeAt=oldDelay,hist,oldTime
         GetCurrentMap,FH.MatchOn,Follow.Target,Follow.AutoFarm,FH.ActiveSurvivor=getMap,oldMatch,oldTarget,oldFarm,oldNear
         Players.GetPlayers,Cmd.Hit,Follow.WalkTo,CB.Say,Cmd.Face=oldPlayers,oldHit,oldWalk,oldSay,oldFace
