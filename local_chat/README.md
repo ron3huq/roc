@@ -1,16 +1,34 @@
-# ROC v5 · Live 5
+# ROC v5 · Live 5.1
 
-Bản thử nghiệm cho NPC và mô phỏng được phép, nối tiếp Live 4. Gói gồm `v5.lua`, dịch vụ hội thoại cục bộ, các trọng số phân loại và bài kiểm tra. Recorder, AutoHop, Ollama, Qwen và công cụ ADB không nằm trong gói. Báo cáo nằm trong `REPORT.md` của ZIP và `LIVE5.md` ở gốc mã nguồn.
+Bản thử nghiệm cho NPC và mô phỏng được phép, nối tiếp Live 5. Gói gồm `v5.lua`, dịch vụ hội thoại cục bộ, các trọng số phân loại và bài kiểm tra. Recorder, AutoHop, Ollama, Qwen và công cụ ADB không nằm trong gói. Báo cáo nằm trong `REPORT.md` của ZIP và `LIVE51.md` ở gốc mã nguồn.
 
 ## Cập nhật trên Windows
 
 1. Đóng cửa sổ AI cũ bằng Ctrl+C. Giải nén cả ZIP. Giữ thư mục `platform-tools` và tệp `mumu_port.txt` nếu đã có. Bản mới dùng `live.py`, chạy từ `Start_AI.bat`.
 2. Cần [Python](https://www.python.org/downloads/windows/) 3.9 trở lên và [Ollama](https://ollama.com/download/windows). Nếu chưa có model, mở CMD và chạy `ollama pull qwen2.5:3b`. Nếu đã cài Qwen3 4B Instruct 2507 hoặc Qwen3 4B, launcher thử các bản đó trước. Có thể đặt `set ROC_MODEL=qwen2.5:3b` trong CMD rồi chạy `Start_AI.bat` cùng cửa sổ.
 3. Với MuMu, bật ADB nội bộ cho giả lập của bạn. Đặt [platform-tools](https://developer.android.com/tools/releases/platform-tools) cạnh `Start_AI.bat`. Mặc định cổng ADB là 16384. Nếu cổng khác, chép `mumu_port.example.txt` thành `mumu_port.txt` và sửa số trong tệp. Chỉ chấp nhận kết nối với thiết bị của bạn.
-4. Mở `Start_AI.bat`, chờ thấy `ROC live 5` và `Ready`. Giữ cửa sổ mở. Khi dùng MuMu, chờ thêm `port ready`. Nạp lại `v5.lua` một lần. Tránh chạy hai bản cùng lúc.
+4. Mở `Start_AI.bat`, chờ thấy `ROC live 5.1` và `Ready`. Giữ cửa sổ mở. Khi dùng MuMu, chờ thêm `port ready`. Nạp lại `v5.lua` một lần. Tránh chạy hai bản cùng lúc.
 5. Có thể mở `Try_AI.bat` để thử chat ngoài game. Gõ `Alex: hello` hoặc `Blair: yo`, dùng `/screen` để thử 16 lượt dựa trên ảnh, `/check` để thử chuỗi hội thoại dài hơn hoặc `/memory` để thử trí nhớ khi hai người đổi chủ đề và đính chính. Gõ `/bye` để thoát. Bài thử từ khóa chỉ kiểm tra một phần nội dung. Hãy đọc cả câu trả lời.
 
-## Điểm mới ở Live 5
+## Nhiều cửa sổ MuMu
+
+Nếu chạy nhiều giả lập của bạn, nhập đúng cổng ADB nội bộ của từng máy trong `mumu_port.txt` cạnh launcher, cách nhau bằng dấu phẩy hoặc xuống dòng. Tối đa 8 cổng. Xem cổng trong cài đặt của từng máy, tránh dùng giá trị phỏng đoán. Chờ từng dòng `port ready`. Nếu thiếu tệp cấu hình, dịch vụ chỉ dùng 16384. Không thay cổng HTTP 18765. Hộp thoại Connect_MuMu dùng để kiểm tra riêng một máy.
+
+## Trạng thái nút 5
+
+| Chữ hiển thị | Ý nghĩa |
+|---|---|
+| HEARD, THINK, READY | Đã chọn tin, đang hỏi dịch vụ, đã có câu trả lời |
+| SENT | API trên máy trả về thành công với đúng nội dung và kênh. Chưa chứng minh người khác nhìn thấy |
+| SKIP, STALE | Không có câu phù hợp hoặc ngữ cảnh đã đổi |
+| UPDATE AI, CHECK AI | Đóng launcher cũ và mở lại đúng gói. CHECK AI cũng có thể do không đọc được trạng thái dịch vụ |
+| PORT?, HTTP?, TIMEOUT, BUSY, MODEL? | Kiểm tra cổng từng máy, khả năng gọi HTTP, tình trạng chờ và Ollama |
+| CHANNEL?, DENIED, CHANGED, NO ACK, SEND? | Không tìm được kênh công khai, bị từ chối, nội dung thay đổi, chưa nhận xác nhận hoặc API báo lỗi. Không tự gửi lại |
+| SCOPE?, OUTPUT?, QUEUE?, DATA?, SIZE?, LLM? | Sai phạm vi, đầu ra, hàng đợi, dữ liệu, kích thước hoặc lỗi xử lý chưa phân loại |
+
+Dòng `Generated` trong cửa sổ lệnh chỉ chứng minh dịch vụ đã xử lý yêu cầu. Số cuối là số dòng trả về. Khi báo lỗi chỉ cần cho biết trạng thái ở nút 5, mốc thời gian và phiên bản. Không gửi lịch sử chat riêng tư.
+
+## Tính năng từ Live 5
 
 - Cài đồng bộ cả script lẫn dịch vụ. Protocol 2 nay kiểm tra thêm tài khoản, phiên, vòng chơi, kênh, lượt và người nhận. Dịch vụ cũ sẽ bị từ chối.
 - Phím 5 bật tắt AI. Chỉ nhận tin công khai có trạng thái thành công trong RBXGeneral. Các kênh riêng, đội, kênh tự đặt và API cũ đều bị bỏ qua. Dịch vụ nói rõ mình tự động khi được hỏi. Không dùng ở nơi không cho phép bot.
@@ -44,16 +62,15 @@ Bản thử nghiệm cho NPC và mô phỏng được phép, nối tiếp Live 4
 
 ## Chat và xử lý lỗi
 
-Cài đồng bộ `v5.lua` và dịch vụ Live 5. Nếu chỉ thay script trong game, máy tính vẫn chạy thời hạn chờ và bộ nhớ hội thoại của dịch vụ cũ.
+Cài đồng bộ `v5.lua` và dịch vụ Live 5.1. Nếu chỉ thay script trong game, máy tính vẫn chạy thời hạn chờ và bộ nhớ hội thoại của dịch vụ cũ.
 
 - Dịch vụ xử lý từng lượt và giữ tối đa 6 yêu cầu chờ. Tin mới cùng người được ưu tiên. Khi cuộc trò chuyện đổi hướng, các câu trả lời cũ có thể bị hủy. Khi Roblox gửi quá chậm, hàng đợi được mở lại sau 10 giây. Tin đó không được gửi lại tự động để tránh trùng.
 - Dịch vụ cho Ollama tối đa 15 giây sinh câu, tính cả lần sửa câu. Nếu chờ lâu hoặc có lỗi, chữ `compact` xuất hiện khi dịch vụ tạm rút ngắn ngữ cảnh trong 90 giây. Nếu hai lượt liên tiếp quá hạn và máy có sẵn `qwen2.5:3b`, dịch vụ chuyển sang model nhỏ cho đến lúc khởi động lại. Đặt `ROC_MODEL` để tắt chuyển tự động trong phiên.
-- Nếu Ollama dừng, mở lại Ollama. Khi Ollama sẵn sàng, dịch vụ có thể xử lý lượt tiếp theo. Nếu cửa sổ Live 5 đã đóng thì mở lại `Start_AI.bat`. Chế độ ngủ, tắt máy, hết bộ nhớ hoặc mất kết nối giả lập đều có thể ngắt phiên.
+- Nếu Ollama dừng, mở lại Ollama. Khi Ollama sẵn sàng, dịch vụ có thể xử lý lượt tiếp theo. Nếu cửa sổ Live 5.1 đã đóng thì mở lại `Start_AI.bat`. Chế độ ngủ, tắt máy, hết bộ nhớ hoặc mất kết nối giả lập đều có thể ngắt phiên.
 
 
 Phần hội thoại tự do do Qwen sinh. Các câu có đủ dữ kiện như tên tài khoản, trạng thái cửa và số máy dùng dữ liệu đã kiểm tra. LLM không có quyền thực thi lệnh. Một phản hồi chỉ vào bộ nhớ sau khi có xác nhận gửi thành công. Roblox chỉ bảo đảm chuyển tin người dùng tự nhập và gửi. Khi bị từ chối, script không chuyển kênh hoặc tìm cách vượt bộ lọc.
 
-- **LLM? [5]** báo dịch vụ chậm, sai phiên bản hoặc chưa kết nối. Kiểm tra Ollama, cửa sổ Ready, cổng giả lập và phiên bản ZIP. Khi có lượt tiếp theo, client tự thử lại.
 - **HTTP? [5]** báo môi trường chạy thiếu hàm HTTP. Chat cần gọi được địa chỉ loopback `127.0.0.1:18765`. Không cần mở cổng mạng LAN.
 - Khi mất kết nối, hội thoại tự do tạm dừng. Lệnh game vẫn được xử lý. Tin đã quá hạn, bị ngắt, bị bộ lọc chặn hoặc mất ngữ cảnh có thể bị bỏ qua.
 

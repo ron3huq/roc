@@ -1,0 +1,26 @@
+walk	farm	1	8	8	0	0	0	0	0	122	nil
+walk	farm	2	8	8	0	0	0	0	0	122	nil
+walk	farm	3	8	8	0	0	0	0	44	166	nil
+walk	rescue	1	8	8	0	0	0	0	0	122	nil
+walk	rescue	2	8	8	0	0	0	0	0	122	nil
+walk	rescue	3	8	8	0	0	0	0	44	166	nil
+walk	evade	1	8	8	0	0	0	0	0	122	nil
+walk	evade	2	8	8	0	0	0	0	0	122	nil
+walk	evade	3	8	8	0	0	0	0	44	166	nil
+walk	command	1	8	8	0	0	0	0	0	122	nil
+walk	command	2	8	8	0	0	0	0	0	122	nil
+walk	command	3	8	8	0	0	0	0	44	166	nil
+
+arrived 96 / 96
+blocked all sides, rejected, vent, air, input, no jump, threat and owner transfer ok	70
+rescue handoff 3/3
+Beast inspection, open aisle, cover rotation, timeout and revisit ok
+
+greeting	1	2	nil	SENT
+followups	3	5	nil	SENT
+ack	4	6	nil	SENT
+social	5	8	nil	SENT
+filter	6	9	nil	CHANGED
+legacy	7	9	UPDATE AI	UPDATE AI
+offline	8	9	TIMEOUT	TIMEOUT
+recover	9	11	nil	SENT

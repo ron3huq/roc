@@ -32,7 +32,9 @@ node tests/replay.js
 recorder_case tests/night.luau tests/night_setup.luau > "$casefile"
 timeout 35 luau "$casefile"
 python3 -B tests/run_transitions.py
+python3 -B tests/regression51.py
 python3 -B tests/nav_bench.py
 python3 -B tests/policy_eval.py
 python3 -B tests/bridge.py
+python3 -B tests/bridge.py --receipt
 (cd local_chat && python3 -B -m unittest)

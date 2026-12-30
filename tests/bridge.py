@@ -37,7 +37,17 @@ local function bridgeFixture()
         end
         return tostring(value)
     end
-    task.delay=function(t,f)if t<1 then f() end end
+    local clock,jobs=100,{}
+    os={clock=function()return clock end}
+    task.wait=coroutine.yield
+    task.spawn=function(f)
+        local co=coroutine.create(f)
+        local ok,dt=coroutine.resume(co)
+        assert(ok,tostring(dt))
+        if coroutine.status(co)~="dead" then table.insert(jobs,{co=co,due=clock+dt}) end
+    end
+    task.defer=task.spawn
+    task.delay=function(t,f)if t<1 then task.spawn(function()task.wait(t)f()end)end end
     HttpService.JSONEncode=function(_,data) packet=data return tojson(data) end
     local response=RESPONSE
     local delivered=0
@@ -47,18 +57,40 @@ local function bridgeFixture()
         if CHANGE then beast=true FH.SampleWorld(true) end
         return {StatusCode=200,Body="injected"}
     end
-    CB.DirectDeliver=function(item,line,_,guard)
-        if guard() and item.check() then
-            print("OUT",line)
-            delivered+=1
-        end
+    local public=node({Name="RBXGeneral"})
+    local service=game:GetService("TextChatService")
+    service.FindFirstChild=function()return {FindFirstChild=function()return public end}end
+    Players.GetPlayerByUserId=function(_,id)if id==2 then return p end end
+    public.SendAsync=function(_,line)
+        print("OUT",line)
+        delivered+=1
+        return {TextChannel=public,Text=line,Status=Enum.TextChatMessageStatus.Success}
     end
-    CB.OnChat(p,"Nova coffee or boba?","fixture-44")
+    CB.ReceivePublic({TextSource={UserId=2},MessageId="fixture-44",Text="Nova coffee or boba?",
+        TextChannel=public,Status=Enum.TextChatMessageStatus.Success},public)
+    for i=1,2000 do
+        if #jobs==0 then break end
+        table.sort(jobs,function(a,b)return a.due<b.due end)
+        local j=table.remove(jobs,1)
+        clock=j.due
+        local ok,dt=coroutine.resume(j.co)
+        assert(ok,tostring(dt))
+        if coroutine.status(j.co)~="dead" then j.due=clock+math.max(dt or 0,0.01) table.insert(jobs,j) end
+    end
+    assert(#jobs==0)
+    if delivered>0 then
+        assert(CB.localChat.heard[p.UserId].count==delivered and CB.delivery.code=="SENT")
+    else
+        assert(not CB.localChat.heard[p.UserId])
+    end
     assert(packet and packet.text=="coffee or boba?" and packet.messageId=="fixture-44")
     assert(delivered==EXPECTED)
 end
 bridgeFixture()
 '''
+receipt="--receipt" in sys.argv
+if receipt:
+    LUA=LUA.replace("coffee or boba?", "can u see my message?")
 def lua(v):
     if isinstance(v,str):
         return json.dumps(v,ensure_ascii=False)
@@ -86,15 +118,15 @@ with tempfile.TemporaryDirectory() as tmp:
     if "--real" in sys.argv:
         live.warm_model()
     else:
-        live.generate=lambda *args,**kw:"boba"
+        live.generate=lambda *args,**kw:"yeah this one" if receipt else "boba"
     with live.LocalServer(("127.0.0.1",0),live.Handler) as http:
         live.PORT=http.server_port
         threading.Thread(target=http.serve_forever,daemon=True).start()
         req=Request(f'http://127.0.0.1:{live.PORT}/chat',json.dumps(wire).encode(),{"Content-Type":"application/json"})
         resp=json.load(live.http.open(req,timeout=24))
         http.shutdown()
-    assert resp["lines"] and "boba" in resp["lines"][0].lower(),resp
-    print(run(script,resp,expected=1).split("OUT\t")[1].strip())
+    assert resp["lines"] and (receipt or "boba" in resp["lines"][0].lower()),resp
+    print(run(script,resp,expected=len(resp["lines"])).split("OUT\t")[1].strip())
     run(script,resp,True)
     for key in ("target","roundId","selfUserId","messageId","sessionId","channel","turn"):
         run(script,dict(resp,**{key:"other"}))

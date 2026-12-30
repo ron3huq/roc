@@ -1,5 +1,10 @@
-ROC live 5 | Warming up qwen3:4b-instruct-2507
+ROC live 5.1 | Warming up qwen3:4b-instruct-2507
 Model qwen3:4b-instruct-2507 | thinking off
-Chat 2.42s | qwen3:4b-instruct-2507 | 1
+Generated (delivery unconfirmed) 3.72s | qwen3:4b-instruct-2507 | 1
+yes i saw it
+Luau -> HTTP -> qwen3:4b-instruct-2507 -> Luau / wrong scope and role switches rejected
+ROC live 5.1 | Warming up qwen3:4b-instruct-2507
+Model qwen3:4b-instruct-2507 | thinking off
+Generated (delivery unconfirmed) 2.55s | qwen3:4b-instruct-2507 | 1
 boba
 Luau -> HTTP -> qwen3:4b-instruct-2507 -> Luau / wrong scope and role switches rejected

@@ -1,5 +1,6 @@
-"""Launch the local server and maintain one MuMu loopback mapping."""
+"""Launch the local server and maintain explicit MuMu loopback mappings."""
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import threading
@@ -34,6 +35,33 @@ def bridge(adb, port):
     return mapped()
 
 
+def configured_ports(raw):
+    # Explicit loopback ports only. Never enumerate or probe other devices.
+    fields = re.split(r"[,;\s]+",raw.strip())
+    if not fields or len(fields)>8 or any(not re.fullmatch(r"[0-9]{1,5}",x) for x in fields):
+        raise ValueError()
+    ports = tuple(dict.fromkeys(map(int,fields)))
+    if any(not 1<=port<=65535 or port==server.PORT for port in ports):
+        raise ValueError()
+    return ports
+
+
+def connections(adb, filename):
+    try:
+        ports = configured_ports(filename.read_text(encoding='utf-8-sig') if filename.exists() else '16384')
+    except (ValueError, OSError):
+        return ('Check mumu_port.txt. Use up to 8 local ADB ports separated by commas.',)
+    statuses = []
+    for port in ports:
+        try:
+            ok = bridge(adb,port)
+            result = 'port ready' if ok else 'waiting for emulator or ADB authorization'
+        except (OSError,subprocess.TimeoutExpired):
+            result = 'ADB unavailable. Retrying.'
+        statuses.append(f'MuMu {port}: {result}')
+    return tuple(statuses)
+
+
 def monitor():
     local = BASE / 'platform-tools' / 'adb.exe'
     adb = str(local) if local.is_file() else shutil.which('adb')
@@ -43,19 +71,10 @@ def monitor():
     filename = BASE / 'mumu_port.txt'
     previous = None
     while True:
-        try:
-            port = int(filename.read_text(encoding='utf-8-sig').strip()) if filename.exists() else 16384
-            if not 1 <= port <= 65535:
-                raise ValueError()
-            ok = bridge(adb, port)
-            message = f'MuMu {port}: ' + ('port ready' if ok else 'waiting for emulator or ADB authorization')
-        except ValueError:
-            message = 'Check mumu_port.txt. Enter a port number only.'
-        except (OSError, subprocess.TimeoutExpired):
-            message = 'ADB unavailable. Retrying.'
-        if message != previous:
-            print(message, flush=True)
-            previous = message
+        messages = connections(adb,filename)
+        if messages != previous:
+            print(*messages,sep="\n",flush=True)
+            previous = messages
         time.sleep(12)
 
 

@@ -1,0 +1,22 @@
+walk	farm	1	8	8	0	0	0	0	0	122	nil
+walk	farm	2	0	8	8	0	0	0	0	0	baseline: attempt to perform arithmetic (add) on function and number
+walk	farm	3	0	8	8	0	0	0	0	36	baseline: no yield
+walk	rescue	1	8	8	0	0	0	0	0	122	nil
+walk	rescue	2	0	8	8	0	0	0	0	0	baseline: attempt to perform arithmetic (add) on function and number
+walk	rescue	3	0	8	8	0	0	0	0	36	baseline: no yield
+walk	evade	1	8	8	0	0	0	0	0	122	nil
+walk	evade	2	0	8	8	0	0	0	0	0	baseline: attempt to perform arithmetic (add) on function and number
+walk	evade	3	0	8	8	0	0	0	0	36	baseline: no yield
+walk	command	1	8	8	0	0	0	0	0	122	nil
+walk	command	2	0	8	8	0	0	0	0	0	baseline: attempt to perform arithmetic (add) on function and number
+walk	command	3	4	8	0	0	0	14	0	365	timeout
+
+arrived 36 / 96
+greeting	1	2	nil	nil
+followups	3	5	nil	nil
+ack	4	6	nil	nil
+social	5	6	nil	nil
+filter	6	7	nil	nil
+legacy	7	7	LLM?	nil
+offline	8	7	LLM?	nil
+recover	9	9	nil	nil

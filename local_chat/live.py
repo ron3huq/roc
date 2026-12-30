@@ -394,6 +394,11 @@ def prompt(data,history,shout,compact=False):
         messages=messages[:1]
         rows=[]
         guide="Your friend keeps typing to tell you to be quiet. Point out that irony in 3 to 7 words. Keep it playful. No accusations or insults."
+    if sit.asking_receipt(data):
+        messages=messages[:1]
+        rows=[]
+        guide=("The current public message reached you. Confirm this one briefly in a single line. "
+               "Do not claim you saw earlier lines, that someone else saw it, or that you can access private chat.")
     # User-supplied names remain data. Never interpolate them into system instructions.
     language=sit.language(data["text"],history)
     if language!="auto":
@@ -427,7 +432,7 @@ def prompt(data,history,shout,compact=False):
 
 def mismatch(lines,data):
     """Reject present-tense role and action claims contradicted by live state."""
-    if not lines:
+    if not lines or sit.receipt_ack(lines,data):
         return False
     text=" ".join(lines).lower().replace("'","")
     role=data['role']
@@ -715,10 +720,19 @@ class Handler(BaseHTTPRequestHandler):
         super().setup()
         self.connection.settimeout(5)
 
+    def local_request(self):
+        return (self.client_address[0]=="127.0.0.1" and not self.headers.get("Transfer-Encoding")
+                and "Origin" not in self.headers and self.headers.get_all("Host",[]) in
+                ([f"127.0.0.1:{PORT}"],[f"localhost:{PORT}"]))
+
+    def do_GET(self):
+        if self.path!="/health" or not self.local_request():
+            return self.send_error(403)
+        return self.respond(200,dict(service="ROC",release="5.1",protocol=2,scoped=True))
+
     def do_POST(self):
         global MODEL
-        if self.path!='/chat' or self.client_address[0]!="127.0.0.1" or self.headers.get("Transfer-Encoding") or self.headers.get('Origin') or self.headers.get('Host') not in (
-                f'127.0.0.1:{PORT}',f'localhost:{PORT}') or self.headers.get_content_type()!='application/json':
+        if self.path!='/chat' or not self.local_request() or self.headers.get_content_type()!='application/json':
             return self.send_error(403)
         try:
             size=int(self.headers.get('Content-Length','0'))
@@ -747,11 +761,13 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError()
         except (ValueError,TypeError,KeyError,RecursionError):
             return self.send_error(400)
+        identity = {k:data[k] for k in ("turn","sessionId","roundId","selfUserId","channel","messageId")}
+        identity["target"]=data["player"]
         arrived=time.monotonic()
         error=queue.enter((sit.scope(data),data['player']),arrived+12)
         if error:
             if error=="superseded":
-                return self.respond(200,dict(lines=[],skip=True,protocol=2,source=error,model=MODEL))
+                return self.respond(200,dict(lines=[],skip=True,protocol=2,source=error,model=MODEL,**identity))
             return self.respond(429,dict(error=error))
         started=time.monotonic()
         status=200
@@ -763,7 +779,7 @@ class Handler(BaseHTTPRequestHandler):
                 rooms.popitem(last=False)
             compact=started<queue.lean_until or started-arrived>2
             lines=room.reply(data,budget=min(15,18-(started-arrived)),compact=compact)
-            print(f"Chat {time.monotonic()-started:.2f}s | {room.source} | {len(lines or [])}"+(" | compact" if compact else ""),flush=True)
+            print(f"Generated (delivery unconfirmed) {time.monotonic()-started:.2f}s | {room.source} | {len(lines or [])}"+(" | compact" if compact else ""),flush=True)
             elapsed=(time.monotonic()-started)*1000
             metrics=dict(room.metrics,queueMs=round((started-arrived)*1000),inferenceMs=round(stats.inference*1000),
                          tokens=stats.tokens,depth=len(queue.waiting),totalMs=round(elapsed),
@@ -771,8 +787,7 @@ class Handler(BaseHTTPRequestHandler):
             result=dict(lines=lines,skip=lines==[],protocol=2,source=room.source,model=MODEL,
                         decision=room.plan.decision if lines else "IGNORE",intent=room.plan.intent,
                         secondary=room.plan.extra,evidence=room.plan.evidence,metrics=metrics,
-                        target=data['player'],turn=data['turn'],sessionId=data['session'],roundId=data['roundId'],
-                        selfUserId=data['selfUserId'],channel=data['channel'],messageId=data['messageId'])
+                        **identity)
         except (BadReply,OSError,HTTPException,ValueError,KeyError,TypeError) as exc:
             status=504 if isinstance(getattr(exc,"reason",exc),TimeoutError) else 502
             print("Ollama",type(exc).__name__,"| retry enabled",flush=True)
@@ -817,7 +832,7 @@ def warm_model():
     probe=prompt(dict(role='lobby',text='hi'),[],False)
     for index,name in enumerate(choices):
         MODEL=name
-        print(f"ROC live 5 | Warming up {name}",flush=True)
+        print(f"ROC live 5.1 | Warming up {name}",flush=True)
         try:
             generate(probe,True)
             started=time.monotonic()
@@ -836,7 +851,14 @@ def warm_model():
 
 
 def main():
-    with LocalServer(('127.0.0.1',PORT),Handler) as server:
+    try:
+        listener = LocalServer(('127.0.0.1',PORT),Handler)
+    except OSError as exc:
+        if exc.errno not in (48,98,10048):
+            raise
+        print("Port 18765 is in use. Close the older ROC window before starting Live 5.1.",flush=True)
+        return
+    with listener as server:
         while True:
             try:
                 warm_model()

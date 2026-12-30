@@ -209,7 +209,7 @@ do
         HttpService.JSONDecode=function() return {lines={"old server"}} end
         item.at=os.clock()
         CB.tryLocal(item)
-        assert(called==2 and delivered==1 and CB.llmState=="LLM?" and not CB.localChat.busy)
+        assert(called==2 and delivered==1 and CB.llmState=="UPDATE AI" and not CB.localChat.busy)
         CB.localChat.retry=0
         HttpService.JSONDecode=function() return response({"RUN"}) end
         local queue={}
@@ -235,7 +235,7 @@ do
         local function retry()
             return CB.tryLocal({text="BEHIND YOU RUN",player=p,tok=CB.Token,mode=CB.Mode,at=os.clock()})
         end
-        assert(retry() and delivered==2 and CB.llmState=="LLM?" and not CB.localChat.busy)
+        assert(retry() and delivered==2 and CB.llmState=="TIMEOUT" and not CB.localChat.busy)
         CB.localChat.retry=0
         request=function()return {StatusCode=200,Body="ok"}end
         assert(retry() and delivered==3 and not CB.llmState and not CB.localChat.busy)

@@ -285,6 +285,18 @@ class DialogueTest(unittest.TestCase):
                     with live.http.open(req,timeout=3) as res:
                         return json.load(res)
                 try:
+                    url=f'http://127.0.0.1:{live.PORT}/health'
+                    with live.http.open(url,timeout=3) as response:
+                        self.assertEqual(json.load(response),dict(service="ROC",release="5.1",protocol=2,scoped=True))
+                    for headers in ({"Origin":"https://example.invalid"},{"Host":"other"}):
+                        with self.assertRaises(HTTPError) as error:
+                            live.http.open(Request(url,headers=headers),timeout=3)
+                        self.assertEqual(error.exception.code,403)
+                    with patch.object(live.queue,'enter',return_value="superseded"):
+                        skipped=post(turn("which way?",turn=1))
+                        self.assertTrue(skipped["skip"])
+                        self.assertEqual(skipped["target"],"1")
+                        self.assertEqual(skipped["messageId"],"test")
                     result=post(turn("which way?",turn=1))
                     self.assertEqual(result['protocol'],2)
                     self.assertEqual(result['lines'],['go left'])

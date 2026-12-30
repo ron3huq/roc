@@ -51,3 +51,39 @@ class Boundaries(unittest.TestCase):
                    {"activity":{}},{"actorId":-2},{"epoch":False},{"sampledAt":float("nan")}):
             with self.assertRaises(ValueError):
                 sit.validate(data("hey",**kw))
+
+class LocalRouting(unittest.TestCase):
+    def test_receipt_question_scoped_to_current_line(self):
+        for text in ("can u see my message?", "did you get my msg", "bạn thấy tin nhắn của mình ko"):
+            prompt=live.prompt(data(text),[("old subject","old reply")],False)
+            self.assertIn("current public message",prompt[0]["content"])
+            self.assertNotIn("old reply",repr(prompt))
+        self.assertNotIn("current public message",live.prompt(data("can you see my pet"),[],False)[0]["content"])
+
+    def test_seen_message_is_not_a_claim_about_a_player(self):
+        turn=data("can u see my message?")
+        self.assertEqual(live.Room().reply(turn,model=lambda *a,**kw:"yes i saw it"),["yes i saw it"])
+        for q in ("did u see him", "can u see my last message?", "can u see my message? / who did it"):
+            self.assertEqual(sit.conflict(["yes i saw it"],data(q)),"unverified")
+        for bad in (["yes i saw it","i saw Sam"],["i saw the beast"],["i saw your private message"]):
+            self.assertEqual(sit.conflict(bad,turn),"unverified")
+        for change in (dict(channel="RBXWhisper"),dict(address="other"),dict(messageId=""),
+                       dict(dispute=True),dict(action="attack")):
+            self.assertFalse(sit.receipt_ack(["yes i saw it"],dict(turn,**change)))
+
+    def test_explicit_devices_and_failure_isolation(self):
+        import launcher
+        from unittest.mock import patch
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        self.assertEqual(launcher.configured_ports("16384,16384\n17000"),(16384,17000))
+        for text in ("", "1234,host", "-1", "65536", "0", "18765", "1 2 3 4 5 6 7 8 9"):
+            with self.assertRaises(ValueError):
+                launcher.configured_ports(text)
+        with TemporaryDirectory() as d, patch.object(launcher,"bridge",side_effect=[OSError(),True]) as bridge:
+            cfg=Path(d)/'mumu_port.txt'
+            cfg.write_text("16384,17000",encoding='utf-8')
+            status=launcher.connections('adb',cfg)
+            self.assertIn('unavailable',status[0])
+            self.assertIn('port ready',status[1])
+            self.assertEqual([c.args[1] for c in bridge.call_args_list],[16384,17000])

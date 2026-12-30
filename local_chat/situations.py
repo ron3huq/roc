@@ -197,7 +197,29 @@ CLAIMS=(
     (r"\b(?:ill|i will|im gonna|im coming to|on my way to) (?:save|rescue|free|hack|open|hit|catch)\b","unverified"),
 )
 
+def asking_receipt(d):
+    """Only a check of the current public message, not a report of a sighting."""
+    if (d.get("channel")!="RBXGeneral" or d.get("address") not in ("direct","thread")
+            or not d.get("messageId") or d.get("action") or d.get("dispute")):
+        return False
+    text=clean(d.get("text","")).strip(" !.?")
+    return bool(re.fullmatch(
+        r"(?:(?:can|did|do) (?:u|you) (?:see|read|get) (?:my|this) (?:message|msg|chat)"
+        r"|(?:bạn |cậu )?(?:có )?(?:thấy|đọc được) tin nhắn (?:của )?(?:mình|tui|tớ)(?: không| ko)?)",text))
+
+
+def receipt_ack(lines,d):
+    if len(lines)!=1 or not asking_receipt(d):
+        return False
+    return bool(re.fullmatch(
+        r"(?:(?:yes|yep|yeah|yup|yea) )?i (?:just )?(?:saw|see|can see|got|read) "
+        r"(?:it|this|this one|your (?:message|chat|msg))(?: rn| now)?",
+        clean(lines[0])))
+
+
 def conflict(lines,d):
+    if receipt_ack(lines,d):
+        return ""
     s=clean(" ".join(lines)).replace("'","")
     if re.search(r"\b(?:im|i am) (?:the |a )?beast\b",s) and d["role"]!="beast":
         return "role"
