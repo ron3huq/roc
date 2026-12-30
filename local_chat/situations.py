@@ -237,6 +237,8 @@ def conflict(lines,d):
     if receipt_ack(lines,d):
         return ""
     s=clean(" ".join(lines)).replace("'","")
+    if re.search(r"\b(?:im|i am|i was|we were|were both) (?:already |still |right |just )*(?:behind|beside|next to|by|at|under|near|in front of) (?:a |the |that )?(?:wall|bush|tree|window|stairs|door|desk|computer|exit|locker)\b",s):
+        return "location"
     if re.search(r"\b(?:im|i am) (?:the |a )?beast\b",s) and d["role"]!="beast":
         return "role"
     if re.search(r"\b(?:i|we) (?:just |already )?(?:got away|escaped|made it out)\b",s) and not d.get("escaped"):

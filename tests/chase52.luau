@@ -1,6 +1,7 @@
 -- Run the full Go loop on continuous moving-threat fixtures. Obstacles
 -- already include body radius. No teleport, boost or jump in the actuator.
-local function chase(extended,adaptive)
+local function chase(extended,adaptive,scenario)
+    scenario=scenario or {}
     local p=node({UserId=22,Parent=Players})
     -- INSERT VECTORS
     local now=100
@@ -58,7 +59,7 @@ local function chase(extended,adaptive)
         local pos=threat+velocity*(now-start)
         return {danger=true,pos=pos,vel=velocity,look=velocity.Unit,dist=Flat(pos-a.Position).Magnitude}
     end
-    local duration=adaptive and 1.6 or extended and .8 or .62
+    local duration=scenario.duration or adaptive and 1.6 or extended and .8 or .62
     local tok={owner="evade",ok=function()return now-start<duration end}
     local nextTurn
     FH.MotionValid,FH.MotionAvailable=tok.ok,yes
@@ -83,13 +84,13 @@ local function chase(extended,adaptive)
             local delta=Flat(a.Position-pos)
             if delta.Magnitude>0.1 then velocity=delta.Unit*velocity.Magnitude end
             threat=pos-velocity*(now-start)
-            nextTurn=now+0.17
+            nextTurn=now+(scenario.interval or .17)
         end
         assert(now-start<duration+0.15)
     end
     math.randomseed(531)
     local rates=extended and {1/60,.042,.065,.092,.125} or {.03,.05,.08,.11}
-    local speeds=adaptive and {13,15,16,17} or extended and {12,15,18,21,23} or {14,17,20}
+    local speeds=scenario.speeds or adaptive and {13,15,16,17} or extended and {12,15,18,21,23} or {14,17,20}
     for m=1,(adaptive and 1 or 3) do
         local good,total,worst,stops,hits,flips=0,0,100,0,0,0
         for _,sign in ipairs({1,-1})do
@@ -103,7 +104,8 @@ local function chase(extended,adaptive)
                     velocity=m==1 and vec(speed,0,20*sign) or vec(speed,0,0)
                     if extended then threat=m==1 and vec(-5,3,-11*sign) or vec(-13,3,0) end
                     if adaptive then
-                        threat,velocity=vec(-9,3,-9*sign),vec(1,0,0)*speed
+                        threat,velocity=vec(scenario.x or -9,3,(scenario.z or -9)*sign),vec(1,0,0)*speed
+                        -- Same first response, then vary reaction time.
                         nextTurn=now+.17
                     end
                     AH.Go(tok)
@@ -123,6 +125,10 @@ local function chase(extended,adaptive)
         print(adaptive and "PURSUIT" or extended and "SWEEP" or "DODGE",m,good,total,string.format("%.2f",worst),stops,hits,flips)
     end
 end
-chase(false,false)
-chase(true,false)
-chase(true,true)
+if scenario53 then
+    chase(true,true,scenario53)
+else
+    chase(false,false)
+    chase(true,false)
+    chase(true,true)
+end

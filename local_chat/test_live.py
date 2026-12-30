@@ -117,6 +117,7 @@ class DialogueTest(unittest.TestCase):
             replies=iter((wrong,right))
             self.assertEqual(self.room.reply(turn(msg),model=lambda *a,**kw:next(replies),compact=True),[right])
         self.assertEqual(self.reply(turn("coffee or boba"),"boba again as usual 奶茶太好喝了"),["boba"])
+        self.assertEqual(self.reply(turn("coffee or boba"),"got myself some boba today yum"),["boba"])
         for msg in ("which did i pick coffee or boba?", "who passes better Messi or Ronaldo?",
                     "coffee or tea?", "my pick is coffee", "what about boba?"):
             self.assertIsNone(live.personal_choice(turn(msg)))
@@ -131,6 +132,52 @@ class DialogueTest(unittest.TestCase):
         self.assertIn("you left me",self.seen[0][-1]["content"])
         self.assertNotIn("you left me",self.seen[0][0]["content"])
         self.assertNotIn("https",str(self.seen[0]))
+
+    def test_my_choice_and_your_choice(self):
+        for compact in (True,False):
+            room=live.Room()
+            def talk(q,n,raw,user="A"):
+                return room.reply(turn(q,uid=user,turn=n,heardTurn=n-1,heardCount=1),compact=compact,
+                                  model=lambda *a,**kw:raw)
+            talk("pizza or pasta?",1,"pasta")
+            talk("i prefer pizza",2,"with what toppings?")
+            talk("where is Hanoi",3,"Vietnam")
+            replies=iter(["pizza","pasta"])
+            self.assertEqual(room.reply(turn("and what did you pick earlier?",turn=4,heardTurn=3,heardCount=1),
+                compact=compact,model=lambda *a,**kw:next(replies)),["pasta"])
+            self.assertEqual(talk("what did i pick?",5,"pizza"),["pizza"])
+            self.assertEqual(talk("what did you pick?",6,"which one?",user="B"),["which one?"])
+        self.assertIsNone(live.own_choice(turn("what did u pick?"),[("cats or dogs","you said cats")]))
+        self.assertIsNone(live.own_choice(turn("what did u pick?"),[("cats or dogs","both")]))
+        self.assertIsNone(live.own_choice(turn("what did i pick?"),[("cats or dogs","cats")]))
+
+    def test_personal_topic_stays_off_the_map(self):
+        self.reply(turn("what anime do you like most?",turn=1),"Haikyuu")
+        self.assertEqual(self.reply(turn("why that one",turn=2,heardTurn=1,heardCount=1),
+            "every rally feels intense reminds me of surviving in the facility"),["every rally feels intense"])
+        self.assertNotIn("playing as a survivor",self.seen[-1][0]["content"])
+        self.assertIn("Haikyuu",str(self.seen[-1]))
+        self.reply(turn("what map is this",turn=3,heardTurn=2,heardCount=1),"which room are you in?")
+        self.assertNotIn("no game analogies",self.seen[-1][0]["content"])
+
+    def test_followup_after_a_new_joke(self):
+        previous=[("what anime do you like most?", "Haikyuu"),("why that one","every rally feels intense")]
+        joke=("bro is fighting the wall","the wall won")
+        for compact in (False,True):
+            prompt=live.prompt(turn(joke[0]),previous,False,compact)
+            self.assertNotIn("Haikyuu",str(prompt))
+            history=previous+[joke]
+            for follow in ("why that one","you said something else before"):
+                msg=live.prompt(turn(follow),history,False,compact)
+                self.assertEqual(str(msg).count("the wall won"),1)
+                self.assertNotIn("Haikyuu",str(msg))
+                self.assertNotIn("survivor",msg[0]["content"])
+            self.assertIn("Haikyuu",str(live.prompt(turn("best anime?"),history,False,compact)))
+        self.reply(turn(joke[0],turn=1),joke[1])
+        attempts=iter(["nope that was the first reply","wait what did i say?"])
+        answer=self.room.reply(turn("you said something else before",turn=2,heardTurn=1,heardCount=1),
+                               model=lambda *a,**kw:next(attempts))
+        self.assertEqual(answer,["wait what did i say?"])
 
     def test_context_routing(self):
         for msg,category in (("ur favorite band?", "music"),("coffee or tea?", "drink"),
@@ -301,7 +348,7 @@ class DialogueTest(unittest.TestCase):
                 try:
                     url=f'http://127.0.0.1:{live.PORT}/health'
                     with live.http.open(url,timeout=3) as response:
-                        self.assertEqual(json.load(response),dict(service="ROC",release="5.2",protocol=2,scoped=True))
+                        self.assertEqual(json.load(response),dict(service="ROC",release="5.3",protocol=2,scoped=True))
                     for headers in ({"Origin":"https://example.invalid"},{"Host":"other"}):
                         with self.assertRaises(HTTPError) as error:
                             live.http.open(Request(url,headers=headers),timeout=3)

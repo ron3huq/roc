@@ -34,6 +34,7 @@ timeout 35 luau "$casefile"
 python3 -B tests/run_transitions.py
 python3 -B tests/regression51.py
 python3 -B tests/regression52.py
+python3 -B tests/regression53.py
 python3 -B tests/nav_bench.py
 python3 -B tests/policy_eval.py
 python3 -B tests/bridge.py

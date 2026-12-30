@@ -1,0 +1,30 @@
+Live 5.2 b675bce
+POCKET	0	32	3.60
+TURNS	0	32	0
+EXTENDED 3.5 PURSUIT	1	30	40	4.71	0	0	0
+EXTENDED 2 PURSUIT	1	20	30	5.26	0	0	0
+EXTENDED 1.8 PURSUIT	1	20	30	5.29	0	0	0
+EXTENDED 1.5 PURSUIT	1	20	30	4.77	0	0	0
+EXTENDED total 90 130
+Live 5.3
+POCKET	32	32	0.48
+TURNS	32	32	0
+SUPPORT	7
+PATROL	6
+WORSHIP	20	MASKS	20
+EXTENDED 3.5 PURSUIT	1	40	40	6.59	0	0	0
+EXTENDED 2 PURSUIT	1	20	30	5.70	0	0	0
+EXTENDED 1.8 PURSUIT	1	20	30	5.02	0	0	0
+EXTENDED 1.5 PURSUIT	1	20	30	4.59	0	0	0
+EXTENDED total 100 130
+REPLAY	26	26	26
+Dialogue at runtime threshold, Live 5.2
+26 26
+[]
+24 19
+['which pc are we talking about:neutral', 'you told me something else tho:neutral', 'you literally changed ur answer again:neutral', 'stop dodging my question:share', 'is the wall winning:neutral']
+Dialogue at runtime threshold, Live 5.3
+Runtime with confidence threshold 25 / 26
+[("you're changing your mind again", 'challenge', 'neutral')]
+Runtime with confidence threshold 23 / 24
+[('is the wall winning', 'tease', 'neutral')]

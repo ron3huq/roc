@@ -124,7 +124,7 @@ class DialogueQuality(unittest.TestCase):
         self.assertFalse(room.pending)
         self.assertTrue(live.parrots(['your turn now'],data('ok',nearby=[dict(speaker='speaker',text='your turn now')])))
     def test_unsupported_claims(self):
-        for out in ["you're the one who keeps dying in the lobby","you just died","check the east corridor",
+        for out in ["you're the one who keeps dying in the lobby","you just died","check the east corridor","i was already behind the wall when you asked",
                     "just got out of the rubble still breathing","last seen in sector 7","fine report me",
                     "i didn't join the round","i'm not copying you","lol u so bad"]:
             self.assertTrue(sit.conflict([out],data("stop copying me")),out)

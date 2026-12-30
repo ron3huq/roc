@@ -1,13 +1,13 @@
-# ROC v5 · Live 5.2
+# ROC v5 · Live 5.3
 
-Bản thử nghiệm cho NPC và mô phỏng được phép, nối tiếp Live 5.1. Gói gồm `v5.lua`, dịch vụ hội thoại cục bộ, các trọng số phân loại và bài kiểm tra. Recorder, AutoHop, Ollama, Qwen và công cụ ADB không nằm trong gói. Báo cáo nằm trong `REPORT.md` của ZIP và `LIVE52.md` ở gốc mã nguồn.
+Bản thử nghiệm cho NPC và mô phỏng được phép, nối tiếp Live 5.2. Gói gồm `v5.lua`, dịch vụ hội thoại cục bộ, các trọng số phân loại và bài kiểm tra. Recorder, AutoHop, Ollama, Qwen và công cụ ADB không nằm trong gói. Báo cáo nằm trong `REPORT.md` của ZIP và `LIVE53.md` ở gốc mã nguồn.
 
 ## Cập nhật trên Windows
 
 1. Đóng cửa sổ AI cũ bằng Ctrl+C. Giải nén cả ZIP. Giữ thư mục `platform-tools` và tệp `mumu_port.txt` nếu đã có. Bản mới dùng `live.py`, chạy từ `Start_AI.bat`.
 2. Cần [Python](https://www.python.org/downloads/windows/) 3.9 trở lên và [Ollama](https://ollama.com/download/windows). Nếu chưa có model, mở CMD và chạy `ollama pull qwen2.5:3b`. Nếu đã cài Qwen3 4B Instruct 2507 hoặc Qwen3 4B, launcher thử các bản đó trước. Có thể đặt `set ROC_MODEL=qwen2.5:3b` trong CMD rồi chạy `Start_AI.bat` cùng cửa sổ.
 3. Với MuMu, bật ADB nội bộ cho giả lập của bạn. Đặt [platform-tools](https://developer.android.com/tools/releases/platform-tools) cạnh `Start_AI.bat`. Mặc định cổng ADB là 16384. Nếu cổng khác, chép `mumu_port.example.txt` thành `mumu_port.txt` và sửa số trong tệp. Chỉ chấp nhận kết nối với thiết bị của bạn.
-4. Mở `Start_AI.bat`, chờ thấy `ROC live 5.2` và `Ready`. Giữ cửa sổ mở. Khi dùng MuMu, chờ thêm `port ready`. Nạp lại `v5.lua` một lần. Tránh chạy hai bản cùng lúc.
+4. Mở `Start_AI.bat`, chờ thấy `ROC live 5.3` và `Ready`. Giữ cửa sổ mở. Khi dùng MuMu, chờ thêm `port ready`. Nạp lại `v5.lua` một lần. Tránh chạy hai bản cùng lúc.
 5. Có thể mở `Try_AI.bat` để thử chat ngoài game. Gõ `Alex: hello` hoặc `Blair: yo`, dùng `/screen` để thử 16 lượt dựa trên ảnh, `/check` để thử chuỗi hội thoại dài hơn hoặc `/memory` để thử trí nhớ khi hai người đổi chủ đề và đính chính. Gõ `/bye` để thoát. Bài thử từ khóa chỉ kiểm tra một phần nội dung. Hãy đọc cả câu trả lời.
 
 ## Nhiều cửa sổ MuMu
@@ -62,11 +62,11 @@ Dòng `Generated` trong cửa sổ lệnh chỉ chứng minh dịch vụ đã x�
 
 ## Chat và xử lý lỗi
 
-Cài đồng bộ `v5.lua` và dịch vụ Live 5.2. Nếu chỉ thay script trong game, máy tính vẫn chạy thời hạn chờ và bộ nhớ hội thoại của dịch vụ cũ.
+Cài đồng bộ `v5.lua` và dịch vụ Live 5.3. Nếu chỉ thay script trong game, máy tính vẫn chạy thời hạn chờ và bộ nhớ hội thoại của dịch vụ cũ.
 
 - Dịch vụ xử lý từng lượt và giữ tối đa 6 yêu cầu chờ. Tin mới cùng người được ưu tiên. Khi cuộc trò chuyện đổi hướng, các câu trả lời cũ có thể bị hủy. Khi Roblox gửi quá chậm, hàng đợi được mở lại sau 10 giây. Tin đó không được gửi lại tự động để tránh trùng.
 - Dịch vụ cho Ollama tối đa 15 giây sinh câu, tính cả lần sửa câu. Nếu chờ lâu hoặc có lỗi, chữ `compact` xuất hiện khi dịch vụ tạm rút ngắn ngữ cảnh trong 90 giây. Nếu hai lượt liên tiếp quá hạn và máy có sẵn `qwen2.5:3b`, dịch vụ chuyển sang model nhỏ cho đến lúc khởi động lại. Đặt `ROC_MODEL` để tắt chuyển tự động trong phiên.
-- Nếu Ollama dừng, mở lại Ollama. Khi Ollama sẵn sàng, dịch vụ có thể xử lý lượt tiếp theo. Nếu cửa sổ Live 5.2 đã đóng thì mở lại `Start_AI.bat`. Chế độ ngủ, tắt máy, hết bộ nhớ hoặc mất kết nối giả lập đều có thể ngắt phiên.
+- Nếu Ollama dừng, mở lại Ollama. Khi Ollama sẵn sàng, dịch vụ có thể xử lý lượt tiếp theo. Nếu cửa sổ Live 5.3 đã đóng thì mở lại `Start_AI.bat`. Chế độ ngủ, tắt máy, hết bộ nhớ hoặc mất kết nối giả lập đều có thể ngắt phiên.
 
 
 Phần hội thoại tự do do Qwen sinh. Các câu có đủ dữ kiện như tên tài khoản, trạng thái cửa và số máy dùng dữ liệu đã kiểm tra. LLM không có quyền thực thi lệnh. Một phản hồi chỉ vào bộ nhớ sau khi có xác nhận gửi thành công. Roblox chỉ bảo đảm chuyển tin người dùng tự nhập và gửi. Khi bị từ chối, script không chuyển kênh hoặc tìm cách vượt bộ lọc.
@@ -76,4 +76,4 @@ Phần hội thoại tự do do Qwen sinh. Các câu có đủ dữ kiện như 
 
 Script chuyển nội dung công khai cần thiết, mã tài khoản và người nói, tên hiển thị, trạng thái trận và một cửa sổ ngữ cảnh ngắn đến dịch vụ trên máy. Dịch vụ chỉ nghe 127.0.0.1. Không mở cổng ra Internet. Lịch sử đã xác nhận nằm trong RAM và chỉ được truy xuất trong 15 phút. Khởi động lại để xóa ngay. Phản hồi có thể trễ hoặc bị bỏ nếu trạng thái thay đổi.
 
-`intent.json` hỗ trợ nhận dạng sắc thái ngắn. Xem `training/fit_intent.py` trong kho nguồn. `context.json` là trọng số bộ phân loại ngữ cảnh nhỏ được huấn luyện bằng 157 mẫu tổng hợp. Nó chọn chủ đề liên quan và hỗ trợ nhận biết khi nào nên viết hoa. `turns.json` chứa mạng phân loại 8 kiểu lượt thoại, gồm hỏi lý do, hỏi rõ, chất vấn, đính chính, hỏi lại chuyện cũ, chia sẻ, trêu và hội thoại thông thường. Mạng này được huấn luyện trên 1.760 mẫu tổng hợp và cung cấp gợi ý cho Qwen. Có thể tái tạo trong mã nguồn bằng `python train_turns.py` với scikit-learn. Gói chạy không cần thư viện này. Trọng số Qwen giữ nguyên. Chất lượng phụ thuộc model, tốc độ máy và dữ liệu game. Không có truy cập tra cứu Internet trong khi trả lời.
+`intent.json` hỗ trợ nhận dạng sắc thái ngắn. Xem `training/fit_intent.py` trong kho nguồn. `context.json` là trọng số bộ phân loại ngữ cảnh nhỏ được huấn luyện bằng 157 mẫu tổng hợp. Nó chọn chủ đề liên quan và hỗ trợ nhận biết khi nào nên viết hoa. `turns.json` chứa mạng phân loại 8 kiểu lượt thoại, gồm hỏi lý do, hỏi rõ, chất vấn, đính chính, hỏi lại chuyện cũ, chia sẻ, trêu và hội thoại thông thường. Mạng này được huấn luyện trên 3.176 mẫu tổng hợp và cung cấp gợi ý cho Qwen. Có thể tái tạo trong mã nguồn bằng `python train_turns.py` với scikit-learn. Gói chạy không cần thư viện này. Trọng số Qwen giữ nguyên. Chất lượng phụ thuộc model, tốc độ máy và dữ liệu game. Không có truy cập tra cứu Internet trong khi trả lời.

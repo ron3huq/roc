@@ -444,7 +444,7 @@ key("V") assert(Btn.Spider.TextColor3==GREEN)
 key("V") assert(Btn.Spider.TextColor3~=GREEN)
 do
     assert(#Hub.groups==21 and Hub.groups[14].name=="Effects" and Hub.groups[15].name=="Music")
-    local scratch=Hub.groups[15][1]
+    local scratch=Hub.groups[8][5]
     assert(scratch.name=="Head Scratch" and scratch.layers[1].id==243592320 and scratch.layers[2].id==272761516)
     assert(Hub.groups[14][1].name=="I beg U" and Hub.groups[14][1].freezeEnd)
     local ids,heads,freezes={},{},{}
@@ -454,7 +454,7 @@ do
             if entry.id then ids[entry.id]=true end
             if entry.freezeEnd then freezes[entry.name]=true end
             if entry.head then
-                assert(not heads[entry.id] and index<16)
+                assert(not heads[entry.id] and (index==1 or index>=5 and index<=8))
                 heads[entry.id]=entry
                 assert(entry.layers[1].id==entry.id and entry.speed==(entry.id==466761832 and 0.8 or 1))
                 if entry.id==85721204 then
