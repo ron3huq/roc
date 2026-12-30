@@ -6,8 +6,9 @@ Generated (delivery unconfirmed) 0.00s | qwen2.5:3b | 1 | compact
 .......Generated (delivery unconfirmed) 0.00s | identity | 1
 .........
 ----------------------------------------------------------------------
-Ran 45 tests in 1.219s
+Ran 45 tests in 1.728s
 
 OK
-Compiled 33 KLOC into 1271 KB bytecode (read 0.00s, parse 0.03s, compile 0.10s)
-Verified 17 files in ROC_AI_60s.zip
+Compiled 34 KLOC into 1276 KB bytecode (read 0.00s, parse 0.04s, compile 0.15s)
+Compiled 0 KLOC into 2 KB bytecode (read 0.00s, parse 0.00s, compile 0.00s)
+Verified 18 files in ROC_AI_60s.zip

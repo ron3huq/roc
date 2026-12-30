@@ -11,7 +11,8 @@ base=root/"local_chat"
 names="""README.md Start_AI.bat Connect_MuMu.bat Try_AI.bat
 live.py launcher.py try_chat.py context.json turns.json intent.json situations.py test_boundaries.py test_live.py test_situations.py""".split()
 files={name:base/name for name in names}
-files.update({"REPORT.md":root/"LIVE53.md","v5.lua":root/"v5","mumu_port.example.txt":base/"mumu_port.txt"})
+files.update({"REPORT.md":root/"LIVE54.md","v5.lua":root/"v5","mumu_port.example.txt":base/"mumu_port.txt"})
+files["server/SilentHelp.luau"]=root/"server/SilentHelp.luau"
 with TemporaryDirectory() as tmp:
     path=Path(tmp)/"ROC_AI_60s.zip"
     extracted=Path(tmp)/"extracted"
@@ -30,5 +31,6 @@ with TemporaryDirectory() as tmp:
         archive.extractall(extracted)
     subprocess.run([sys.executable,"-B","-m","unittest"],cwd=extracted,check=True)
     subprocess.run(["luau-compile","--null","v5.lua"],cwd=extracted,check=True)
+    subprocess.run(["luau-compile","--null","server/SilentHelp.luau"],cwd=extracted,check=True)
     (root/path.name).write_bytes(path.read_bytes())
     print(f"Verified {len(files)} files in {path.name}")

@@ -1,8 +1,8 @@
--- ROC v5 | v5org gameplay base | Live 2 dialogue | V13 Keep emotes
+-- ROC v5 | v5org gameplay base | Live 5.4 | R6 neck sampling and Worship
 -- Standalone Linux Luau validates compilation; Roblox functional behavior needs in-game testing.
 -- Tab: Hacks / Emotes / TP. P: UI lock. C: emote rate on Emotes, walk speed elsewhere.
 -- Auto-accepting friend requests has no supported public Roblox client API here.
--- Chat uses the local Live 2 service. Chat and AutoFarm start enabled and toggle independently.
+-- Chat uses the local Live service (protocol 2). Chat and AutoFarm start enabled and toggle independently.
 local CoreGui = gethui and gethui() or game:GetService("CoreGui")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -1087,58 +1087,157 @@ local function ToggleSpeed()
 end
 
 -- ===== Silent Help [H] =====
-function Hub.helpTarget()
-    if FH.AmBeast() or FH.True(LocalPlayer,FH.CAP) or FH.True(LocalPlayer,FH.RAG) then return end
-    local root,map = RootNow(),GetCurrentMap()
-    if not root or not map then return end
-    local best,dist=nil,math.huge
-    for _,info in ipairs(AR.Pods(true)) do
-        local d=(info.trig.Position-root.Position).Magnitude
-        if d<dist then best,dist=info,d end
-    end
-    if best then return best end
-    -- Map streaming may populate a pod before the trigger cache.
-    for _,obj in ipairs(map:GetDescendants()) do
-        if obj.Name=="PodTrigger" then
-            local info=AR.PodInfo(obj,map)
-            if info then return info end
-        end
+-- Manual H does not acquire a motion token. The walking AutoHelp toggle
+-- remains independent. Only the game server can grant a remote rescue.
+local remoteHackEvent=nil
+function Hub.helpLabel(text,color)
+    Hub.helpStatus=text
+    local b=Btn.AutoHelp
+    if b and not unloaded then
+        b.Text=text and ("[H] "..text) or "Silent Help [H]"
+        b.TextColor3=color or Theme.Text
     end
 end
-local function TriggerAutoHelpSilent()
-    if Hub.helpBusy or AR.BusyFlag or Follow.Held or remoteHackActive then return end
-    Hub.helpBusy=true
-    task.spawn(function()
-        local event,remote
-        local ok,err=pcall(function()
-            local info=Hub.helpTarget()
-            remote=RepStore:FindFirstChild("RemoteEvent")
-            if not info or not remote then return end
-            event=info.ev
-            remote:FireServer("Input","Trigger",true,event)
-            remote:FireServer("Input","Action",true)
-            for i=1,10 do
-                task.wait(0.05)
-                if unloaded or AR.BusyFlag or Follow.Held or remoteHackActive then break end
-                local live=AR.PodInfo(info.trig,GetCurrentMap())
-                if not live or live.occupant~=info.occupant or live.ev~=event then break end
-            end
-        end)
-        if event and remote then
-            pcall(function()
-                if not AR.BusyFlag and not Follow.Held and not remoteHackActive then
-                    remote:FireServer("Input","Action",false)
-                end
-                remote:FireServer("Input","Trigger",false,event)
-            end)
+function Hub.canHelp()
+    local h=GetHumanoid()
+    return not unloaded and h and h.Health>0 and not FH.AmBeast()
+        and not FH.True(LocalPlayer,FH.CAP) and not FH.True(LocalPlayer,FH.RAG)
+end
+function Hub.helpTarget(job)
+    local root,map=RootNow(),GetCurrentMap()
+    if not root or not map then return end
+    local best,score
+    local function consider(info)
+        if not info then return end
+        if job then job.candidates[info.trig]=info end
+        local d=(info.trig.Position-root.Position).Magnitude
+        if FH.SelectedTrigger(info.trig) then d=-1 end
+        if not score or d<score then best,score=info,d end
+    end
+    for _,info in ipairs(AR.Pods(true)) do consider(info) end
+    if not best then
+        -- One fallback scan on press, never scan the entire map each frame.
+        for _,obj in ipairs(map:GetDescendants()) do
+            if obj.Name=="PodTrigger" then consider(AR.PodInfo(obj,map)) end
         end
-        Hub.helpBusy=false
-        if not ok then warn("[Help] "..tostring(err)) end
+    end
+    return best
+end
+function Hub.otherInput(releasing)
+    return AR.Held or AR.KeyDown or Follow.Held or Follow.KeyDown or TR.Held or TR.KeyDown
+        or AH.TapDown or remoteHackEvent or UserInputService:IsKeyDown(Enum.KeyCode.E)
+        or (not releasing and UserInputService:GetFocusedTextBox())
+end
+function Hub.helpRelease(job)
+    if job.conn then pcall(function() job.conn:Disconnect() end) job.conn=nil end
+    if job.input then
+        local action=job.input
+        job.input=nil
+        -- Never send key-up over a subsequent PC, door or manual E hold.
+        if not Hub.otherInput(true) then pcall(function() action:FireServer("Input","Action",false) end) end
+    end
+end
+function Hub.cancelHelp()
+    local job=Hub.helpBusy
+    if job then
+        Hub.helpBusy=nil
+        Hub.helpSerial+=1
+        Hub.helpRelease(job)
+        Hub.helpLabel()
+    end
+end
+function Hub.helpAlive(job)
+    return Hub.helpBusy==job and Hub.canHelp() and LocalPlayer.Character==job.char
+        and RootNow()==job.root and GetCurrentMap()==job.map
+end
+function Hub.runHelp(job)
+    local endpoint=RepStore:FindFirstChild("ROC_SilentHelp")
+    if endpoint and endpoint:IsA("RemoteEvent") and endpoint:GetAttribute("Protocol")==1 then
+        -- Optional ability supplied by the experience owner. Only send a
+        -- correlation number. Target, round and permissions are server-side.
+        job.conn=endpoint.OnClientEvent:Connect(function(id,status)
+            if id==job.id and job==Hub.helpBusy then job.result=status end
+        end)
+        Hub.helpLabel("...",YELLOW)
+        endpoint:FireServer(job.id)
+        for _=1,80 do
+            if not Hub.helpAlive(job) then return "STOP" end
+            if job.result then
+                if job.result=="OK" then return "OK" end
+                return job.result=="EMPTY" and "NO POD" or "DENIED"
+            end
+            task.wait(.05)
+        end
+        return "TIMEOUT"
+    end
+    job.candidates={}
+    local info=Hub.helpTarget(job)
+    if not info then return "NO POD" end
+    local action=RepStore:FindFirstChild("RemoteEvent")
+    if not action then return "UNAVAILABLE" end
+    local deadline=os.clock()+10
+    Hub.helpLabel("WAIT",YELLOW)
+    for _=1,202 do
+        if not Hub.helpAlive(job) then return "STOP" end
+        if not job.input then
+            -- Running past a different capsule while armed should use the
+            -- offered teammate, but never transfer to a new capture.
+            for trig,candidate in pairs(job.candidates) do
+                if FH.SelectedTrigger(trig) then info=candidate break end
+            end
+        end
+        local live=AR.PodInfo(info.trig,job.map)
+        if not live then
+            -- A streamed-out pod or player leaving is not proof of a save.
+            if info.owner and info.owner.Parent==Players and info.trig:IsDescendantOf(job.map)
+                and not FH.True(info.owner,FH.CAP) and FH.InMatchPlayer(info.owner) then return "FREE" end
+            return "STOP"
+        end
+        if live.occupant~=info.occupant or live.ev~=info.ev or live.owner~=info.owner then return "STOP" end
+        if os.clock()>=deadline then break end
+        -- A running AutoHelp task or enabled PC mode alone isn't an input
+        -- conflict. Only use the currently offered pod action. No fake
+        -- trigger, teleport, MoveTo, synthetic movement key or chat.
+        local offered=FH.SelectedTrigger(info.trig)
+        if job.input then
+            if not offered or Hub.otherInput() then return "STOP" end
+        elseif offered and not Hub.otherInput() then
+            job.input,job.began=action,os.clock()
+            deadline=job.began+2
+            action:FireServer("Input","Action",true)
+            Hub.helpLabel("...",YELLOW)
+        end
+        task.wait(.05)
+    end
+    return job.input and "TIMEOUT" or "NO ACTION"
+end
+local function TriggerAutoHelpSilent()
+    if unloaded then return end
+    if Hub.helpBusy then
+        if not Hub.helpBusy.conn and os.clock()-Hub.helpBusy.at>.25 then Hub.cancelHelp() end
+        return
+    end
+    Hub.helpSerial=(Hub.helpSerial or 0)+1
+    local job={id=Hub.helpSerial,at=os.clock(),char=LocalPlayer.Character,root=RootNow(),map=GetCurrentMap()}
+    Hub.helpBusy=job
+    task.spawn(function()
+        if Hub.helpBusy~=job then return end
+        local ok,result=pcall(function()
+            if not job.char or not job.map or not job.root or not Hub.helpAlive(job) then return "UNAVAILABLE" end
+            return Hub.runHelp(job)
+        end)
+        Hub.helpRelease(job)
+        if Hub.helpBusy~=job then return end
+        Hub.helpBusy=nil
+        if not ok then warn("[Help] "..tostring(result)) result="ERROR" end
+        Hub.helpLabel(result,(result=="OK" or result=="FREE") and GREEN or YELLOW)
+        task.delay(1.8,function()
+            if Hub.helpSerial==job.id and not unloaded then Hub.helpLabel() end
+        end)
     end)
 end
 -- ================= REMOTE HACK [B] =================
 local remoteHackToken = 0
-local remoteHackEvent = nil
 local REMOTE_HACK_RANGE = 12
 local function SetRemoteHackColor()
     local b = Btn.RemoteHack
@@ -2207,7 +2306,7 @@ local buttonDefs = {
     { "Farm", "Farm [0]", function() Follow.AutoAllToggle() end, -2 },
     { "Spectate", "Spectate [7]", function() EX.ToggleSpectate() end, 10 },
     { "Invis", "Invis [Z]", ToggleInvisUI, 11 },
-    { "AutoHelp", "Help [H]", TriggerAutoHelpSilent, 12 },
+    { "AutoHelp", "Silent Help [H]", TriggerAutoHelpSilent, 12 },
     { "Hide", "TP Hide [Q]", TeleportToHideSpot, 13 },
     { "TPExit", "TP Exit [Y]", TeleportToExit, 14 },
     { "EspPlayer", "Player [F]", TogglePlayerESP, 15 },
@@ -32211,6 +32310,7 @@ end
 local function UnloadHack()
     if unloaded then return end
     unloaded = true
+    Hub.cancelHelp()
     Cmd.restoreJump(Cmd.MotionToken)
     if Hub.destroy then Hub.destroy() end
     pcall(FH.ReleaseSpace)
@@ -32467,6 +32567,7 @@ local lastSafe, detachedAt = nil, -10
 local TILT_ID = "rbxassetid://283545583"
 local TILT_FADE = 0.6
 local tiltEnabled, tiltTrack, tiltChar, tiltStart, tiltIn = false, nil, nil, 0, false
+local tiltState
 local savedAutoRotate = true
 local savedCanCollide = {}
 local pausedTracks = {}
@@ -32534,11 +32635,16 @@ local function resumeExternalEmotes()
 end
 
 -- ================== NGHIÊNG ĐẦU ==================
--- Dùng fade của Play/Stop để đầu nghiêng từ từ; animation trên nhân vật mình nên người khác cũng thấy
-local function stopTilt(fade)
-    if tiltTrack then pcall(function() tiltTrack:AdjustSpeed(1) tiltTrack:Stop(fade or 0.2) end) end
-    tiltIn = false
-    tiltStart = os.clock()
+-- Tilt uses the same neck-only source, including automatic lobby tilts.
+local function stopTilt()
+    local old=tiltState
+    tiltState,tiltTrack,tiltChar,tiltIn=nil,nil,nil,false
+    tiltStart=os.clock()
+    if not old then return end
+    old.disposed=true
+    Hub.releaseNeck(old)
+    if old.source then old.source:Destroy() end
+    if old.asset then old.asset:Destroy() end
 end
 
 local function updateTilt(char, hum) -- nghiêng đầu 1 lần rồi giữ nguyên, không lặp
@@ -32552,19 +32658,31 @@ local function updateTilt(char, hum) -- nghiêng đầu 1 lần rồi giữ nguy
     end
     if automatic and not tiltEnabled and tiltIn and os.clock()-tiltStart>2.2 then stopTilt(0.4) return end
     if tiltChar ~= char or not tiltTrack then
-        local anim = Instance.new("Animation")
-        anim.AnimationId = TILT_ID
-        local animator = hum:FindFirstChildOfClass("Animator") or hum
-        local ok, track = pcall(function() return animator:LoadAnimation(anim) end)
-        anim:Destroy()
-        if not ok or not track then return end
-        track.Priority = Enum.AnimationPriority.Action4
-        track.Looped = true
-        tiltTrack, tiltChar, tiltStart, tiltIn = track, char, os.clock(), false
-        ownTracks[track] = true
+        if tiltState and tiltState.loading then return end
+        stopTilt()
+        local st={char=char,tracks={},at=os.clock(),loading=true}
+        tiltState=st
+        local ok,track=pcall(function()
+            local animator=Hub.newHeadSource(char,st)
+            if not animator then return end
+            st.asset=Instance.new("Animation")
+            st.asset.AnimationId=TILT_ID
+            return animator:LoadAnimation(st.asset)
+        end)
+        if tiltState~=st then
+            if ok and track then track:Destroy() end
+            return
+        end
+        if not ok or not track then stopTilt() return end
+        st.loading=false
+        st.tracks[1]=track
+        track.Priority=Enum.AnimationPriority.Action4
+        track.Looped=true
+        tiltTrack,tiltChar,tiltStart,tiltIn=track,char,os.clock(),false
+        ownTracks[track]=true
     end
     if not tiltIn or not tiltTrack.IsPlaying then
-        tiltTrack:Play(TILT_FADE, 8, tiltEnabled and EM.EmoteMult() or 1)
+        tiltTrack:Play(TILT_FADE, 1, tiltEnabled and EM.EmoteMult() or 1)
         tiltIn, tiltStart = true, os.clock()
     elseif tiltTrack.Speed ~= 0 then
         if tiltTrack.TimePosition >= TILT_FADE then
@@ -32582,17 +32700,90 @@ local active, states = {}, {} -- active[item] = đang chọn | states[item] = tr
 Hub.autoRun={name="Speed Run",id=252557606,speed=0.6,move=true}
 local typingDone = false
 
+-- The V17 assets contain full-body keys. Sample the source on a local
+-- three-part rig so the live Animator never receives a shoulder or tool key.
+-- Only the neck rotation is applied, after the game's animation pass.
+function Hub.newHeadSource(char,st)
+    local torso=char:FindFirstChild("Torso")
+    local root=char:FindFirstChild("HumanoidRootPart")
+    local head=char:FindFirstChild("Head")
+    local neck=torso and torso:FindFirstChild("Neck")
+    local base=root and root:FindFirstChild("RootJoint")
+    if not head or not base or not neck or not neck:IsA("Motor6D") or neck.Part0~=torso or neck.Part1~=head then return end
+    local model=Instance.new("Model")
+    st.source=model
+    model.Name="ROC_HeadSample"
+    local function part(original,anchor)
+        local p=Instance.new("Part")
+        p.Name=original.Name
+        p.Size=original.Size
+        p.CFrame=original.CFrame
+        p.Transparency=1
+        p.CastShadow=false
+        p.CanCollide=false
+        p.CanTouch=false
+        p.CanQuery=false
+        p.Anchored=anchor
+        p.Massless=not anchor
+        p.Parent=model
+        return p
+    end
+    local function joint(original,p0,p1)
+        local j=Instance.new("Motor6D")
+        j.Name=original.Name
+        j.C0,j.C1=original.C0,original.C1
+        j.Part0,j.Part1=p0,p1
+        j.Parent=p0
+        return j
+    end
+    local a,b,c=part(root,true),part(torso,false),part(head,false)
+    model.PrimaryPart=a
+    joint(base,a,b)
+    st.anchor,st.liveRoot=a,root
+    st.sample=joint(neck,b,c)
+    st.neck=neck
+    local controller=Instance.new("AnimationController")
+    controller.Parent=model
+    local animator=Instance.new("Animator")
+    animator.Parent=controller
+    model.Parent=Workspace
+    return animator
+end
+function Hub.releaseNeck(st)
+    local joint=st.neck
+    if joint and st.written and joint.Parent and joint.Transform==st.written then
+        joint.Transform=st.before
+    end
+    st.written,st.before=nil,nil
+end
+function Hub.applyHead(st,blend)
+    if st.disposed or st.preparing or not st.sample or not st.neck or not st.neck.Parent
+        or not st.tracks[1].IsPlaying then return end
+    -- Restore first even on clients that skip an animation evaluation.
+    Hub.releaseNeck(st)
+    if (st.anchor.Position-st.liveRoot.Position).Magnitude>24 then
+        st.anchor.CFrame=st.liveRoot.CFrame
+    end
+    local joint=st.neck
+    st.before=joint.Transform
+    local rotation=blend or st.sample.Transform.Rotation
+    local amount=math.clamp((os.clock()-st.at)/.08,0,1)
+    joint.Transform=st.before:Lerp(CFrame.new(st.before.Position)*rotation,amount)
+    st.written=joint.Transform
+end
 local function stopState(item)
-    local st = states[item]
+    local st=states[item]
     if not st then return end
-    states[item] = nil
+    states[item]=nil
     st.disposed=true
     if st.loopConn then st.loopConn:Disconnect() end
-    if st.endConn then st.endConn:Disconnect() end
-    for _, t in ipairs(st.tracks) do
-        pcall(function() t:Stop(0.1) end)
-        task.delay(0.15,function() pcall(function() t:Destroy() end) end)
+    if st.source then Hub.releaseNeck(st) end
+    for _,track in ipairs(st.tracks) do
+        pcall(function() track:Stop((st.source or item.sequence) and 0 or .1) end)
+        task.delay(.15,function() pcall(function() track:Destroy() end) end)
     end
+    if st.source then st.source:Destroy() end
+    for _,asset in ipairs(st.assets or {}) do asset:Destroy() end
 end
 
 local function stopBodyEmote() -- tạm dừng tất cả (vẫn giữ lựa chọn)
@@ -32683,73 +32874,70 @@ function Hub.holdEnd(st, track, wrapped)
     end
 end
 
--- A sequential emote has one owner, but independent playback clocks.
--- LoadAnimation can refresh Looped when the asset finishes loading.
+-- A single playback clock controls both clips. A Stopped event can be
+-- delivered before the final pose, after a replay, or not at all. It is
+-- never allowed to advance or cancel the other half of Worship.
 function Hub.sequenceStep(item,st,index)
     if st.disposed or st.finished or index~=(st.phase or 0)+1 then return end
-    if st.endConn then st.endConn:Disconnect() st.endConn=nil end
     local track=st.tracks[index]
     if not track then st.finished=true return end
-    st.phase,st.at,st.furthest=index,os.clock(),0
-    st.advancedAt=st.at
-    track.Looped=false
+    local prior=st.tracks[index-1]
+    st.phase,st.playhead,st.lastFrame,st.endAt=index,0,os.clock(),nil
     track.Priority=Enum.AnimationPriority.Action4
-    st.endConn=track.Stopped:Connect(function()
-        if not st.disposed and st.phase==index then Hub.sequenceStep(item,st,index+1) end
-    end)
-    track:Play(index==1 and 0.06 or 0,1,(item.layers[index].speed or 1)*(item.mult or 1))
-    if track.IsPlaying and (track.TimePosition or 0)>0 then track.TimePosition=0 end
+    track.Looped=false
+    local speed=math.min((item.layers[index].speed or 1)*(item.mult or 1),track.Length/.16)
+    track:Play(index==1 and .045 or 0,1,speed)
+    track.TimePosition=0
+    -- Activate Down *before* releasing Up. The handover never exposes an
+    -- idle frame and the old Action4 track cannot dilute the new motion.
+    if prior and prior.IsPlaying then prior:Stop(.01) end
     if states[item]==st then refreshEmoteButtons() end
 end
 function Hub.tickSequence(item,st)
     if st.disposed or st.finished or st.preparing then return end
-    local phase=st.phase
-    local track=st.tracks[phase]
-    local t=track.TimePosition
-    local age=os.clock()-st.at
-    local speed=math.abs((item.layers[phase].speed or 1)*(item.mult or 1))
-    local wrap=st.furthest>track.Length*.55 and t+0.01<st.furthest
-    if t>st.furthest then st.advancedAt=os.clock() end
+    local i,now=st.phase,os.clock()
+    local track=st.tracks[i]
+    local length=track.Length
+    if length<=0 then
+        if now-st.lastFrame>2 then st.finished=true item.loadError=i end
+        return
+    end
+    if st.endAt and now>=st.endAt then
+        Hub.sequenceStep(item,st,i+1)
+        return
+    end
+    -- Limit how much one dropped frame can consume. Tiny clips still get
+    -- several rendered samples and a visible turnaround at high speeds.
+    local dt=math.clamp(now-st.lastFrame,0,.10)
+    st.lastFrame=now
+    local speed=math.min((item.layers[i].speed or 1)*(item.mult or 1),length/.16)
+    local last=length-math.min(.002,length*.01)
+    st.playhead=math.min(last,st.playhead+math.min(dt*speed,length*.24))
+    if st.playhead>=last then
+        st.endAt=st.endAt or now+(i==1 and .055 or .035)
+        speed=0
+    elseif last-st.playhead<=speed/30 then
+        -- Step through the last few samples ourselves instead of letting
+        -- the native track disappear before the next render callback.
+        speed=0
+    end
     if track.Looped then track.Looped=false end
-    if wrap or not track.IsPlaying and age>0.09 or t>=track.Length-.001
-        or os.clock()-st.advancedAt>math.max(.4,(track.Length-st.furthest)/speed+.12) then
-        -- Retire the old track before starting the next, even if the
-        -- engine lost Stopped, or a looping asset wrapped across a frame.
-        if st.endConn then st.endConn:Disconnect() st.endConn=nil end
-        if track.IsPlaying then track:Stop(0) end
-        Hub.sequenceStep(item,st,phase+1)
-    elseif track.IsPlaying then
-        st.furthest=math.max(st.furthest,t)
-        if math.abs(track.Speed-speed)>.001 then track:AdjustSpeed(speed) end
-    end
-end
--- A neutral arm pose must stay at the same keyframe through head loops.
--- Repair only a dropped or displaced mask, never restart the head for it.
-function Hub.holdMasks(item,st)
-    if st.disposed or st.preparing then return end
-    local recovered=false
-    for i=2,#st.tracks do
-        local tr,layer=st.tracks[i],item.layers[i]
-        if not tr.IsPlaying then
-            if os.clock()<(st.maskRetry or 0) then continue end
-            recovered=true
-            tr.Priority=layer.prio
-            tr.Looped=true
-            tr:Play(0,1,0)
-            tr.TimePosition=layer.time
-        else
-            if tr.Speed~=0 then tr:AdjustSpeed(0) end
-            if math.abs(tr.TimePosition-layer.time)>.002 then tr.TimePosition=layer.time end
-            if tr.WeightTarget<.999 then tr:AdjustWeight(1,0) end
+    if not track.IsPlaying then
+        track:Play(0,1,speed)
+        track.TimePosition=st.playhead
+    else
+        if track.Speed~=speed then track:AdjustSpeed(speed) end
+        if speed==0 or math.abs(track.TimePosition-st.playhead)>math.min(.025,length*.06) then
+            track.TimePosition=st.playhead
         end
+        if track.WeightTarget<.999 then track:AdjustWeight(1,0) end
     end
-    if recovered then st.maskRetry=os.clock()+.12 end
 end
 function Hub.beginPrepared(item,st)
-    if st.disposed or not st.preparing then return end
+    if st.disposed or not st.preparing or st.loading then return end
     for i,track in ipairs(st.tracks) do
-        if track.Length<=(item.layers[i].time or 0) then
-            if os.clock()-st.at>=8 then st.finished=true end
+        if track.Length<=0 then
+            if os.clock()-st.at>=8 then st.finished=true item.loadError=i end
             return
         end
     end
@@ -32757,31 +32945,35 @@ function Hub.beginPrepared(item,st)
     if item.sequence then
         Hub.sequenceStep(item,st,1)
     else
-        -- Install static poses before moving the head. They stay at speed
-        -- zero even when the global speed changes.
-        for i=2,#st.tracks do
-            local track=st.tracks[i]
-            track.Priority=item.layers[i].prio
-            track.Looped=true
-            track:Play(0,1,0)
-            track.TimePosition=item.layers[i].time
-        end
-        st.tracks[1]:Play(0.1,1,item.speed*(item.mult or 1))
+        st.tracks[1]:Play(0,1,item.speed*(item.mult or 1))
     end
 end
 local function startState(item, char, hum)
     if item.head and hum.RigType~=Enum.HumanoidRigType.R6 then return nil end
-    local animator = hum:FindFirstChildOfClass("Animator") or hum
-    local st = { char = char, tracks = {}, pending = {}, at = os.clock(), running = false,
-        preparing=item.head or item.sequence }
+    local animator=hum:FindFirstChildOfClass("Animator") or hum
+    local st={char=char,tracks={},assets={},pending={},at=os.clock(),running=false,
+        preparing=item.head or item.sequence,loading=true}
+    item.loadError=nil
     states[item]=st
+    if item.head then
+        local ok,source=pcall(Hub.newHeadSource,char,st)
+        if not ok or not source then
+            item.loadError=1
+            stopState(item)
+            return nil
+        end
+        animator=source
+    end
     for i, layer in ipairs(item.layers or { item }) do
         local anim = Instance.new("Animation")
         anim.AnimationId = "rbxassetid://" .. layer.id
+        st.assets[i]=anim
         local ok, track = pcall(function() return animator:LoadAnimation(anim) end)
-        anim:Destroy()
-        if not ok or not track then stopState(item) return nil end
-        if st.disposed then track:Destroy() return nil end
+        if st.disposed then
+            if ok and track then track:Destroy() end
+            return nil
+        end
+        if not ok or not track then item.loadError=i stopState(item) return nil end
         st.tracks[i]=track
         track.Priority = layer.prio or item.prio or (item.pname and Enum.AnimationPriority[item.pname]) or Enum.AnimationPriority.Action
         track.Looped = not item.once
@@ -32796,6 +32988,7 @@ local function startState(item, char, hum)
             if layer.time and not layer.loop then st.pending[#st.pending + 1] = { track = track, time = layer.time } end
         end
     end
+    st.loading=false
     if st.preparing then Hub.beginPrepared(item,st) end
     return st
 end
@@ -32851,6 +33044,8 @@ local function updateEmotes(char, hum, crawling)
                     active[item] = nil
                     refreshEmoteButtons()
                 end
+            elseif st.loading then
+                continue
             elseif st.finished then
                 stopState(item)
                 active[item]=nil
@@ -32860,7 +33055,7 @@ local function updateEmotes(char, hum, crawling)
             elseif item.sequence then
                 Hub.tickSequence(item,st)
             else
-                if item.head then Hub.holdMasks(item,st) end
+
                 for i = #st.pending, 1, -1 do
                     local p = st.pending[i]
                     if p.track.Length > 0 then
@@ -33322,17 +33517,10 @@ local function A(name, id, speed, extra)
 end
 local function L(name, layers) return { name = name, layers = layers } end
 
--- V17 head clips use the source's neutral R6 body pose. Stretch locks
--- the arms alone. Both Robot clips intentionally retain their body motion.
-local function H(name,id,mask,speed,freeze)
+-- Each V17 source drives only the sampled R6 neck, in every role.
+local function H(name,id,speed,freeze)
     local item=A("Head "..name,id,speed,{head=true,freezeEnd=freeze})
     item.layers={{id=id,speed=item.speed}}
-    if mask=="arms" then
-        item.layers[2]={id=126741747,time=2.15,prio=Enum.AnimationPriority.Action4}
-    elseif mask~="free" then
-        item.layers[2]={id=289338750,time=0,prio=Enum.AnimationPriority.Action2}
-        item.layers[3]={id=101862746,time=0,prio=Enum.AnimationPriority.Action3}
-    end
     return item
 end
 
@@ -33348,11 +33536,11 @@ local GROUPS = {
     { name = "Head Replies",
         H("Nod",45036843), H("Nope",218504594), H("Shake L",101004654), H("Bob",248263260), H("Wobble",105211514) },
     { name = "Head Poses",
-        H("Freeze",93693205), H("Stretch",85721204,"arms"), H("Look Up",120735709), H("Tilt Up",233322916), H("90 Up",182749109) },
+        H("Freeze",93693205), H("Stretch",85721204), H("Look Up",120735709), H("Tilt Up",233322916), H("90 Up",182749109) },
     { name = "Head Talk",
         H("Oh No",216937924), H("Yap",95389971), H("Search",95415492), H("Taunt",94332152), H("Jolt",162250536) },
     { name = "Head Style",
-        H("Groove",160934142), H("Vibe",132546884), H("Robot 1",466755434,"free",1,true), H("Robot 2",466761832,"free",0.8),
+        H("Groove",160934142), H("Vibe",132546884), H("Robot 1",466755434,1,true), H("Robot 2",466761832,0.8),
         L("Head Scratch",{{id=243592320,w=0.55},{id=272761516,w=0.85}}) },
     { name = "Motion",
         A("Coast", 348519760, 1), A("Helicopter", 235542946, 1), A("Rest", 75416338, 1), A("Crawl", 182749109, 1), A("Bee Buzz", 90814669, 1, { once = true }) },
@@ -33478,7 +33666,10 @@ refreshEmoteButtons = function()
         if item then
             local st=states[item]
             local part=item.sequence and st and st.phase
-            b.Text = i .. ". " .. item.name .. (part and (" "..part.."/"..#item.layers) or "")
+            local tag=part and (" "..part.."/"..#item.layers)
+                or item.loadError and (" !"..item.loadError)
+                or st and st.preparing and " ..." or ""
+            b.Text = i .. ". " .. item.name .. tag
             b.TextColor3 = isOn(item) and GREEN or TXT
         end
     end
@@ -33495,6 +33686,7 @@ local function press(i)
     local item = i == 0 and { kind = "spider" } or GROUPS[groupIndex][i]
     if not item then return end
     if not isOn(item) and item.kind~="spider" then
+        item.loadError=nil
         if not Hub.multi then Hub.clear() end
         EM.EmoteLevel=1
         item.mult=1
@@ -33639,7 +33831,7 @@ function Hub.rate()
     for item, st in pairs(states) do
         for i, track in ipairs(st.tracks) do
             local layer = item.layers and item.layers[i] or item
-            if not st.preparing and (not item.sequence or st.phase==i) and not layer.time and not item.move and track.Speed ~= 0 then
+            if not st.preparing and not item.sequence and not layer.time and not item.move and track.Speed ~= 0 then
                 track:AdjustSpeed((layer.speed or 1)*(item.mult or 1))
             end
         end
@@ -33711,6 +33903,8 @@ local function update(dt)
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     if not hum or not hrp or hum.Health <= 0 then
+        if tiltState then stopTilt() end
+        if next(states) then stopBodyEmote() end
         detachSpiderman() resumeExternalEmotes()
         return
     end
@@ -33873,37 +34067,32 @@ local function update(dt)
     statusLbl.Text = normal.Y < -0.6 and "Đang bò trên TRẦN (Space = nhảy)" or "Trên TƯỜNG (Space = nhảy / chui lỗ gần đó)"
 end
 
--- Stabilise only the two R6 shoulders, after animation blending. No
--- writing C0/C1, no changes to the neck or to other players. Let the
--- Animator own the pose again as soon as the head selection goes away.
-function Hub.settleArms(item,st,char,hum)
-    if not item or not item.head or #item.layers<2 or not st or st.char~=char or st.disposed
-        or st.preparing or not st.tracks[1].IsPlaying or hum.Health<=0 or hum.Sit or hum.PlatformStand
-        or char:FindFirstChildOfClass("Tool") or isDowned(hum) then return end
-    local torso=char:FindFirstChild("Torso")
-    if not torso then return end
-    local alpha=math.clamp((os.clock()-st.at)/.10,0,1)
-    for _,name in ipairs({"Left Shoulder","Right Shoulder"}) do
-        local joint=torso:FindFirstChild(name)
-        if joint and joint:IsA("Motor6D") and joint.Part0==torso and joint.Part1 then
-            local rest=CFrame.identity
-            if alpha>=1 then joint.Transform=rest else joint.Transform=joint.Transform:Lerp(rest,alpha) end
-        end
+-- Restore the original animator input before the next blend. Do not
+-- write C0, C1, either shoulder, a Tool grip, or HumanoidRootPart.
+table.insert(connections,RunService.PreAnimation:Connect(function()
+    if tiltState then Hub.releaseNeck(tiltState) end
+    for item,st in pairs(states) do
+        if item.head then Hub.releaseNeck(st) end
     end
-end
+end))
 table.insert(connections,RunService.PreSimulation:Connect(function()
-    if not guiAlive or isAttached or isResetting or not next(states) or EM.TH.On then return end
-    local item
-    for current in pairs(states) do
-        if current~=Hub.autoRun then
-            if item or not current.head then return end
-            item=current
+    if not guiAlive or isAttached or isResetting then return end
+    local primary,rotation,count=nil,nil,0
+    if tiltState and tiltState.char==lp.Character and tiltIn and tiltTrack and tiltTrack.IsPlaying then
+        primary,rotation,count=tiltState,tiltState.sample.Transform.Rotation,1
+    end
+    for item,st in pairs(states) do
+        if item.head and st.char==lp.Character and not st.loading and not st.preparing and st.tracks[1].IsPlaying then
+            local pose=st.sample.Transform.Rotation
+            count+=1
+            rotation=rotation and rotation:Lerp(pose,1/count) or pose
+            primary=primary or st
         end
     end
-    if not item then return end
-    local char=lp.Character
-    local h=char and char:FindFirstChildOfClass("Humanoid")
-    if h then Hub.settleArms(item,states[item],char,h) end
+    if primary then
+        local h=primary.char:FindFirstChildOfClass("Humanoid")
+        if h and h.Health>0 and not isDowned(h) then Hub.applyHead(primary,rotation) end
+    end
 end))
 
 RunService:BindToRenderStep(STEP_NAME, Enum.RenderPriority.Camera.Value - 1, update)

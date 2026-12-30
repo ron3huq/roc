@@ -457,14 +457,7 @@ do
                 assert(not heads[entry.id] and (index==1 or index>=5 and index<=8))
                 heads[entry.id]=entry
                 assert(entry.layers[1].id==entry.id and entry.speed==(entry.id==466761832 and 0.8 or 1))
-                if entry.id==85721204 then
-                    assert(#entry.layers==2 and entry.layers[2].id==126741747 and entry.layers[2].time==2.15)
-                elseif entry.id==466755434 or entry.id==466761832 then
-                    assert(#entry.layers==1)
-                else
-                    assert(#entry.layers==3 and entry.layers[2].id==289338750 and entry.layers[3].id==101862746)
-                    assert(entry.layers[2].time==0 and entry.layers[3].time==0)
-                end
+                assert(#entry.layers==1,"no live body mask on Head")
             end
         end
     end
@@ -486,42 +479,13 @@ do
     local worship=Hub.groups[12][4]
     assert(worship.name=="Worship" and worship.once and worship.sequence)
     assert(worship.layers[1].id==56146409 and worship.layers[2].id==56153856)
-    local plays={}
-    local function track(id)
-        local stopped={}
-        function stopped:Connect(cb)
-            self.fire=cb
-            return {Disconnect=function() self.fire=nil end}
-        end
-        return {Length=3,Stopped=stopped,Play=function(self,fade,w,speed)
-            table.insert(plays,{id,speed})
-            self.IsPlaying=true
-        end}
-    end
-    local first,last=track(1),track(2)
-    local st={tracks={first,last},preparing=true,at=os.clock()}
-    last.Length=0
+    local st={tracks={{Length=1},{Length=0}},preparing=true,at=os.clock()}
     Hub.beginPrepared(worship,st)
-    assert(st.preparing and #plays==0)
-    last.Length=3
-    Hub.beginPrepared(worship,st)
-    assert(#plays==1 and plays[1][1]==1)
-    local endFirst=first.Stopped.fire
-    worship.mult=8
-    endFirst()
-    endFirst()
-    assert(#plays==2 and plays[2][1]==2 and plays[2][2]==8)
-    last.Stopped.fire()
-    assert(st.finished and not st.endConn)
-    worship.mult=1
-    st={tracks={first,last},preparing=true,at=os.clock()}
-    Hub.beginPrepared(worship,st)
+    assert(st.preparing and not st.phase,"wait for both assets")
     st.disposed=true
-    first.Stopped.fire()
-    assert(#plays==3 and plays[3][1]==1,"late Worship after manual stop")
-    local arms=track(2)
-    Hub.beginPrepared(Hub.groups[6][2],{tracks={track(1),arms},preparing=true,at=os.clock()})
-    assert(plays[4][1]==2 and plays[4][2]==0 and arms.TimePosition==2.15 and plays[5][1]==1)
+    st.tracks[2].Length=1
+    Hub.beginPrepared(worship,st)
+    assert(not st.phase,"cancelled while loading")
     local tr={Length=0,TimePosition=0,Speed=1,IsPlaying=true,AdjustSpeed=function(t,n)t.Speed=n end}
     local state={}
     Hub.holdEnd(state,tr,false)
@@ -535,7 +499,7 @@ do
     assert(not state.frozen)
     Hub.holdEnd(state,tr,true)
     assert(state.frozen and tr.Speed==0 and tr.TimePosition>1.98)
-    print("21 five-slot tabs, all 22 V17 head clips, Worship transition/cancel, Head Scratch and end poses ok")
+    print("21 five-slot tabs, all 22 V17 head clips, Worship preparation/cancel, Head Scratch and end poses ok")
 end
 print("tabs spider ok")
 key("Zero") assert(Follow.AutoFarm and AH.Active and AR.Active)
@@ -831,9 +795,9 @@ do
     FH.True=function(t,f)return down and t==p and f==FH.RAG end
     a.Position=vec(0,0,0)
     print("follow dispatch ok")
-    -- H must release both inputs without moving the root. All server calls are mocks.
+    -- H uses the existing offered action. A pod by itself is not authority.
     do
-    local oldMap,oldPods,oldInfo=GetCurrentMap,AR.Pods,AR.PodInfo
+    local oldMap,oldPods,oldInfo,oldSelected=GetCurrentMap,AR.Pods,AR.PodInfo,FH.SelectedTrigger
     local oldSpawn,oldWait,oldLookup=task.spawn,task.wait,RepStore.FindFirstChild
     local rootPos=a.Position
     local trigger=node({Name="PodTrigger",Position=vec(40,0,0)})
@@ -843,6 +807,7 @@ do
     GetCurrentMap=function()return map end
     AR.Pods=function()return {} end
     AR.PodInfo=function(tr)if tr==trigger then return pod end end
+    FH.SelectedTrigger=function(tr)return tr==trigger end
     RepStore.FindFirstChild=function(self,name)
         if name=="RemoteEvent" then
             return {FireServer=function(_,_,input,value) table.insert(calls,input..tostring(value)) end}
@@ -852,7 +817,8 @@ do
     task.wait=function() pod=nil end
     TriggerAutoHelpSilent()
     assert(not Hub.helpBusy and a.Position==rootPos)
-    assert(table.concat(calls,",")=="Triggertrue,Actiontrue,Actionfalse,Triggerfalse")
+    assert(table.concat(calls,",")=="Actiontrue,Actionfalse",table.concat(calls,","))
+    FH.SelectedTrigger=oldSelected
     GetCurrentMap,AR.Pods,AR.PodInfo=oldMap,oldPods,oldInfo
     task.spawn,task.wait,RepStore.FindFirstChild=oldSpawn,oldWait,oldLookup
     print("nested pod and help release ok")

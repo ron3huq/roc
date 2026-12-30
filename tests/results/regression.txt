@@ -1,11 +1,11 @@
-Compiled 33 KLOC into 1271 KB bytecode (read 0.02s, parse 0.06s, compile 0.19s)
+Compiled 34 KLOC into 1276 KB bytecode (read 0.00s, parse 0.08s, compile 0.13s)
 command addressee, deduplication and cancellation ok
 group context, session isolation, addressing and late followups ok
 watchdog, stale transport result, automatic recovery and slow delivery ok
 three messages, interruption and 2-4 second gaps ok
 chat ok
 100 command samples and negative cases ok
-21 five-slot tabs, all 22 V17 head clips, Worship transition/cancel, Head Scratch and end poses ok
+21 five-slot tabs, all 22 V17 head clips, Worship preparation/cancel, Head Scratch and end poses ok
 tabs spider ok
 Y Beast once per round, blocked input, map and role changes, no locker, preserved exit order ok
 native lobby emotes, cooldown and movement suppression ok
@@ -52,7 +52,7 @@ offline replay parser, positions, geometry, timeline and truncated final line ok
 12 simulated hours, 144 matches, 259206 individual observations, ring wrap, pause and reload ok
 EXIT	28	28	reverse	0	steps	6869
 ADDRESS	16	16	falseDirect	0
-TRANSITIONS	1500	cpu ms	16.9	ring	64
+TRANSITIONS	1500	cpu ms	20.1	ring	64
 door chain ok
 normal doors 7 modes ok
 full computer rejected, occupied closest slot skipped
@@ -105,24 +105,28 @@ POCKET	32	32	0.48
 TURNS	32	32	0
 SUPPORT	7
 PATROL	6
-WORSHIP	20	MASKS	20
 EXTENDED 3.5 PURSUIT	1	40	40	6.59	0	0	0
 EXTENDED 2 PURSUIT	1	20	30	5.70	0	0	0
 EXTENDED 1.8 PURSUIT	1	20	30	5.02	0	0	0
 EXTENDED 1.5 PURSUIT	1	20	30	4.59	0	0	0
 EXTENDED total 100 130
+WORSHIP	96
+NECK	69
+RENDER OK
+HELP	22
+SERVER OK
 v5
-SEGMENT	0	4100	4100	rays	16400	us/call p50	16.13	p95	31.74
-SEGMENT	-9	0	4100	rays	4100	us/call p50	6.06	p95	19.31
-SEGMENT	9	4100	4100	rays	16400	us/call p50	18.66	p95	34.19
+SEGMENT	0	4100	4100	rays	16400	us/call p50	13.4	p95	34.04
+SEGMENT	-9	0	4100	rays	4100	us/call p50	5.42	p95	18.23
+SEGMENT	9	4100	4100	rays	16400	us/call p50	11.66	p95	22.66
 situations 30 / 30 decisions 30 labels 16 macro-F1 1.0
 bounded 1000 64 32 (158592, 160743)
 bounded 2000 64 32 (270532, 275560)
 bounded 3000 64 32 (270784, 275924)
-Generated (delivery unconfirmed) 0.04s | qwen2.5:3b | 1
+Generated (delivery unconfirmed) 0.03s | qwen2.5:3b | 1
 boba
 Luau -> HTTP -> stub -> Luau / wrong scope and role switches rejected
-Generated (delivery unconfirmed) 0.02s | qwen2.5:3b | 1
+Generated (delivery unconfirmed) 0.05s | qwen2.5:3b | 1
 yeah this one
 Luau -> HTTP -> stub -> Luau / wrong scope and role switches rejected
 ................Chat 0.00s | idle | 1
@@ -140,6 +144,6 @@ Generated (delivery unconfirmed) 0.00s | qwen2.5:3b | 1 | compact
 .......Generated (delivery unconfirmed) 0.00s | identity | 1
 .........
 ----------------------------------------------------------------------
-Ran 118 tests in 2.435s
+Ran 118 tests in 2.410s
 
 OK

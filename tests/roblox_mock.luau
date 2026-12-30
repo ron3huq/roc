@@ -30,3 +30,8 @@ CFrame=node() UDim2=node() UDim=node() Color3=node() BrickColor=node() TweenInfo
 task={spawn=none,defer=none,delay=none,wait=error} warn=print
 methods.GetPropertyChangedSignal=function()return node()end
 UDim2.new=function()return node({X=node(),Y=node()})end
+
+-- Retain render bindings so tests can drive the actual emote lifecycle.
+local renderBindings={}
+game.RunService.BindToRenderStep=function(_,name,_,fn) renderBindings[name]=fn end
+game.RunService.UnbindFromRenderStep=function(_,name) renderBindings[name]=nil end
