@@ -29,7 +29,7 @@ HOLDOUT={
 
 
 def train():
-    prefixes=["","yo ","wait ","nah ","tango ","bro ","ok ",""]
+    prefixes=["","yo ","wait ","nah ","hey ","bro ","ok ",""]
     suffixes=["","",""," tho"," lol"," fr"," rn","?"]
     samples=[(p+stem+s,key) for key,group in STEMS.items() for stem in group.split('|') for p,s in zip(prefixes,suffixes)]
     rows=sorted(set(samples))

@@ -191,8 +191,13 @@ do
             called+=1
             return {StatusCode=200,Body="test"}
         end
-        HttpService.JSONEncode=function(_,body) assert(body.role=="lobby") return "test" end
-        HttpService.JSONDecode=function() return {protocol=2,lines={"sure","what map?","airport?"}} end
+        local wire
+        HttpService.JSONEncode=function(_,body) assert(body.role=="lobby") wire=body return "test" end
+        local function response(lines)
+            return {protocol=2,turn=wire.turn,target=wire.player,selfUserId=wire.selfUserId,
+                sessionId=wire.sessionId,channel=wire.channel,roundId=wire.roundId,messageId=wire.messageId,lines=lines}
+        end
+        HttpService.JSONDecode=function() return response({"sure","what map?","airport?"}) end
         task.delay=function(t,fn) if t<1 then fn() end end
         CB.DirectDeliver=function(item,line,_,guard)
             assert(guard() and line=="sure" and item.extra=="what map?" and item.third=="airport?")
@@ -206,7 +211,7 @@ do
         CB.tryLocal(item)
         assert(called==2 and delivered==1 and CB.llmState=="LLM?" and not CB.localChat.busy)
         CB.localChat.retry=0
-        HttpService.JSONDecode=function() return {protocol=2,lines={"RUN"}} end
+        HttpService.JSONDecode=function() return response({"RUN"}) end
         local queue={}
         task.delay=function(t,f)if t<1 then table.insert(queue,f) end end
         for _,message in ipairs({"hey","BEHIND YOU RUN"}) do
@@ -684,7 +689,7 @@ do
     local actualTrue=FH.True
     FH.InMatchPlayer=yes
     FH.True=function(t,f)return down and t==p and f==FH.RAG end
-    FH.Stat=none
+    FH.Stat=function(_,flag)if flag==FH.BEASTN then return {Value=false} end end
     FH.RefreshFilter=none
     FH.ExitOpen=function()return false end
     FH.ApproachClear=function()return not blocked end
@@ -1823,6 +1828,7 @@ do
                 local originalPos,wasMatch=b.Position,match
                 local calls,away=0,0
                 ExitDoors,door.IsA,match,opened={door},yes,true,false
+                FH.Stat=function(_,flag) if flag==FH.BEASTN then return {Value=false} end end
                 b.Position=vec(14,0,0)
                 AH.PodsPending=none
                 FH.ExitArea=function()return state.center end
@@ -2298,17 +2304,15 @@ do
         chat(p,"you sold")
         assert(#pending==0)
         chat(other,"i was hacking the last pc")
-        assert(#pending==1)
+        assert(#pending==0 and CB.dispute)
         chat(p,"all good")
         local before=#spoken
-        pending[1]()
         assert(#spoken==before and not CB.dispute)
         chat(p,"you left me")
         chat(other,"i was on the last pc")
-        pending[2]()
-        assert(#spoken==before+1 and CB.dispute.spoke)
+        assert(#spoken==before and CB.dispute and not CB.dispute.spoke)
         chat(p,"ur selfish")
-        assert(#pending==2)
+        assert(#pending==0)
         chat(p,"tango who's right?")
         assert(spoken[#spoken][1]:find("right"))
         chat(other,"my bad")
@@ -2317,7 +2321,7 @@ do
         chat(p,"my friend called me trash")
         chat(other,"i tried")
         assert(not CB.dispute)
-        print("two-speaker argument, callback, apology, one reaction, no quoted insults ok")
+        print("two-speaker argument, invitation only, apology, one reaction, no quoted insults ok")
         CB.tryLocal=llm
         task.delay,CB.History,CB.lastDisputeAt=oldDelay,hist,oldTime
         GetCurrentMap,FH.MatchOn,Follow.Target,Follow.AutoFarm,FH.ActiveSurvivor=getMap,oldMatch,oldTarget,oldFarm,oldNear

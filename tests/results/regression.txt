@@ -1,0 +1,92 @@
+Compiled 33 KLOC into 1227 KB bytecode (read 0.00s, parse 0.02s, compile 0.05s)
+command addressee, deduplication and cancellation ok
+group context, session isolation, addressing and late followups ok
+watchdog, stale transport result, automatic recovery and slow delivery ok
+three messages, interruption and 2-4 second gaps ok
+chat ok
+100 command samples and negative cases ok
+21 five-slot tabs, all 22 V17 head clips, Worship transition/cancel, Head Scratch and end poses ok
+tabs spider ok
+Y Beast once per round, blocked input, map and role changes, no locker, preserved exit order ok
+native lobby emotes, cooldown and movement suppression ok
+LostHammer role, origin, reentry and cleanup ok
+lead bounds, wall, ledge, turn, stair and Follow hysteresis ok
+follow dispatch ok
+nested pod and help release ok
+follow arrival, ownership and replies ok
+PC advancing clock, skill pause, first input pulse, teammate, signal loss and cancellation ok
+PC selected side, shared progress, refused input and own typing ok
+Beast last visible point, floor, obstacles, landing, carry and Runner ok
+Beast 1000 narrow L turns without reversing, cutting through walls or stalling ok
+patrol momentum, blocked hall and alternate side of visited PC ok
+Beast 80 continuous pursuit ticks, obstacle, invisible stop, alternate lane and expiry ok
+moving leader pace, approach speed, rotated keyboard inset and solid desk ok
+long pursuit, lost rope, recovery, occupied pod and target departure ok
+low torso, external rope, pod selection, early slot sync, E up and mobile jump restore ok
+confirmed rope, empty pod selection and interaction release ok
+chat -> moving target on another floor -> swing -> release ok
+1176 exit approach combinations ok
+real movement lease and input ownership with dropped key-down ok
+early Escaped flag ignored, continued through open gate to physical teleport ok
+overlapping gate panel, blocked crossing, reset, focus and AutoFollow handoff ok
+moving exit approach, blocked edge, drift and confirmed time-only hold ok
+closed gate -> second lever -> verified crossing ok
+exit stale, wrong lever, time-only, 99%, retry, interruption, despawn and cleanup ok
+pod calls, distance, promises, closing in, PC progress, low hp, send guards and cooldown ok
+free Beast -> meet -> lead -> lost -> regroup -> switch completed PC -> wait -> arrival ok
+Q routing, Runner straight pursuit, manual input, jumps and cooldown ok
+rotated vent is a wall, adjacent hall, other floor, retreat and despawn ok
+free round, speaker ownership, spectator follow, nearest survivor, next target and reset ok
+two-speaker argument, invitation only, apology, one reaction, no quoted insults ok
+hammer stops on ragdoll ok
+follow farm ok
+troll and movement transitions ok
+unload ok
+recording disk failure, bounded buffer, 260 rotations, restore, write-only fallback ok
+2+2 rotation, missing map, target leave, Beast, observer, repeat ok
+AutoHop full, sparse, active match, join mid-lookup, flush-before-teleport, failure cooldown ok
+mid-round lobby, separate tracks, near end, hop limit, eliminated, escape idle and late Beast cancellation ok
+per-player paths, velocity, reversal, takeoff, landing, discontinuity, streaming gap and Beast frame ok
+log analysis, same-session continuity, ring wrap, separated roles, bad lines and sudden changes ok
+offline replay parser, positions, geometry, timeline and truncated final line ok
+12 simulated hours, 144 matches, 259206 individual observations, ring wrap, pause and reload ok
+EXIT	28	28	reverse	0	steps	6869
+ADDRESS	16	16	falseDirect	0
+TRANSITIONS	1500	cpu ms	12.4	ring	64
+door chain ok
+normal doors 7 modes ok
+full computer rejected, occupied closest slot skipped
+unknown and wrong role, quoted/conditional commands ok
+worker lifetime and stale contact ok
+opposing belts, elevators, crossflow and moving actor ok
+rejected aims never reissued by Follow, rescue or hunt
+
+v5
+SEGMENT	0	4100	4100	rays	16400	us/call p50	5.35	p95	8.24
+SEGMENT	-9	0	4100	rays	4100	us/call p50	1.82	p95	4.26
+SEGMENT	9	4100	4100	rays	16400	us/call p50	5.44	p95	7.81
+situations 30 / 30 decisions 30 labels 16 macro-F1 1.0
+bounded 1000 64 32 (158528, 160679)
+bounded 2000 64 32 (270356, 275496)
+bounded 3000 64 32 (270608, 275748)
+Chat 0.01s | qwen2.5:3b | 1
+boba
+Luau -> HTTP -> stub -> Luau / wrong scope and role switches rejected
+.............Chat 0.00s | idle | 1
+..............................................................ROC dialogue 5.1 | Warming up qwen3:4b
+Model qwen3:4b | thinking off
+ROC dialogue 5.1 | Warming up qwen3:4b
+Trying the other installed model
+ROC dialogue 5.1 | Warming up qwen2.5:3b
+Model qwen2.5:3b | thinking off
+...........Chat 0.00s | qwen2.5:3b | 1
+.........Ollama TimeoutError | retry enabled
+Ollama TimeoutError | retry enabled
+Switching to the smaller installed model
+Chat 0.00s | qwen2.5:3b | 1 | compact
+.......Chat 0.00s | identity | 1
+.....
+----------------------------------------------------------------------
+Ran 107 tests in 2.465s
+
+OK

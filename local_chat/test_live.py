@@ -11,7 +11,9 @@ import live
 
 
 def turn(text, uid="A", **kw):
-    return dict(text=text, player=uid, name=uid, session="studio", role="survivor", **kw)
+    return dict(text=text, player=uid, name=uid, session="studio",sessionId="studio",roundId="1",
+                channel="RBXGeneral",address="direct",selfUserId="555",selfUsername="Mira_7",
+                selfDisplayName="Mira",messageId="test",role="survivor", **kw)
 
 
 class DialogueTest(unittest.TestCase):
@@ -44,7 +46,8 @@ class DialogueTest(unittest.TestCase):
         self.assertIn("left door",str(self.seen[-1]))
         self.assertNotIn("wait for Sam",str(self.seen[-1]))
         self.assertNotIn("timing",str(self.seen[-1]))
-        self.reply(turn("why",uid="B",turn=8,lastSpeaker="A",lastTurn=5,lastCount=2),"about what?")
+        self.assertEqual(self.reply(turn("why",uid="B",turn=8,lastSpeaker="A",lastTurn=5,lastCount=2),"about what?"),["why what?"])
+        self.reply(turn("why did that happen",uid="B"),"about what?")
         self.assertNotIn("left door",str(self.seen[-1]))
         self.reply(turn("what",turn=9,heardTurn=5,heardCount=1),"over there")
         self.assertIn("wait for Sam",str(self.seen[-1]))
@@ -125,8 +128,8 @@ class DialogueTest(unittest.TestCase):
             self.assertTrue(live.emphasis(message,{},99,0),message)
         for message in ("help","WHAT","who won","SHUT UP","I NEED HELP WITH HOMEWORK","PC"):
             self.assertFalse(live.emphasis(message,{},99,0),message)
-        self.assertEqual(self.reply(turn("BEHIND YOU RUN",turn=2),"go now!"),["GO NOW"])
-        self.assertEqual(self.reply(turn("HELP ME",turn=3,heardTurn=2,heardCount=1),"ON MY WAY"),["on my way"])
+        self.assertEqual(self.reply(turn("BEHIND YOU RUN",turn=2),"go now!"),["TY"])
+        self.assertEqual(self.reply(turn("HELP ME",turn=3,heardTurn=2,heardCount=1),"WHICH POD?"),["which pod?"])
 
     def test_contextual_opinion(self):
         self.reply(turn("where is Hanoi?",turn=1),"Hanoi is in Vietnam")
@@ -160,8 +163,8 @@ class DialogueTest(unittest.TestCase):
 
     def test_nickname_grounding(self):
         for candidate in ("just a friend checking on you","Tango been playing since launch","Sam"):
-            self.assertEqual(self.reply(turn("who are u?"),candidate),[live.NICKNAME])
-        self.assertEqual(self.reply(turn("what's ur name?"),"i'm Tango"),["i'm Tango"])
+            self.assertEqual(self.reply(turn("who are u?"),candidate),["Mira"])
+        self.assertEqual(self.reply(turn("what's ur name?"),"i'm Tango"),["Mira"])
         self.assertEqual(self.reply(turn("who are u following?"),"Alex"),["alex"])
         self.assertEqual(self.reply(turn("are you a bot?"),"yeah i'm automated"),["yeah i'm automated"])
 
@@ -215,7 +218,7 @@ class DialogueTest(unittest.TestCase):
             thread.start()
             def send(n):
                 pkt=turn("still here?",turn=n)
-                req=Request(f'http://127.0.0.1:{live.PORT}/chat',json.dumps(pkt).encode(),{'Content-Type':'application/json'})
+                req=Request(f'http://127.0.0.1:{live.PORT}/chat',json.dumps(dict(pkt,player="1")).encode(),{'Content-Type':'application/json'})
                 with live.http.open(req,timeout=4) as res:
                     return json.load(res)
             try:
@@ -278,7 +281,7 @@ class DialogueTest(unittest.TestCase):
                 thread=threading.Thread(target=http.serve_forever,daemon=True)
                 thread.start()
                 def post(data):
-                    req=Request(f'http://127.0.0.1:{live.PORT}/chat',json.dumps(data).encode(),{'Content-Type':'application/json'})
+                    req=Request(f'http://127.0.0.1:{live.PORT}/chat',json.dumps(dict(data,player="1")).encode(),{'Content-Type':'application/json'})
                     with live.http.open(req,timeout=3) as res:
                         return json.load(res)
                 try:

@@ -1,0 +1,9 @@
+# intent	training utterances separated by |	validation	test
+greet	hi|hello everyone|yo|hey there|sup|chào bạn|hola|how are you	hello	hey everybody|yo what's up|chào
+thanks	ty|thanks|tysm|thanks a lot|thank you|appreciate it|cảm ơn|gracias	ty friend	thanks again|thank you both|cảm ơn nha
+apology	sorry|my bad|oops sorry|that was my fault|xin lỗi|i messed up	my bad guys	sorry about earlier|that was my bad|xin lỗi bạn
+warning	run|behind you|look out|beast coming|he's right there|watch out|chạy đi|coi chừng	look behind you	run now|watch out guys|beast right behind you
+tease	nice aim|you missed again|bro whiffed|too slow|skill issue|nice try|try harder	nice aim bro	you missed lol|too slow bro|nice try though
+frustration	i hate this|so annoying|again seriously|ugh|i keep lagging|my ping|lag spike|this sucks	ugh lag	my ping is awful|so annoying omg|i hate this map
+reason	why|how come|why tho|explain why|tại sao|sao vậy|why would you	but how come	why is that|explain why please|tại sao thế
+correct	i meant|no i mean|actually i like|wrong one|no not that|ý tôi là	no i meant	no i mean blue|i meant the green one|wrong one again

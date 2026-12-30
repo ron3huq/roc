@@ -1,4 +1,22 @@
-# Huấn luyện bộ chọn phản ứng
+# Phân loại hội thoại Live 5
+
+Dịch vụ Live 5 dùng ba tệp trong `local_chat/`. Chạy các lệnh sau tại thư mục gốc để dựng lại hai bộ phân loại được cập nhật. Bộ chủ đề `context.json` giữ nguyên từ Live 4. Xem thêm [báo cáo kiểm chứng](../LIVE5.md).
+
+```sh
+python3 -B training/fit_intent.py
+OPENBLAS_NUM_THREADS=1 python3 -B local_chat/train_turns.py
+python3 -B tests/policy_eval.py
+bash tests/run.sh
+python3 -B tests/package.py
+```
+
+Mỗi dòng `intent.tsv` có nhãn, tập huấn luyện, tập xác thực và tập kiểm thử, phân cột bằng tab. Các ví dụ trong từng cột phân cách bằng dấu `|`. Các mẫu do người phát triển soạn, không chứa log người chơi. `test_boundaries.py` kiểm tra các trường hợp trạng thái thay đổi. Các mẫu trong `tests/scenes.jsonl` chỉ dùng để kiểm thử.
+
+## Tài liệu bộ chọn cũ
+
+Phần dưới mô tả nhánh thử nghiệm cũ. Launcher Live 5 không nạp bộ chọn hay các trọng số này.
+
+### Huấn luyện bộ chọn phản ứng
 
 Bộ chọn chạy trước Qwen cho những câu ngắn, riêng lẻ, sau bước xử lý ngữ cảnh và dữ kiện. Nhãn đầu ra gồm 24 nhóm phản ứng và một nhóm còn lại. Ba nhóm mới gồm đánh hụt, tự nhận làm hỏng pha chơi và thoát sát nút. Mỗi nhóm có vài cách trả lời đã kiểm tra. Điểm dưới 0,93 hoặc không đạt kiểm tra ngữ nghĩa sẽ chuyển sang xử lý hội thoại thông thường. Điểm softmax không phải xác suất đã hiệu chuẩn.
 

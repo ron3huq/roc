@@ -1,0 +1,17 @@
+1760 training turns, 26 held out, 44 epochs
+              precision    recall  f1-score   support
+
+   challenge       1.00      1.00      1.00         3
+     clarify       1.00      1.00      1.00         3
+  correction       1.00      1.00      1.00         3
+     neutral       1.00      1.00      1.00         5
+      reason       1.00      1.00      1.00         3
+      recall       1.00      1.00      1.00         3
+       share       1.00      1.00      1.00         3
+       tease       1.00      1.00      1.00         3
+
+    accuracy                           1.00        26
+   macro avg       1.00      1.00      1.00        26
+weighted avg       1.00      1.00      1.00        26
+
+[]

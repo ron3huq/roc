@@ -1,0 +1,19 @@
+fit 58
+greet 1.0 1.0
+thanks 1.0 1.0
+apology 1.0 1.0
+warning 1.0 1.0
+tease 1.0 1.0
+frustration 1.0 1.0
+reason 1.0 1.0
+correct 1.0 1.0
+validation 8 1.0 {('greet', 'greet'): 1, ('thanks', 'thanks'): 1, ('apology', 'apology'): 1, ('warning', 'warning'): 1, ('tease', 'tease'): 1, ('frustration', 'frustration'): 1, ('reason', 'reason'): 1, ('correct', 'correct'): 1}
+greet 1.0 1.0
+thanks 1.0 1.0
+apology 1.0 1.0
+warning 1.0 1.0
+tease 1.0 1.0
+frustration 1.0 1.0
+reason 1.0 1.0
+correct 1.0 1.0
+test 24 1.0 {('greet', 'greet'): 3, ('thanks', 'thanks'): 3, ('apology', 'apology'): 3, ('warning', 'warning'): 3, ('tease', 'tease'): 3, ('frustration', 'frustration'): 3, ('reason', 'reason'): 3, ('correct', 'correct'): 3}

@@ -1,0 +1,5 @@
+ROC live 5 | Warming up qwen3:4b-instruct-2507
+Model qwen3:4b-instruct-2507 | thinking off
+Chat 2.42s | qwen3:4b-instruct-2507 | 1
+boba
+Luau -> HTTP -> qwen3:4b-instruct-2507 -> Luau / wrong scope and role switches rejected

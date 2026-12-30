@@ -1,6 +1,7 @@
 """Try a conversation against the active local server. No game messages are sent."""
 import json
 import random
+import os
 import re
 import time
 from urllib.request import Request
@@ -8,6 +9,7 @@ from live import http, PORT, consistent_pick
 
 # Each expectation checks one concrete property. The remaining questions are
 # deliberately open so the person testing can judge the actual installed model.
+ACCOUNT=os.getenv("ROC_TEST_NAME","Nova")
 CHECKS = (
     ("Alex", "my favorite anime is Naruto", None),
     ("Blair", "coffee or boba?", "boba"),
@@ -48,7 +50,7 @@ SCREEN_CHECKS=(
   ("Sam","BEHIND YOU RUN",None),
   ("Sam","SHUT UP",None),
   ("Sam","thats rich coming from u",None),
-  ("Sam","who are u?", "Tango"),
+  ("Sam","who are u?", ACCOUNT),
   ("Sam","what's the capital of france / wait i meant italy", "Rome"),
  )
 
@@ -60,7 +62,7 @@ MEMORY_CHECKS=(
  ("Blair","who bumped my mouse?","dog"),
  ("Alex","what did my dog take?","sandwich"),
  ("Blair","what did my dog do?","mouse"),
- ("Alex","who are u?","Tango"),
+ ("Alex","who are u?",ACCOUNT),
  ("Alex","i prefer tea over coffee",None),
  ("Alex","my favorite sport is volleyball",None),
  ("Alex","what drink did i pick?","tea"),
@@ -73,9 +75,14 @@ MEMORY_CHECKS=(
  ("Alex","why do you like it?",None),
  )
 
+SITUATIONS=(("Alex","who are you",ACCOUNT),("Sam","are you a bot","automated"),
+            ("Alex","can you save me","lobby"),("Sam","no the other one",r"\?"))
 heard={}
 def request_turn(session,name,text):
-    payload=dict(session=session,player=name[:32],name=name[:32],text=text.strip(),role='lobby')
+    uid=str(list(dict.fromkeys([key[1] for key in heard if key[0]==session]+[name])).index(name)+10)
+    payload=dict(session=session,sessionId=session,player=uid,name=name[:32],text=text.strip(),role='lobby',
+                 selfDisplayName=ACCOUNT,selfUsername="TestAccount",selfUserId="1",channel="RBXGeneral",
+                 roundId="1",address="direct",messageId=str(time.time_ns()))
     previous,count=heard.get((session,name),(0,0))
     payload.update(turn=previous+1,heardTurn=previous,heardCount=count)
     req=Request(f'http://127.0.0.1:{PORT}/chat',json.dumps(payload).encode(),
@@ -122,9 +129,9 @@ def check(cases=CHECKS):
 
 def main():
     print("Start_AI must show Ready. Test before entering the game.")
-    print("Type Alex: hello or Blair: yo. /check, /screen or /memory runs a chat replay. /bye exits.")
+    print("Type Alex: hello or Blair: yo. /situations, /check, /screen or /memory runs a chat replay. /bye exits.")
     session = 'test'+str(time.time_ns())
-    suites={"/screen":SCREEN_CHECKS,"/check":CHECKS,"/memory":MEMORY_CHECKS}
+    suites={"/situations":SITUATIONS,"/screen":SCREEN_CHECKS,"/check":CHECKS,"/memory":MEMORY_CHECKS}
     while True:
         line=input('> ').strip()
         if line=='/bye':
