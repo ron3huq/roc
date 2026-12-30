@@ -5816,14 +5816,17 @@ function FH.GroundMoveStep(dt)
     local speed=pace and os.clock()<pace.untilAt and pace.fraction or 1
     hum:Move(FH.FlipGuard(motion,root,direction)*speed,false)
 end
--- Anti ping-pong: normal turns pass straight through. Only a second full
--- reversal within 0.6 s of the previous one (back-and-forth jitter, the
--- "suddenly turns back" seen live) keeps the current heading 0.25 s more,
+-- Normal turns pass straight through. Only a second reversal within
+-- 0.6 s of the previous one keeps the current heading for up to 0.14 s,
 -- and only while that heading is open (a wall ahead always lets it turn).
 -- Never near the aim (arrival) and never in the air.
 function FH.FlipGuard(motion, root, direction)
     local d = direction.Unit
-    -- Never for AutoHide: its turns must stay instant.
+    -- Explicit exit re-entry and evasion turns must happen on this frame.
+    if FH.ExitTraversal and FH.ExitTraversal.token==motion.token and FH.ExitTraversal.root==root then
+        FH.FlipState=nil
+        return d
+    end
     local tok = motion.token
     if type(tok) == "table" and tok.owner == "evade" then
         FH.FlipState = nil
@@ -5860,12 +5863,19 @@ function FH.FlipGuard(motion, root, direction)
         FH.FlipState = g
         return d
     end
+    -- A centre ray alone misses the near door jamb and floor edges.
+    -- Only pay for the two shoulder checks when we might suppress a turn.
+    local function canContinue()
+        local h=motion.hum
+        if not h or h.FloorMaterial==Enum.Material.Air then return false end
+        local probe=root.Position+g.dir*2.5
+        return Follow.CoastClear(tok,h,root,probe,FH.Feet(h,root))
+    end
     -- Zigzag damping: a sharp swing (> 45 deg) one way and then the other
     -- within 0.4 s is wobble, not a turn: keep the heading 0.15 s (open way
     -- only, grounded, away from the aim).
     if direction.Magnitude > 3 and g.wobbleUntil and now < g.wobbleUntil then
-        local hit = Workspace:Raycast(root.Position, g.dir * 2.5, rayParams)
-        if not hit then return g.dir end
+        if canContinue() then return g.dir end
         g.wobbleUntil = nil
     end
     if direction.Magnitude > 3 and d:Dot(g.dir) < 0.7 and d:Dot(g.dir) >= -0.2 then
@@ -5874,7 +5884,7 @@ function FH.FlipGuard(motion, root, direction)
         local hum = motion.hum
         if g.swingSign and g.swingSign ~= sign and now - (g.swingAt or -10) < 0.4
             and hum and hum.FloorMaterial ~= Enum.Material.Air
-            and not Workspace:Raycast(root.Position, g.dir * 2.5, rayParams) then
+            and canContinue() then
             g.wobbleUntil, g.swingSign = now + 0.15, nil
             return g.dir
         end
@@ -5883,13 +5893,9 @@ function FH.FlipGuard(motion, root, direction)
     if direction.Magnitude > 3 and d:Dot(g.dir) < -0.2 then
         local hum = motion.hum
         local grounded = hum and hum.FloorMaterial ~= Enum.Material.Air
-        local function open()
-            local hit = Workspace:Raycast(root.Position, g.dir * 2.5, rayParams)
-            return hit == nil
-        end
-        if g.held and now < g.holdUntil and grounded and open() then return g.dir end
-        if not g.held and grounded and now - g.flipAt < 0.9 and open() then
-            g.held, g.holdUntil = true, now + 0.35
+        if g.held and now < g.holdUntil and grounded and canContinue() then return g.dir end
+        if not g.held and grounded and now - g.flipAt < 0.6 and canContinue() then
+            g.held, g.holdUntil = true, now + 0.14
             return g.dir
         end
         -- A hold ended (or could not apply): this reversal goes through.
@@ -6774,7 +6780,9 @@ function FH.Unstick(hum, root, token, goal, dur)
         toGoal = nil
     end
     local bestDir, bestScore, bestReach
-    local base = math.random() * math.pi * 2
+    local velocity=Flat(root.AssemblyLinearVelocity)
+    local reference=toGoal or velocity.Magnitude>3 and velocity.Unit or Flat(root.CFrame.LookVector)
+    local base = math.atan2(reference.Z,reference.X)
     for i = 0, 11 do
         local a = base + i * math.pi / 6
         local dir = Vector3.new(math.cos(a), 0, math.sin(a))
@@ -6783,7 +6791,7 @@ function FH.Unstick(hum, root, token, goal, dur)
             local r = Workspace:Raycast(Vector3.new(rp.X, feetY + h, rp.Z), dir * 12, rayParams)
             if r and r.Normal.Y <= 0.6 then free = math.min(free, r.Distance) end
         end
-        local sc = free + math.random()
+        local sc = free + dir:Dot(reference)*2
         if toGoal then sc = sc + dir:Dot(toGoal) * 3 end
         if FH.IsBad(rp.X + dir.X * 5, rp.Z + dir.Z * 5, 2.5) then sc = sc - 15 end
         if free > 4 then
@@ -6792,7 +6800,8 @@ function FH.Unstick(hum, root, token, goal, dur)
             if not g then sc = sc - 20 end
         end
         local reach = math.min(8, free - 1.2)
-        local safe = reach >= 2.5
+        local safe = reach >= 2.5 and not FH.VentBetween(rp,rp+dir*reach,reach)
+            and not FH.LaneRejected(rp,rp+dir*reach,feetY)
         if safe then
             local across = Vector3.new(-dir.Z, 0, dir.X)
             for _, off in ipairs({ 0, 0.75, -0.75 }) do
@@ -6823,10 +6832,15 @@ function FH.Unstick(hum, root, token, goal, dur)
     local t0 = os.clock()
     local limit = dur or 0.9
     while TokOK(token) and os.clock() - t0 < limit do
-        if Ctl.On() then break end
+        if Ctl.On() or Fly.Active or root~=RootNow() or GetHumanoid()~=hum or FH.IsWorking(token)
+            or FH.True(LocalPlayer,FH.RAG) or FH.True(LocalPlayer,FH.CAP) then break end
+        local left=Flat(aim-root.Position)
+        if left:Dot(bestDir)<1.15 or left.Magnitude>bestReach+0.75 then break end
+        local probe=root.Position+left.Unit*math.min(4,left.Magnitude)
+        if not Follow.CoastClear(token,hum,root,probe,FH.Feet(hum,root)) then break end
         Follow.Beat = os.clock()
-        FH.Move(token, hum, aim)
-        task.wait(0.04)
+        if not FH.Move(token, hum, aim) then break end
+        task.wait(0.03)
     end
 end
 function FH.Ground(pos, settings)
@@ -10325,6 +10339,29 @@ function Follow.tightLane(root,goal,feetY,state,failed,clearLane)
     end
     return pick,heading
 end
+-- At a bend a clear approach to the turn may be shorter than the first
+-- four-stud sample in Pick. Prove both legs before preferring a short
+-- step to a long backwards detour. The next tick still checks the turn.
+function Follow.Bend(token,hum,root,goal,feet,failed)
+    if FH.JumpFlight or FH.IsWorking(token) or FH.IsHacking(token)
+        or hum.FloorMaterial==Enum.Material.Air or math.abs(goal.Y-root.Position.Y)>Follow.MaxDY then return end
+    local v=Flat(root.AssemblyLinearVelocity)
+    if v.Magnitude<3 then return end
+    local rp=root.Position
+    local d=Flat(goal-rp)
+    local along=d:Dot(v.Unit)
+    if along<1.6 or d.Magnitude<4 or along>d.Magnitude*0.94 then return end
+    local corner=rp+v.Unit*math.min(4.6,along)
+    if failed(corner) or not Follow.CoastClear(token,hum,root,corner,feet) then return end
+    local tail=Flat(goal-corner)
+    local reach=math.min(5,tail.Magnitude)
+    if reach<1.5 then return end
+    local onward=corner+tail.Unit*reach
+    if not FH.VentBetween(corner,onward,reach)
+        and Follow.OwnedLaneClear(token,hum,root,corner,onward,feet,reach,true) then
+        return corner,v.Unit
+    end
+end
 function Follow.PlanStep(token, hum, root, goal, feetY, state, rescueGoal, approachModel)
     if not TokOK(token) or Ctl.On() or Fly.Active then return false end
     -- The shared motion controller validates the committed side lane. Probing
@@ -10565,6 +10602,10 @@ function Follow.PlanStep(token, hum, root, goal, feetY, state, rescueGoal, appro
             end
         end
         local incoming=state.dir
+        if not aim and stable and not state.retreatOrigin then
+            local corner,heading=Follow.Bend(token,hum,root,goal,feetY,failed)
+            if corner then aim,state.dir,state.tight=corner,heading,true end
+        end
         if not aim then
             local heading = state.dir
             if not heading then
@@ -10642,7 +10683,12 @@ function Follow.PlanStep(token, hum, root, goal, feetY, state, rescueGoal, appro
     if not aim then return false end
     local dv = Flat(aim - rp)
     if dv.Magnitude <= 0.5 then return false end
-    local kind, sill = Follow.RouteProfile(token, hum, root, aim, feetY, 3.4, stable)
+    local kind, sill = Follow.RouteProfile(token, hum, root, aim, feetY, math.min(3.4,dv.Magnitude), stable)
+    if stable and not airborne and (kind=="wall" or kind=="door") then
+        if kind=="wall" then reject(aim) end
+        state.aim,state.retryAt=nil,now+0.08
+        return false
+    end
     local crossing = stable and Follow.CrossingPlan(token, hum, root, aim, feetY)
     if stable or kind == "jump" or kind == "jump2" then
         if FH.TryJump(hum, root, aim, feetY, kind, sill, token) then Follow.CommitCrossing(crossing) end
@@ -12803,9 +12849,8 @@ function Follow.WalkTo(token, getGoal, stopDist, abort, opts)
                 job = j
                 local pre = { lineOk = lineOk, jumps = jumps, big = big, straight = flatDist }
                 local r0, g0, f0 = rp, goal, feetY
-                if not mode then
-                    Follow.PlanStep(token, hum, root, goal, feetY, pendingSteer, opts.rescueJuke, opts.approachModel)
-                end
+                -- Only the no-mode branch below submits provisional movement.
+                -- Two calls in one tick could issue competing MoveTo orders.
                 task.spawn(function()
                     local ok, res = pcall(planner, r0, g0, f0, myGen, pre)
                     if not ok then
@@ -12966,6 +13011,7 @@ function Follow.WalkTo(token, getGoal, stopDist, abort, opts)
             -- Keep a validated step while the search runs. A newly
             -- blocked step must not win over an available plan.
             if breaker and now<breaker.untilAt and not flying
+                and Flat(breaker.aim-rp).Magnitude>math.clamp(hum.WalkSpeed*0.09,1.1,2.4)
                 and Flat(goal-breaker.goal).Magnitude<5
                 and Follow.CoastClear(token,hum,root,breaker.aim,feetY)
                 and FH.Move(token,hum,breaker.aim) then
@@ -12975,10 +13021,11 @@ function Follow.WalkTo(token, getGoal, stopDist, abort, opts)
             breaker=nil
             if not Follow.PlanStep(token,hum,root,goal,feetY,pendingSteer,opts.rescueJuke,opts.approachModel) then
                 local candidate
-                if not flying and now>=(breakerAt or 0) and math.abs(goal.Y-rp.Y)<Follow.MaxDY then
+                if not flying and (now>=(breakerAt or 0) or Flat(root.AssemblyLinearVelocity).Magnitude>6)
+                    and math.abs(goal.Y-rp.Y)<Follow.MaxDY and not FH.VerticalRouteWait then
                     breakerAt=now+0.16
                     local v,d=Flat(root.AssemblyLinearVelocity),Flat(goal-rp)
-                    if v.Magnitude>6 and d.Magnitude>0.5 and v.Unit:Dot(d.Unit)>-0.15 then
+                    if v.Magnitude>6 and d.Magnitude>sd+1 and v.Unit:Dot(d.Unit)>0.25 then
                         local nextPoint=rp+v.Unit*math.min(4.5,d.Magnitude)
                         if Follow.CoastClear(token,hum,root,nextPoint,feetY) then candidate=nextPoint end
                     end
@@ -13840,6 +13887,10 @@ function FH.RescueJuke(tok, root, aim, podGoal, feetY)
             return false
         end
         local toBeast = Flat(beastPos - rp)
+        if FH.VentBetween(rp,candidate) or FH.LaneRejected(rp,candidate,feetY)
+            or AH.Separation(rp,candidate,beastPos,beast.AssemblyLinearVelocity)<math.min(toBeast.Magnitude-0.4,5.5) then
+            return false
+        end
         local along = math.clamp(toBeast:Dot(step) / step:Dot(step), 0, 1)
         if Flat(beastPos - (rp + step * along)).Magnitude < math.min(toBeast.Magnitude, 4) - 0.1 then
             return false -- A clear endpoint must not hide a dodge that cuts across the beast.
@@ -14785,7 +14836,15 @@ function FH.ExitTraverse(token, state, stopped)
     local lane=lanes and state.stand and lanes[state.stand]
     local entry=state.stand and state.stand.Position or root.Position
     entry=Vector3.new(entry.X,base.Y,entry.Z)
+    local prior=state.resume
     local inward=Flat(base-entry)
+    if prior and prior.root==root and prior.epoch==FH.Flow.epoch and prior.door==state.door then
+        -- A streamed-out lever or an expired lane cache cannot change
+        -- which side is the room while already inside the escape volume.
+        base,inward=prior.base,prior.inward
+        entry=prior.entry or base-inward*4
+        lane=nil
+    end
     if inward.Magnitude<0.1 then inward=Flat(base-root.Position) end
     if inward.Magnitude<0.1 then return false end
     inward=inward.Unit
@@ -14798,39 +14857,71 @@ function FH.ExitTraverse(token, state, stopped)
     local crossing={token=token,hum=hum,root=root,door=state.door,center=state.center,
         triggers=state.triggers,area=state.area,aim=base,untilAt=os.clock()+22,force=true}
     FH.ExitTraversal=crossing
-    local bestDepth,progressedAt=-math.huge,os.clock()
-    local bestLateral,nextPanel=math.huge,0
+    -- An escape trigger can require a fresh contact edge. Measure along
+    -- the same clear lane, including the offset beside a fixed gate leaf.
+    local half=2
+    if state.area and state.area.CFrame and state.area.Size then
+        local lo=FH.ExitSpan(state.area,base,inward)
+        half=math.clamp(-lo,0.75,14)
+    end
+    local outside=-math.clamp(half+2.4,4,17)
+    local returning,attempts=false,0
+    local best,progressedAt,nextPanel=-math.huge,os.clock(),0
     local arrived=false
     state.resume=nil
     FH.Phase("exit.crossing")
-    -- Do not zero MoveTo at the centre or walk back to the lever when
-    -- the server sets Escaped before teleporting the character.
     while os.clock()<crossing.untilAt do
-        if FH.BackInLobby() then arrived=true break end
+        if FH.BackInLobby(state.center) then arrived=true break end
         if generation~=FH.Flow.epoch or FH.ExitTraversal~=crossing or stopped() or Ctl.On() or Fly.Active
             or FH.AmBeast() or hum.Health<=0 or RootNow()~=root or GetHumanoid()~=hum
+            or FH.True(LocalPlayer,FH.CAP) or FH.True(LocalPlayer,FH.RAG)
             or math.abs(root.Position.Y-base.Y)>Follow.MaxDY then break end
         local now=os.clock()
         local offset=Flat(root.Position-entry)
         local along=offset:Dot(inward)
         local lateral=(offset-inward*along).Magnitude
         local depth=Flat(root.Position-base):Dot(inward)
-        local point=base+inward*math.clamp(depth+5,6,19)
-        if lateral>0.8 and depth< -1 then
-            point=entry+inward*math.max(0,along+math.clamp(2/lateral,0.35,1.75))
-        end
-        local beyond=depth>=1 and lateral<=4
-        if beyond then
-            state.resume=state.resume or {door=state.door,root=root,epoch=generation,inward=inward,base=base}
+        local inside=lateral<=4 and depth>=-half+0.5
+        local progress=returning and -depth or depth
+        if progress>=best+0.18 then best,progressedAt=progress,now end
+        if returning then
+            if depth<=outside+0.85 then
+                -- Change direction this tick. A Move(0) here gives the
+                -- generic navigator a chance to take us back to the lever.
+                returning,best,progressedAt,nextPanel=false,depth,now,0
+                FH.Phase("exit.reenter")
+            elseif now-progressedAt>0.95 or lateral>4 then
+                state.resume=nil
+                break
+            end
+        elseif inside then
+            state.resume=state.resume or {door=state.door,root=root,epoch=generation,inward=inward,base=base,entry=entry}
             FH.Phase("exit.awaitLobby")
+            -- A late lobby teleport and a missed trigger look alike at
+            -- first. Reset only on sustained lack of longitudinal progress.
+            if now-progressedAt>1.05+attempts*0.25 then
+                state.resume=nil
+                if attempts>=2 then break end
+                returning,attempts,best,progressedAt,nextPanel=true,attempts+1,-depth,now,0
+                FH.Phase("exit.rearm")
+            end
+        elseif now-progressedAt>0.95 then
+            state.resume=nil
+            break
+        end
+        local point=base+inward*(returning and math.max(outside,depth-6) or math.clamp(depth+5,6,19))
+        if not returning and lateral>0.8 and depth< -1 then
+            point=entry+inward*math.max(0,along+math.clamp(2/lateral,0.35,1.75))
         end
         crossing.aim=point
         Follow.Beat=now
-        if depth>=bestDepth+0.22 or lateral<bestLateral-0.3 then
-            bestDepth,bestLateral,progressedAt=math.max(bestDepth,depth),math.min(bestLateral,lateral),now
-        end
-        if not beyond and now>=nextPanel then
-            nextPanel=now+0.12
+        if (returning or not inside or depth<0) and now>=nextPanel then
+            nextPanel=now+0.10
+            if returning and not FH.ApproachClear(root.Position,point,state.area) then
+                state.resume=nil
+                FH.Phase("exit.obstructed")
+                break
+            end
             if FH.ExitPanelAhead(state.door,root,Flat(point-root.Position)) then
                 FH.RevokeExitOpened(state.door)
                 state.resume=nil
@@ -14838,11 +14929,7 @@ function FH.ExitTraverse(token, state, stopped)
                 break
             end
         end
-        -- Escaped can be early. Never stop on that bit. Keep driving until
-        -- positive lobby evidence or a bounded geometric limit, then wait
-        -- for replication on the far side without reversing into the lever.
-        if now-progressedAt>(beyond and 2.6 or 0.85) then break end
-        if depth<17 and FH.Move(token,hum,point)==false then break end
+        if FH.Move(token,hum,point)==false then break end
         task.wait(0.03)
     end
     if FH.ExitTraversal==crossing then FH.ExitTraversal=nil end
@@ -15626,6 +15713,9 @@ function FH.ExitRoute(token, state, abort)
             and math.abs(root.Position.Y-resume.base.Y)<Follow.MaxDY then
             state.escaping=true
             if FH.ExitTraverse(token,state,stopped) then return "escaped" end
+            if not state.resume and not stopped() and state.door==resume.door then
+                state.fail[state.door],state.door,state.escaping=os.clock()+3,nil,nil
+            end
             return "retry"
         end
         state.resume=nil
@@ -16086,6 +16176,39 @@ function Follow.matchPace(token,hum,root,tr)
     return true
 end
 
+-- A temporary lack of eligible PCs is not a reason to occupy a doorway.
+-- Only leave the threshold along a verified floor on the same storey.
+function Follow.ClearThreshold(token,hum,root)
+    local rp=root.Position
+    local feet=FH.Feet(hum,root)
+    local v=Flat(root.AssemblyLinearVelocity)
+    local e=AH.Active and AH.Eval()
+    local threat=e and not e.free and not e.afk and e.pos
+    for _,door in ipairs(Doors) do
+        if not door.Parent or table.find(ExitDoors,door) then continue end
+        local center=FH.DoorBounds(door)
+        if not center or Flat(center-rp).Magnitude>5 or math.abs(center.Y-rp.Y)>6 then continue end
+        local g=FH.DoorGeom(door,rp)
+        if not g or not FH.DoorOnFloor(g,rp,feet) or FH.DoorBlocked(g) then continue end
+        local along=Flat(rp-center):Dot(g.Dir)
+        local side=Flat(rp-center)-g.Dir*along
+        if side.Magnitude>2.8 or math.abs(along)>4 then continue end
+        local best,score
+        for _,dir in ipairs({g.Dir,-g.Dir}) do
+            local point=rp+dir*5.8
+            local sideGap=Flat(point-center):Dot(dir)
+            if sideGap<4.5 or not Follow.CoastClear(token,hum,root,point,feet) then continue end
+            local cost=sideGap+(v.Magnitude>3 and dir:Dot(v.Unit)*4 or 0)
+            if threat then
+                local near,after=AH.Separation(rp,point,threat,e.vel,hum.WalkSpeed)
+                if near<math.min(Flat(rp-threat).Magnitude-.3,8) then continue end
+                cost+=after
+            end
+            if not score or cost>score then best,score=point,cost end
+        end
+        return best
+    end
+end
 function Follow.Main(token, player)
     local function alive()
         return not unloaded
@@ -16600,6 +16723,7 @@ function Follow.Main(token, player)
         return nil
     end
     -- Không có việc để làm: KHÔNG đứng gần máy đã xong.
+    local nextThresholdScan=0
     local function parkStep()
         local mr, hum = myRoot(), GetHumanoid()
         if not (mr and hum) or hum.Health <= 0 then
@@ -16608,24 +16732,25 @@ function Follow.Main(token, player)
         end
         local rp = mr.Position
         local dc, dp = nearDoneComputer(rp, 12)
-        if not dc then
-            task.wait(0.15)
-            return
-        end
-
         local goal, stopD
         local pend = nearestUndoneComputer(true)
-        if pend then
+        if not dc and not pend and os.clock()>=nextThresholdScan then
+            nextThresholdScan=os.clock()+0.6
+            goal,stopD=Follow.ClearThreshold(token,hum,mr),0.9
+        end
+        if goal then
+            FH.Phase("door.clearance")
+        elseif pend then
             -- chờ gần máy CHƯA hack (đợi hết skip)
             local pp = pend:GetPivot().Position
-            if Flat(pp - rp).Magnitude <= 10 then
+            if math.abs(pp.Y-rp.Y)<Follow.MaxDY and Flat(pp - rp).Magnitude <= 10 then
                 task.wait(0.25)
                 return
             end
             local v = Flat(rp - pp)
             v = v.Magnitude > 0.5 and v.Unit or Vector3.new(1, 0, 0)
             goal, stopD = FH.Ground(pp + v * 8), 2.5
-        else
+        elseif dc then
             -- không còn máy nào: chạy ra xa máy đã xong
             local feetY = FH.Feet(hum, mr)
             FH.RefreshFilter()
@@ -16654,10 +16779,9 @@ function Follow.Main(token, player)
             token,
             function() return g end,
             stopD,
-            function() return not go() or meBad() end,
-            { maxTime = 8, nearOk = 5 }
+            function() return not go() or meBad() or FH.ExitOpen() or AH.PodsPending() end,
+            { maxTime = stopD==0.9 and 0.85 or 4, nearOk = stopD }
         )
-        task.wait(0.1)
     end
 
     local function farmStep(afk)
@@ -17357,8 +17481,9 @@ function AH.ResetThreat()
 end
 function AH.Unsafe(pos, range)
     if not AH.Active then return false end
-    local bp = AH.Eval().pos
-    if not bp then return false end
+    local e=AH.Eval()
+    local bp=e.pos
+    if e.free or e.afk or not bp or math.abs(pos.Y-bp.Y)>Follow.MaxDY+1.5 then return false end
     return Flat(pos - bp).Magnitude < AH.ThreatRange(range or AH.AvoidRange)
 end
 function AH.PodsPending()
@@ -17408,23 +17533,25 @@ function AH.RoundStep(now, round)
     local key = round and FH.MatchSince or nil
     if AH.RoundKey ~= key then
         AH.RoundKey, AH.RoundCaptured, AH.FreeRound, AH.MeetAt, AH.MeetSeen = key, false, false, nil, nil
+        AH.CaptureScanAt,AH.KeepDir,AH.OpenCache,AH.DeadEnds=0,nil,nil,nil
     end
     if not key then return false end
     if FH.True(LocalPlayer, FH.RAG) or FH.True(LocalPlayer, FH.CAP) then
         AH.HitAt, AH.FreeRound, AH.MeetAt = now, false, nil
+        AH.RoundCaptured,AH.ChatFree=true,nil
     end
     if now >= (AH.CaptureScanAt or 0) then
         AH.CaptureScanAt = now + 0.5
         for _, player in ipairs(Players:GetPlayers()) do
             if not FH.True(player, FH.BEASTN) and FH.True(player, FH.CAP) then
-                AH.RoundCaptured, AH.FreeRound = true, false
+                AH.RoundCaptured, AH.FreeRound, AH.ChatFree = true, false, nil
                 break
             end
         end
     end
     if not AH.RoundCaptured and now - key >= (AH.FreeRoundTime or 210) then AH.FreeRound = true end
     if AH.MeetAt and now - (AH.MeetSeen or 0) > 2 then AH.MeetAt = nil end
-    if AH.MeetAt and now - AH.MeetAt >= (AH.FreeMeetTime or 10) then AH.FreeRound = true end
+    if not AH.RoundCaptured and AH.MeetAt and now - AH.MeetAt >= (AH.FreeMeetTime or 10) then AH.FreeRound = true end
     return AH.FreeRound
 end
 function AH.NoteMeet(br, mr, now)
@@ -17539,7 +17666,7 @@ function AH.EvalRaw()
                     if mr then
                         local d = (position - mr.Position).Magnitude
                         if d < res.dist then
-                            res.dist, res.pos, res.vel = d, position, br.AssemblyLinearVelocity
+                            res.dist, res.pos, res.vel = d, position, motion.observedVelocity or br.AssemblyLinearVelocity
                             res.look = br.CFrame.LookVector
                             res.beastRoot = br
                         end
@@ -17618,7 +17745,8 @@ function AH.EvalRaw()
                                 motion.losAt = now
                                 if seen() then motion.losSeenAt = now end
                             end
-                            res.lostFor = now - (motion.losSeenAt or now)
+                            res.lostFor = now - (motion.losSeenAt or motion.firstCheck or now)
+                            motion.firstCheck=motion.firstCheck or now
                         end
                     end
                 else
@@ -17656,7 +17784,8 @@ function AH.OnBeastChat(player, text)
     local negated = t:find(" not free ") or t:find(" no free ") or t:find(" non free ")
         or t:find(" no win ") or t:find(" not a free ") or t:find(" ko free ") or t:find(" khong free ")
     if negated or t:find(" kill all ") or t:find(" no mercy ") then
-        if AH.ChatFree and AH.ChatFree.player == player then AH.ChatFree = nil end
+        AH.RoundStep(os.clock(),true)
+        AH.ChatFree,AH.FreeRound,AH.RoundCaptured,AH.EvalAt=nil,false,true,-math.huge
         return
     end
     if text:find("?",1,true) or t:find(" want a free ") or t:find(" is it free ") or t:find(" is this free ")
@@ -17665,13 +17794,14 @@ function AH.OnBeastChat(player, text)
         or t:find(" free round ") or t:find(" free escape ") or t:find(" free rnd ") or t:find(" fr33 ")
         or t:find(" tha het ") or t:find(" cho win ") or t:find(" free nha ")
     if free then
-        AH.ChatFree = { player = player, map = GetCurrentMap(), at = os.clock() }
+        AH.ChatFree = { player = player, map = GetCurrentMap(), round=FH.MatchSince, at = os.clock() }
+        AH.EvalAt=-math.huge
     end
 end
 function AH.ChatFreeRound()
     local c = AH.ChatFree
     if not c then return false end
-    if c.map ~= GetCurrentMap() or not c.player.Parent or not FH.True(c.player, FH.BEASTN) or not FH.MatchOn() then
+    if c.round~=FH.MatchSince or c.map ~= GetCurrentMap() or not c.player.Parent or not FH.True(c.player, FH.BEASTN) or not FH.MatchOn() then
         AH.ChatFree = nil
         return false
     end
@@ -17725,7 +17855,8 @@ function AH.PickFlee(rp, bp)
     end
     local best = pass(-0.35, 14) or pass(-1, 6) or pass(-1.01, -1)
     if best then return best end
-    return FH.Ground(rp + away * 40)
+    local landing,hit=FH.Ground(rp+away*40)
+    if hit and hit.Normal.Y>0.6 and math.abs(landing.Y-rp.Y)<10 then return landing end
 end
 function AH.Scan(rp, dir, feetY)
     local curY, run, jumps = feetY, 0, 0
@@ -17745,7 +17876,7 @@ end
 -- is a dead end. Cached per 4-stud cell and heading for 1.5 s.
 function AH.OpenAt(point, dir, feetY, now)
     AH.OpenCache = AH.OpenCache or {}
-    local key = math.floor(point.X / 4) .. ":" .. math.floor(point.Z / 4) .. ":"
+    local key = math.floor(feetY / 4)..":"..math.floor(point.X / 4) .. ":" .. math.floor(point.Z / 4) .. ":"
         .. math.floor((math.atan2(dir.Z, dir.X) + math.pi) / (math.pi / 4))
     local cached = AH.OpenCache[key]
     if cached and now - cached.at < 1.5 then return cached.open end
@@ -17758,7 +17889,7 @@ function AH.OpenAt(point, dir, feetY, now)
         local hit = Workspace:Raycast(origin, d * 10, rayParams)
         if not hit or hit.Normal.Y > 0.6 then open = open + 1 end
     end
-    if next(AH.OpenCache) and math.random() < 0.02 then table.clear(AH.OpenCache) end
+
     AH.OpenCache[key] = { at = now, open = open }
     return open
 end
@@ -17901,12 +18032,19 @@ function AH.LearnReach()
     AH.ReachCache = nil
     if FH.Diag then FH.Diag("evade", "learned-hammer-reach") end
 end
--- Orbit juke (from the user's own play, video): when the Beast comes at us
--- and gets close (about 5-11 studs), step to one side and run round it
--- (about half a circle) at a steady radius, then switch and swing back the
--- other way, then break off behind it - toward where it came from or out
--- to open space. First-person Beasts lose track of a target circling them.
--- Never toward the front of the Beast; lanes are checked like any other.
+-- Both actors advance on the same clock. Minimise distance along the
+-- relative trajectory, not just at the destination of either actor.
+function AH.Separation(rp,point,bp,bvel,speed)
+    local delta,rel=Flat(point-rp),Flat(rp-bp)
+    if delta.Magnitude<0.1 then return rel.Magnitude,rel.Magnitude end
+    local v=bvel and Flat(bvel) or Vector3.new(0,0,0)
+    if v.Magnitude>34 then v=v.Unit*34 end
+    local pace=math.clamp(speed or 16,6,28)
+    local horizon=math.min(0.67,delta.Magnitude/pace)
+    local dv=delta.Unit*pace-v
+    local t=math.clamp(-rel:Dot(dv)/math.max(dv:Dot(dv),0.01),0,horizon)
+    return (rel+dv*t).Magnitude,(rel+dv*horizon).Magnitude
+end
 function AH.OrbitAim(rp, e, feetY, state)
     local now = os.clock()
     local bp = e and e.pos
@@ -17939,15 +18077,25 @@ function AH.OrbitAim(rp, e, feetY, state)
         if dist > 7.5 or dist < 2.5 or look:Dot(-rel.Unit) < 0.4 or closing < 1 then
             return nil
         end
-        local first = math.random() < 0.5 and 1 or -1
-        local side
-        for _, sd in ipairs({ first, -first }) do
-            if lane(circlePoint(sd, radius)) then side = sd break end
+        if AH.Dir then
+            local out=rp+AH.Dir*7
+            local gap=AH.Separation(rp,out,bp,e.vel)
+            if gap>=dist-0.6 and lane(out) then return nil end
+        end
+        local side,best
+        for _,sd in ipairs({1,-1}) do
+            local point=circlePoint(sd,radius)
+            if lane(point) then
+                local dir=Flat(point-rp).Unit
+                local gap,after=AH.Separation(rp,point,bp,e.vel)
+                local score=gap*7+after+AH.Scan(rp,dir,feetY)*0.4+(AH.Dir and AH.Dir:Dot(dir)*3 or 0)
+                if not best or score>best then side,best=sd,score end
+            end
         end
         if not side then return nil end
         state.phase, state.side, state.radius = 1, side, radius
         state.turned, state.lastAngle, state.phaseAt = 0, math.atan2(rel.Z, rel.X), now
-        state.swingTarget = math.rad(140 + math.random() * 50)
+        state.swingTarget = math.rad(110)
         if FH.Diag then FH.Diag("evade", "orbit-juke") end
     end
     -- Track how far round the Beast we have gone in this phase.
@@ -17957,31 +18105,15 @@ function AH.OrbitAim(rp, e, feetY, state)
     state.turned = state.turned + math.abs(delta)
     local function finish()
         state.phase = nil
-        -- Ready again soon: every time it closes to 6-7 studs, circle again.
-        state.cooldown = now + 1 + math.random() * 0.5
-        -- Break off behind the Beast (where it came from), then normal flight.
-        AH.Dir = -look
-        AH.KeepDir = { dir = -look, at = now }
+        state.cooldown = now+1.6
+        if AH.Dir then AH.KeepDir = { dir = AH.Dir, at = now } end
         return nil
     end
-    if dist < 2.5 or dist > state.radius + 9 then return finish() end
-    if state.phase == 1 and (state.turned >= state.swingTarget or now - state.phaseAt > 1.4) then
-        -- Swing back the other way (shorter), unless that side is shut.
-        state.phase, state.side, state.turned, state.phaseAt = 2, -state.side, 0, now
-        state.swingTarget = math.rad(70 + math.random() * 50)
-    elseif state.phase == 2 and (state.turned >= state.swingTarget or now - state.phaseAt > 0.9) then
-        return finish()
-    end
-    local point = circlePoint(state.side, state.radius)
-    if not lane(point) then
-        if state.phase == 1 then
-            state.phase, state.side, state.turned, state.phaseAt = 2, -state.side, 0, now
-            point = circlePoint(state.side, state.radius)
-            if not lane(point) then return finish() end
-        else
-            return finish()
-        end
-    end
+    -- Leave along the tangent. A forced second half-circle led straight
+    -- back to the threat even when the first turn had opened a clear lane.
+    if dist<2.5 or dist>11 or state.turned>=state.swingTarget or now-state.phaseAt>0.92 then return finish() end
+    local point=circlePoint(state.side,state.radius)
+    if not lane(point) then return finish() end
     local heading = Flat(point - rp)
     if heading.Magnitude > 0.1 then AH.Dir = heading.Unit end
     return point
@@ -18004,27 +18136,23 @@ function AH.FrontPenalty(point, bp)
 end
 function AH.Steer(rp, bp, bvel, feetY, juke)
     local pred = bp
+    -- A closing sprinter can cross the avatar within the old 0.5s
+    -- projection. Keep the forecast on the actual threat side.
+    local gap=Flat(rp-bp)
     if bvel then
-        local fv = Flat(bvel)
-        if fv.Magnitude > 2 then pred = bp + fv * 0.5 end
+        local fv=Flat(bvel)
+        if fv.Magnitude>2 then
+            pred=bp+fv.Unit*math.min(fv.Magnitude*0.32,gap.Magnitude*0.60,7)
+        end
     end
     local away = Flat(rp - pred)
-    if away.Magnitude < 0.5 then away = Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) end
-    away = away.Unit
     local prev = AH.Dir
+    if away.Magnitude<0.5 then away=gap.Magnitude>0.1 and gap or prev or Vector3.new(1,0,0) end
+    away = away.Unit
     local forward = prev and Flat(prev) or away
     forward = forward.Magnitude > 0.1 and forward.Unit or away
     local side = Vector3.new(-forward.Z, 0, forward.X)
     local full, current = AH.ScanSegs * AH.SegLen, Flat(rp - pred).Magnitude
-    -- A weave bias that changes every 1.5-3 s: the line bends left or right
-    -- unpredictably, but never frame to frame (no shake).
-    local nowW = os.clock()
-    local w = AH.Weave
-    if not w or nowW >= w.untilAt then
-        w = { angle = math.rad((math.random() * 2 - 1) * 55), untilAt = nowW + 1.5 + math.random() * 1.5 }
-        AH.Weave = w
-    end
-    local weave = away * math.cos(w.angle) + Vector3.new(-away.Z, 0, away.X) * math.sin(w.angle)
     local headings, candidates = { forward }, {}
     -- Exact travel and threat bearings survive rotation of the map. Scan each
     -- direction once; the old three passes repeated the same expensive rays.
@@ -18058,21 +18186,20 @@ function AH.Steer(rp, bp, bvel, feetY, juke)
                 closest >= math.min(8, math.max(0, current - 0.5))
                 and liveClosest >= math.min(8, math.max(0, Flat(rp - bp).Magnitude - 0.5))
             then
+                local minGap,finalGap=AH.Separation(rp,point,bp,bvel)
                 local score = Flat(point - pred).Magnitude
-                    + run * 0.8
+                    + run * 0.8 + math.min(finalGap,18)*0.5
+                    - math.max(0,9-minGap)*6
                     + dir:Dot(away) * 10
-                    -- Hopping onto/over props breaks the Beast's line: a
-                    -- bonus, not a penalty (it used to run dead straight).
-                    -- Windows/rails/props/drops break the Beast's line: worth
-                    -- more than plain floor (user: prefer them).
-                    + jumps * (juke and 5 or 4)
+                    -- Prefer uninterrupted ground over repeated takeoffs.
+                    - jumps * (juke and 1 or 3)
                     + (endY and math.abs(endY - feetY) >= 3 and 6 or 0)
                     + (run >= full and 8 or 0)
                     + math.max(dir:Dot(forward), 0) * 6
                     - AH.FrontPenalty(point, bp)
                     - ((AH.VaultCommit and os.clock() < AH.VaultCommit.untilAt
                         and dir:Dot(AH.VaultCommit.dir) < 0) and 20 or 0)
-                    + math.max(dir:Dot(weave), 0) * 5
+                    + math.max(dir:Dot(forward),0)^3*2
                 candidates[#candidates + 1] = { point = point, run = run, dir = dir, score = score }
             end
         end
@@ -18082,6 +18209,12 @@ function AH.Steer(rp, bp, bvel, feetY, juke)
     -- rooms where the Beast simply walked in after it): a heading whose end
     -- has no way on is heavily penalised, and remembered for 25 s.
     local now = os.clock()
+    if now>=(AH.PruneAt or 0) then
+        AH.PruneAt=now+2
+        for k,v in pairs(AH.OpenCache or {}) do
+            if now-v.at>1.5 then AH.OpenCache[k]=nil end
+        end
+    end
     AH.DeadEnds = AH.DeadEnds or {}
     for i = #AH.DeadEnds, 1, -1 do
         if now - AH.DeadEnds[i].at > 25 then table.remove(AH.DeadEnds, i) end
@@ -18090,7 +18223,7 @@ function AH.Steer(rp, bp, bvel, feetY, juke)
         local c = candidates[i]
         local known = false
         for _, d in ipairs(AH.DeadEnds) do
-            if Flat(d.pos - c.point).Magnitude < 8 then known = true; break end
+            if math.abs(d.pos.Y-c.point.Y)<4 and Flat(d.pos - c.point).Magnitude < 8 then known = true; break end
         end
         if known then
             c.score = c.score - 30
@@ -18110,7 +18243,7 @@ function AH.Steer(rp, bp, bvel, feetY, juke)
             -- past the 20-stud scan (live, Airport: ran 20 studs down a
             -- corridor, hit the end and spun round 180 degrees). Look one
             -- more scan ahead from its end and judge that end too.
-            local ekey = math.floor(c.point.X / 4) .. ":" .. math.floor(c.point.Z / 4) .. ":"
+            local ekey = math.floor(feetY/4)..":"..math.floor(c.point.X / 4) .. ":" .. math.floor(c.point.Z / 4) .. ":"
                 .. math.floor((math.atan2(c.dir.Z, c.dir.X) + math.pi) / (math.pi / 4)) .. ":x"
             AH.OpenCache = AH.OpenCache or {}
             local cached = AH.OpenCache[ekey]
@@ -18130,7 +18263,7 @@ function AH.Steer(rp, bp, bvel, feetY, juke)
             local knownFar = false
             if extEnd then
                 for _, d in ipairs(AH.DeadEnds) do
-                    if Flat(d.pos - extEnd).Magnitude < 8 then knownFar = true; break end
+                    if math.abs(d.pos.Y-extEnd.Y)<4 and Flat(d.pos - extEnd).Magnitude < 8 then knownFar = true; break end
                 end
             end
             if knownFar or extOpen <= 1 then
@@ -18165,6 +18298,18 @@ function AH.Steer(rp, bp, bvel, feetY, juke)
                 short = Vector3.new(short.X, (endY or feetY) + rp.Y - feetY, short.Z)
                 return short, 8, false
             end
+        end
+    end
+    -- A narrow door can invalidate the whole top three. Test only
+    -- the short entrance of the remaining distinct safe headings.
+    for i=4,math.min(#candidates,9) do
+        local pick=candidates[i]
+        local length=math.min(pick.run,5)
+        local short=rp+pick.dir*length
+        local clear,y=AH.LaneClear(rp,short,feetY)
+        if clear then
+            AH.Dir=pick.dir
+            return Vector3.new(short.X,(y or feetY)+rp.Y-feetY,short.Z),length,false
         end
     end
     return nil, 0, true
@@ -18244,6 +18389,7 @@ function AH.VaultAim(rp, bp, bvel, feetY, state, forward, danger)
         local along = math.clamp(offset:Dot(step) / step:Dot(step), 0, 1)
         local closest = Flat(rp + step * along - pred).Magnitude
         if closest < math.min(8, math.max(0, offset.Magnitude - 0.5)) then return false end
+        if AH.Separation(rp,point,bp,velocity,hum and hum.WalkSpeed)<math.min(6.5,distance-0.8) then return false end
         return not checkLane or AH.LaneClear(rp, point, feetY)
     end
     local airborne = hum and hum.FloorMaterial == Enum.Material.Air
@@ -18414,63 +18560,61 @@ function AH.JukeAim(rp, bp, bvel, feetY, state, forward, danger)
     end
     local velocity = bvel and Flat(bvel) or Vector3.zero
     closing = closing or velocity:Dot(away) > 1.5
-    local pred = bp + velocity * 0.18
-    local function safe(point)
-        local step = Flat(point - rp)
-        if step.Magnitude < 1.5 then return false end
-        local offset = Flat(pred - rp)
-        local along = math.clamp(offset:Dot(step) / step:Dot(step), 0, 1)
-        local closest = Flat(rp + step * along - pred).Magnitude
-        return closest >= math.min(8, math.max(0, offset.Magnitude - 0.5)) and AH.LaneClear(rp, point, feetY)
+    local hum=GetHumanoid()
+    local speed=hum and hum.WalkSpeed or 16
+    local margin=math.min(distance,math.clamp(AH.BeastReach(AH.Last and AH.Last.beastRoot)+1,7,10))
+    local function usable(pt)
+        if FH.LaneRejected(rp,pt,feetY) or FH.VentBetween(rp,pt) then return false end
+        return AH.LaneClear(rp,pt,feetY)
     end
-    if state.aim and now < (state.untilAt or 0) then
-        if now >= (state.checkAt or 0) then
-            state.checkAt = now + 0.06
-            if not safe(state.aim) then
-                state.aim, state.untilAt = nil, 0
-                state.nextAt = math.max(state.nextAt or 0, now + 0.2)
-                return nil
-            end
+    if state.aim and now<state.untilAt and Flat(state.aim-rp).Magnitude>2 then
+        if now<state.checkAt then return state.aim end
+        state.checkAt=now+0.07
+        local near=AH.Separation(rp,state.aim,bp,velocity,speed)
+        if near>=margin-0.75 and usable(state.aim) then return state.aim end
+        state.nextAt=now
+    end
+    state.aim=nil
+    if now<(state.nextAt or 0) or not closing and distance>10 then return nil end
+    local across=Vector3.new(-away.Z,0,away.X)
+    local options={}
+    local function add(dir)
+        if dir:Dot(away)<-0.25 then return end
+        for _,o in ipairs(options) do if o.dir:Dot(dir)>0.992 then return end end
+        local run,jumps=AH.Scan(rp,dir,feetY)
+        if run<4 then return end
+        local len=math.min(run,11)
+        local point=rp+dir*len
+        local near,after=AH.Separation(rp,point,bp,velocity,speed)
+        local alignment=forward and dir:Dot(forward) or 0
+        -- Stay wide of the intercept. For similar margins keep the
+        -- current heading and choose room to turn after the first leg.
+        local score=math.min(near,margin+2)*5+after*0.55+math.min(run,16)*0.27
+            +alignment*4-math.max(0,margin-near)*9-jumps*2.5
+        if run<=12 then
+            local open=AH.OpenAt(rp+dir*run,dir,feetY,now)
+            if open==0 then score-=25 elseif open==1 then score-=6 end
         end
-        if Flat(state.aim - rp).Magnitude >= 1.5 then return state.aim end
+        options[#options+1]={point=point,dir=dir,score=score}
     end
-    state.aim = nil
-    if now < (state.nextAt or 0) or (not closing and distance > 10) then return nil end
-    forward = forward and Flat(forward) or away
-    if forward.Magnitude < 0.1 or forward.Unit:Dot(away) < 0.35 then forward = away end
-    forward = forward.Unit
-    local across = Vector3.new(-forward.Z, 0, forward.X)
-    local preferred = state.side and -state.side or (math.random() < 0.5 and -1 or 1)
-    local best, bestScore, bestDir, bestSide
-    -- Randomize the preferred angle once per burst, never once per frame.
-    local first = math.random() < 0.5 and 45 or 60
-    for _, angle in ipairs({ first, first == 45 and 60 or 45 }) do
-        for _, side in ipairs({ preferred, -preferred }) do
-            local rad = math.rad(angle)
-            local dir = forward * math.cos(rad) + across * (math.sin(rad) * side)
-            if dir:Dot(away) > 0.15 then
-                local run, jumps = AH.Scan(rp, dir, feetY)
-                if run >= 8 or (run >= 6 and jumps > 0) then
-                    local point = rp + dir * math.min(run, 8)
-                    local after = Flat(point - pred).Magnitude
-                    if after > Flat(rp - pred).Magnitude + 0.5 and safe(point) then
-                        local score = after + math.min(run, 12) * 0.25 + jumps * 0.4 + (side == preferred and 2 or 0)
-                        if not bestScore or score > bestScore then
-                            best, bestScore, bestDir, bestSide = point, score, dir, side
-                        end
-                    end
-                end
-            end
+    if forward and forward.Magnitude>0.1 then add(forward.Unit) end
+    for _,angle in ipairs({0,25,-25,50,-50,75,-75,90,-90}) do
+        local rad=math.rad(angle)
+        add(away*math.cos(rad)+across*math.sin(rad))
+    end
+    table.sort(options,function(a,b)return a.score>b.score end)
+    local best
+    for _,option in ipairs(options) do
+        if usable(option.point) then
+            best=option.point
+            AH.Dir=option.dir
+            break
         end
     end
-    if not best then
-        state.nextAt = now + 0.2 -- Do not rescan both sides every heartbeat in a narrow lane.
-        return nil
-    end
-    state.aim, state.side, state.checkAt = best, bestSide, now + 0.06
-    state.untilAt = now + 0.28 + math.random() * 0.1
-    state.nextAt = now + (distance <= 10 and 0.72 or 0.9) + math.random() * 0.2
-    AH.Dir = bestDir
+    if not best then state.nextAt=now+0.14 return nil end
+    state.aim,state.checkAt=best,now+0.07
+    state.untilAt=now+math.clamp((Flat(best-rp).Magnitude-1.8)/math.max(speed,6),0.10,0.45)
+    state.nextAt=state.untilAt
     return best
 end
 -- Commit to a nearby open door that changes the red-alert heading. Door
@@ -18498,7 +18642,7 @@ function AH.CloseDoorBehind(g, rp)
     end)
     if FH.Diag then FH.Diag("evade", "door-closed-behind") end
 end
-function AH.OpenDoorAim(rp, bp, feetY, state, forward, danger)
+function AH.OpenDoorAim(rp, bp, feetY, state, forward, danger, velocity)
     local now = os.clock()
     if not danger or not bp then
         state.lane = nil
@@ -18513,7 +18657,9 @@ function AH.OpenDoorAim(rp, bp, feetY, state, forward, danger)
     local function safe(from, point)
         local step = Flat(point - from)
         local t = math.clamp(Flat(bp - from):Dot(step) / math.max(step:Dot(step), 0.01), 0, 1)
-        return Flat(from + step * t - bp).Magnitude >= minClosest and AH.LaneClear(from, point, feetY)
+        return Flat(from + step * t - bp).Magnitude >= minClosest
+            and AH.Separation(from,point,bp,velocity)>=minClosest-0.75
+            and not FH.LaneRejected(from,point,feetY) and AH.LaneClear(from, point, feetY)
     end
     local function target(lane)
         local g = lane.door
@@ -18559,7 +18705,8 @@ function AH.OpenDoorAim(rp, bp, feetY, state, forward, danger)
     for _, door in ipairs(Doors) do
         if IsInWorld(door) and FH.DoorInfo(door) then
             local g = FH.DoorGeom(door, rp)
-            if g and FH.DoorOnFloor(g, rp, feetY) and not FH.DoorBlocked(g) then
+            if g and FH.DoorOnFloor(g, rp, feetY) and Flat(g.NearPos-rp).Magnitude<=22
+                and not FH.DoorBlocked(g) then
                 local toward = Flat(g.Center - rp)
                 local distance = Flat(g.NearPos - rp).Magnitude
                 if distance <= 22 and toward.Magnitude > 0.5 then
@@ -18793,15 +18940,21 @@ function AH.CalmNow(e)
     if not e or e.danger then return false end
     local d = e.dist or math.huge
     if d >= AH.ThreatRange(AH.LeaveRange) then return true end
+    if d>=AH.ThreatRange(18) and (e.lostFor or 0)>1.4 and (e.closing or 0)<1 then return true end
     local closing = e.closing or 0
     if d >= AH.ThreatRange(32) and closing < 2 then return true end
     if d >= AH.ThreatRange(24) and closing < 4 and (e.lostFor or 0) >= 2 then return true end
     return false
 end
-function AH.PathEscape(tok)
-    local e = AH.Last
-    local root = RootNow()
-    if not (root and e.pos) then return end
+function AH.PathEscape(tok,state)
+    local e = AH.Eval()
+    local root,hum = RootNow(),GetHumanoid()
+    if not (root and hum and e.pos and TokOK(tok)) or e.free or e.afk then return end
+    state=state or {}
+    local now=os.clock()
+    if now<(state.nextRoute or 0) then return end
+    state.nextRoute=now+0.18
+    local feet=FH.Feet(hum,root)
     local rp, bp = root.Position, e.pos
     local away = Flat(rp - bp)
     away = away.Magnitude > 0.5 and away.Unit or Vector3.new(1, 0, 0)
@@ -18812,7 +18965,14 @@ function AH.PathEscape(tok)
         local dB, dMe = Flat(point - bp).Magnitude, Flat(point - rp).Magnitude
         -- Never a goal the Beast is nearer to than we are.
         if dB < dMe + 2 or dB < myGap then return end
-        cands[#cands + 1] = { p = point, score = dB - dMe * 0.25 + (bonus or 0) + math.random() * 3 }
+        if dMe<5 or state.failed and now<state.retryAt and (point-state.failed).Magnitude<6 then return end
+        local dir=Flat(point-rp).Unit
+        local gap=AH.Separation(rp,point,bp,e.vel,hum.WalkSpeed)
+        local score=math.min(dB-myGap,18)-dMe*0.25+(bonus or 0)
+            -math.max(0,math.min(myGap,8)-gap)*5 - math.abs(point.Y-rp.Y)*0.9
+        if AH.Dir then score+=dir:Dot(AH.Dir)*3 end
+        if FH.LaneRejected(rp,point,feet) or FH.VentBetween(rp,point,6) then score-=35 end
+        cands[#cands+1]={p=point,score=score,dir=dir}
     end
     add(AH.PickFlee(rp, bp), 0)
     for _, door in ipairs(Doors) do
@@ -18836,19 +18996,38 @@ function AH.PathEscape(tok)
         end
     end
     table.sort(cands, function(a, b) return a.score > b.score end)
-    local goal = cands[1] and cands[1].p
+    -- Only the strongest candidates pay for the full approach probe.
+    -- If none has a clear first leg, let the planner find a connector.
+    local goal,best
+    for i=1,math.min(6,#cands) do
+        local c=cands[i]
+        local score=c.score
+        if Follow.CoastClear(tok,hum,root,rp+c.dir*4,feet) then score+=15 end
+        if FH.ApproachClear(rp,c.p) then score+=8 end
+        if not best or score>best then best,goal=score,c.p end
+    end
     if not goal then return end
-    local t0 = os.clock()
-    Follow.WalkTo(
-        tok,
-        function() return goal end,
-        3.5,
-        function()
-            return not tok.ok() or os.clock() - t0 > 4 or AH.Down() or AH.PodsPending()
-                or os.clock() - t0 > 0.6 and AH.CalmNow(AH.Eval())
-        end,
-        { noDoor = false, maxTime = 4, nearOk = 6, evade = true, windows = true }
-    )
+    local t0,anchor,progress=os.clock(),rp,os.clock()
+    local stalled=false
+    local result=Follow.WalkTo(tok,function() return goal end,3.5,function()
+        if not TokOK(tok) or RootNow()~=root or AH.Down() or AH.PodsPending() or FH.ExitPriority() then return true end
+        local t=os.clock()
+        if Flat(root.Position-anchor).Magnitude>0.85 or FH.IsWorking(tok) or Follow.Held
+            or hum.FloorMaterial==Enum.Material.Air then anchor,progress=root.Position,t end
+        if t-progress>0.55 then stalled=true return true end
+        local live=AH.Eval()
+        if not live.pos or live.free or live.afk or t-t0>0.5 and AH.CalmNow(live) then return true end
+        local leg=FH.Motion.token==tok and FH.Motion.aim
+        if leg and live.danger and (live.dist or math.huge)<20 and not FH.IsWorking(tok)
+            and AH.Separation(root.Position,leg,live.pos,live.vel,hum.WalkSpeed)<math.min(6,live.dist-1) then
+            stalled=true
+            return true
+        end
+        return false
+    end,{noDoor=false,maxTime=math.clamp(Flat(goal-rp).Magnitude/12+0.5,1.2,4),nearOk=5,evade=true,windows=true})
+    if stalled or result=="nopath" or result=="timeout" then
+        state.failed,state.retryAt=goal,os.clock()+2
+    end
 end
 function AH.DropLane(hum, root, point, feetY)
     if not (hum and root and point) or hum.Sit or hum.PlatformStand then return nil end
@@ -19151,7 +19330,9 @@ function AH.Go(tok)
         else
             safeSince = nil
         end
-        if safeSince and now - safeSince >= AH.SafeTime and not AH.ActiveDrop(tok, hum, root) then break end
+        if safeSince and now-safeSince>=((e.lostFor or 0)>1.4 and 0.35 or AH.SafeTime)
+            and not AH.ActiveDrop(tok,hum,root) and not (doorState.lane and doorState.lane.crossing
+                and now<(doorState.untilAt or 0)) then break end
         local rp = root.Position
         local feetY = FH.Feet(hum, root)
         FH.RefreshFilter()
@@ -19178,16 +19359,16 @@ function AH.Go(tok)
             or nil
         local door = not (drop or vault)
                 and doorState.lane
-                and AH.OpenDoorAim(rp, e.pos, feetY, doorState, AH.Dir, e.danger)
+                and AH.OpenDoorAim(rp, e.pos, feetY, doorState, AH.Dir, e.danger,e.vel)
             or nil
-        local burst = not (drop or vault or door)
+        local burst = not (orbit or drop or vault or door)
                 and jukeState.aim
                 and AH.JukeAim(rp, e.pos, e.vel, feetY, jukeState, AH.Dir, e.danger)
             or nil
         if not (orbit or drop or vault or door or burst) then
             drop = AH.DropAim(tok, hum, root, e.pos, e.vel, feetY, AH.Dir, e.danger)
             vault = not drop and AH.VaultAim(rp, e.pos, e.vel, feetY, vaultState, AH.Dir, e.danger) or nil
-            door = not (drop or vault) and AH.OpenDoorAim(rp, e.pos, feetY, doorState, AH.Dir, e.danger) or nil
+            door = not (drop or vault) and AH.OpenDoorAim(rp, e.pos, feetY, doorState, AH.Dir, e.danger,e.vel) or nil
             burst = not (drop or vault or door) and AH.JukeAim(rp, e.pos, e.vel, feetY, jukeState, AH.Dir, e.danger)
                 or nil
         end
@@ -19247,7 +19428,7 @@ function AH.Go(tok)
                             FH.TryJump(liveHum, liveRoot, point, nil, kind, sill, tok)
                         end
                     else
-                        AH.PathEscape(tok)
+                        AH.PathEscape(tok,deadEndState)
                     end
                 end
             end
@@ -19264,7 +19445,7 @@ function AH.Go(tok)
                     -- Look further ahead at speed so low props are hopped
                     -- in stride instead of run into (lost speed, caught).
                     local reach = math.clamp(Flat(root.AssemblyLinearVelocity).Magnitude * 0.3, 3.4, 5.5)
-                    local kind, sill = FH.Profile(rp.X, rp.Z, dir, feetY, reach)
+                    local kind, sill = FH.Profile(rp.X, rp.Z, dir, feetY, math.min(reach,dv.Magnitude))
                     if kind == "jump" or kind == "jump2" then
                         jumpKind, jumpSill = kind, sill
                     elseif kind == "wall" or kind == "door" then
@@ -19280,10 +19461,14 @@ function AH.Go(tok)
                             aim=Follow.Bypass(tok,hum,root,bypass,blocked,nil,feetY,now,e.pos)
                         end
                         if not aim and e.pos then
-                            local replacement, _, trapped = AH.Steer(rp, e.pos, e.vel, feetY, false)
+                            local replacement = AH.Steer(rp, e.pos, e.vel, feetY, false)
                             if replacement and not FH.LaneRejected(rp,replacement,feetY)
                                 and AH.LaneClear(rp,replacement,feetY) then aim=replacement end
-                            if trapped or not aim then trapN,trapForward=1,dir end
+                            if not aim then
+                                local point=AH.CornerAim(rp,e.pos,feetY,dir)
+                                if point and Follow.CoastClear(tok,hum,root,point,feetY) then aim=point end
+                            end
+                            if not aim then trapN,trapForward=1,dir end
                         end
                         if aim then dv=Flat(aim-rp) else
                             if FH.Motion.token==tok then FH.ReleaseMotion(tok,true) end
@@ -19325,7 +19510,7 @@ function AH.Go(tok)
                             aim, lastSteer = leap, now
                         else
                             if FH.Diag then FH.Diag("evade", "oscillation-path-escape") end
-                            AH.PathEscape(tok)
+                            AH.PathEscape(tok,deadEndState)
                             aim, lastSteer = nil, os.clock()
                         end
                         trapN, stuckN = 0, 0
@@ -24209,6 +24394,12 @@ function Cmd.pcWords(text)
 end
 function Cmd.pcIntent(text)
     local t=Cmd.pcWords(text):gsub("%f[%a]computers?%f[%A]","pc"):gsub("%f[%a]pcs%f[%A]","pc")
+    -- Keep urgency modifiers local to PC requests, after the command's
+    -- negation/report guards. Don't reinterpret "a fast pc" as a request.
+    for _=1,2 do
+        t=t:gsub(" fast$",""):gsub(" quick$",""):gsub(" quickly$",""):gsub(" asap$","")
+            :gsub(" now$",""):gsub(" nhanh$",""):gsub(" pls$",""):gsub(" please$","")
+    end
     if table.find({"where can i hack","where can we hack","where do i hack","where to hack"},t) then return true end
     if t=="any pc left" then return false end
     if not Cmd.Has(t,{"pc","may tinh","may","comp"}) then return false end
@@ -25348,10 +25539,23 @@ function Cmd.pursue(tok,chase,me,tr,point,now)
         return false
     end
     anchor.checked=now
-    local safe,kind=FH.TraversalLane(tok,h,me,endpoint,feet,reach,true)
-    if safe~=true or kind=="jump" or kind=="jump2" or kind=="stairs"
-        or not FH.ApproachClear(me.Position,endpoint) then
-        chase.runAnchor,chase.routeUntil=nil,now+0.32
+    local function runnable(pt)
+        local safe,kind=FH.TraversalLane(tok,h,me,pt,feet,reach,true)
+        return safe==true and not kind and FH.ApproachClear(me.Position,pt)
+            and not FH.VentBetween(me.Position,pt,reach)
+    end
+    if not runnable(endpoint) then
+        -- A lateral lead can clip a door frame while the actual sight
+        -- line remains walkable. Check it now instead of losing a route.
+        local direct=Flat(tr.Position-me.Position)
+        if direct.Magnitude>Cmd.HitRange and (point-tr.Position).Magnitude>0.8
+            and (not chase.auto or chase.seen) then
+            local fallback=me.Position+direct.Unit*math.min(reach,direct.Magnitude)
+            if not FH.LaneRejected(me.Position,fallback,feet) and runnable(fallback) then
+                return FH.Move(tok,h,fallback,false)
+            end
+        end
+        chase.runAnchor,chase.routeUntil=nil,now+0.22
         return false
     end
     if not FH.Move(tok,h,endpoint,false) then return false end
@@ -25407,7 +25611,7 @@ function Cmd.Hit(speaker, text, id, hint, capture, silent, auto)
     local function goal()
         local r,me=troot(),RootNow()
         if not r or not me then return nil end
-        if not Cmd.observe(chase,me,r,os.clock()) then return chase.lastPoint end
+        if not Cmd.observe(chase,me,r,os.clock()) then return chase.corner or chase.lastPoint end
         if not auto then return Follow.lead(chase.motion,me,r,true,os.clock()) end
         chase.predicted=chase.predicted or Follow.lead(chase.motion,me,r,true,os.clock())
         return chase.predicted
@@ -25468,7 +25672,7 @@ function Cmd.Hit(speaker, text, id, hint, capture, silent, auto)
         elseif auto and chase.phase=="chase" and not Cmd.observe(chase,me,tr,os.clock()) then
             -- Search only the last visible corner. A brief occlusion shouldn't
             -- flip the target, nor should it reveal a hidden player's new room.
-            local point=chase.lastPoint
+            local point=chase.corner or chase.lastPoint
             if not point or os.clock()-chase.lastSeen>=3.2 or (me.Position-point).Magnitude<2.5 then
                 auto.cool[target]=os.clock()+5
                 break
@@ -25477,7 +25681,7 @@ function Cmd.Hit(speaker, text, id, hint, capture, silent, auto)
                 return not tok.ok() or RootNow()~=me or troot()~=tr or os.clock()-chase.lastSeen>=3.2
                     or Cmd.observe(chase,me,tr,os.clock())
             end,{maxTime=3.2,nearOk=2.5,windows=false,stopAtEnd=false})
-            task.wait(0.05)
+            if not chase.seen then task.wait(0.03) end
         elseif FH.True(target,FH.RAG) or (chase.capture and chase.phase~="chase" and Cmd.linked(target)) then
             FH.ReleaseMotion(tok,true)
             chase.motion={}
@@ -25532,7 +25736,12 @@ function Cmd.Hit(speaker, text, id, hint, capture, silent, auto)
                     local r2, m2 = troot(), RootNow()
                     if not r2 or not m2 then return true end
                     local now=os.clock()
-                    if not Cmd.observe(chase,m2,r2,now) then return true end
+                    if not Cmd.observe(chase,m2,r2,now) then
+                        -- Keep the existing path on a momentary frame/column
+                        -- occlusion. No swing, Runner or tracking behind walls.
+                        return not chase.lastSeen or now-chase.lastSeen>=0.34 or not chase.corner
+                            or (m2.Position-chase.corner).Magnitude<2.5
+                    end
                     if rotate or reconsider(m2,r2,now) then rotate=true return true end
                     if now>=nextProbe then
                         nextProbe=now+0.15
@@ -26879,8 +27088,18 @@ function Cmd.observe(chase,root,r,now)
         chase.seen=Cmd.visible(root,r,chase.lastSeen~=nil)
         if chase.seen then
             chase.lastSeen,chase.lastPoint=now,r.Position
-            chase.predicted=nil
-        else
+            chase.predicted,chase.corner=nil,nil
+            local velocity=Flat(r.AssemblyLinearVelocity)
+            chase.bearing=velocity.Magnitude>4 and velocity.Magnitude<32 and velocity.Unit or nil
+        elseif not chase.corner then
+            -- Freeze the point at loss of sight. Only extrapolate along a
+            -- visible, supported continuation, never sample hidden movement.
+            chase.corner=chase.lastPoint
+            if chase.bearing and chase.lastPoint and now-chase.lastSeen<0.24 then
+                local look=chase.lastPoint+chase.bearing*3.4
+                if FH.ApproachClear(chase.lastPoint,look) and not FH.VentBetween(chase.lastPoint,look)
+                    and Follow.GoalOnFloor(GetHumanoid(),root,look) then chase.corner=look end
+            end
             chase.motion,chase.runAnchor={},nil
         end
     end
@@ -26929,7 +27148,8 @@ function Cmd.patrolGoal(q,root,now)
         if score and cost>=score then return end
         if feet and FH.LaneRejected(root.Position,pos,feet) then cost+=24 end
         if math.abs(d.Y)<4 and flat.Magnitude>1 and flat.Magnitude<38 then
-            if not FH.ApproachClear(root.Position,pos) then cost+=14 end
+            if FH.VentBetween(root.Position,pos) then cost+=36
+            elseif not FH.ApproachClear(root.Position,pos) then cost+=14 end
             if slot and not FH.KeyboardLane(object,slot,root.Position,pos) then cost+=10 end
         end
         if not score or cost<score then best,point,score=object,pos,cost end
@@ -26953,8 +27173,9 @@ function Cmd.patrolGoal(q,root,now)
     end
     -- In the last room, keep moving through a different opening rather
     -- than circling the same desk or walking back to the exit immediately.
-    if not best and #Doors>0 and (deskRemaining or #ExitDoors==0 or q.noGate) then
+    if (not best or score and score>40) and #Doors>0 and (deskRemaining or #ExitDoors==0 or q.noGate) then
         local first=q.doorCursor or 1
+        local destination=point
         for offset=0,math.min(#Doors,16)-1 do
             local door=Doors[(first+offset-1)%#Doors+1]
             if not door.Parent or not door:IsDescendantOf(q.map) or table.find(ExitDoors,door) then continue end
@@ -26966,7 +27187,13 @@ function Cmd.patrolGoal(q,root,now)
             local ground=Workspace:Raycast(Vector3.new(beyond.X,feet+2,beyond.Z),Vector3.new(0,-4,0),rayParams)
             if ground and ground.Normal.Y>0.65 and math.abs(ground.Position.Y-feet)<1.25 then
                 local watch=Vector3.new(beyond.X,root.Position.Y,beyond.Z)
-                if not FH.VentBetween(g.Center,watch) then consider(door,watch,6) end
+                local connects=not destination or Flat(destination-watch).Magnitude+5<Flat(destination-root.Position).Magnitude
+                if connects and not FH.VentBetween(g.Center,watch) then
+                    -- Include the remaining trip when comparing a doorway
+                    -- to a PC. Never trade a clear direct route for a stop.
+                    local extra=destination and (Flat(destination-watch).Magnitude+1) or 6
+                    consider(door,watch,extra)
+                end
             end
         end
         q.doorCursor=(first+15)%#Doors+1
@@ -27012,7 +27239,7 @@ function Cmd.patrol(q,id,root)
             scan=os.clock()+0.10
             local enemy=Cmd.beastPick(q,root,os.clock())
             if enemy then
-                q.lock,q.lockUntil,intercept=enemy,os.clock()+1.2,true
+                q.lock,q.lockUntil,intercept=enemy,os.clock()+1.2,enemy
                 return true
             end
             if reached() or desk and FH.Done(best) then return true end
@@ -27023,7 +27250,13 @@ function Cmd.patrol(q,id,root)
     local speed=math.max(GetHumanoid().WalkSpeed,8)
     local budget=math.clamp(distance*1.65/speed+2,4,22)
     local result=Follow.WalkTo(tok,function()return point end,4,stop,{windows=false,maxTime=budget,nearOk=4,stopAtEnd=false})
-    if not tok.ok() or intercept or not best.Parent or RootNow()~=root then return end
+    if not tok.ok() or RootNow()~=root then return end
+    if intercept then
+        local r=intercept.Character and intercept.Character:FindFirstChild("HumanoidRootPart")
+        if r and Cmd.beastEligible(intercept) and Cmd.visible(root,r,false) then return intercept end
+        return
+    end
+    if not best.Parent then return end
     if reached() then
         q.visited[best],q.blocked[best]=os.clock(),nil
     elseif result~="abort" then
@@ -27082,12 +27315,13 @@ function Cmd.beastStep()
     local id=Cmd.Token
     Cmd.ActiveId=id
     local ok,err=pcall(function()
-        if free then Cmd.watchHack(q,id)
-        elseif not p then Cmd.patrol(q,id,root)
-        else Cmd.Hit(p,"",id,nil,true,true,q) end
+        if free then Cmd.watchHack(q,id) return end
+        if not p then p=Cmd.patrol(q,id,root) end
+        -- Hand off in this scheduler turn, after revalidating the observation.
+        if p and Cmd.CanAct(id) and Cmd.beastLive(q,"normal") then Cmd.Hit(p,"",id,nil,true,true,q) end
     end)
     Cmd.Cleanup(id)
-    if not free and q.lock==p then q.lockUntil=os.clock()+1.5 end
+    if not free and p and q.lock==p then q.lockUntil=os.clock()+1.5 end
     if not ok then
         if p then q.cool[p]=os.clock()+5 end
         q.readyAt=os.clock()+1
@@ -27100,7 +27334,7 @@ task.spawn(function()
             local ok,err=pcall(Cmd.beastStep)
             if not ok then warn("[Beast round] "..tostring(err)) task.wait(1) end
         end
-        task.wait(Cmd.round and CB.Active and not Cmd.ActiveId and 0.055 or 0.3)
+        task.wait(Cmd.round and CB.Active and not Cmd.ActiveId and 0.03 or 0.3)
     end
 end)
 
@@ -28071,8 +28305,11 @@ function CB.tryLocal(item)
             local social=not item.action and not item.dispute and (CB.gestureCue(item.text)~=nil
                 or CB.receiptQuestion(norm)
                 or table.find({"how are you","how are u","you there","u there","what s up","whats up"},norm))
+            local statusQuestion=Cmd.Has(norm,{"wyd","what are you doing","what are u doing","what you doing","what u doing","đang làm gì"})
             item.check=function()
                 local live=CB.liveFacts(item)
+                if statusQuestion and (live.hacking~=packet.hacking or live.ragdoll~=packet.ragdoll
+                    or live.activity~=packet.activity) then return false end
                 for _,key in ipairs({"roundId","epoch","selfUserId","selfDisplayName","role","captured","escaped","speakerCaptured",
                     "gate","beast","trapped","freeRound","roleVerified","crossing","actorId"}) do
                     if live[key]~=packet[key] then return false end

@@ -110,6 +110,20 @@ class DialogueTest(unittest.TestCase):
                                lambda *_args,**_kw:next(answers))
         self.assertEqual(result,["Messi for passing but Ronaldo overall"])
 
+    def test_consistent_personal_choice_under_fallback(self):
+        for msg,wrong,right in (("coffee or boba?", "coffee please decaf", "boba"),
+                                 ("boba or tea", "tea not boba", "boba"),
+                                 ("Messi or Ronaldo?", "Messi", "Ronaldo")):
+            replies=iter((wrong,right))
+            self.assertEqual(self.room.reply(turn(msg),model=lambda *a,**kw:next(replies),compact=True),[right])
+        self.assertEqual(self.reply(turn("coffee or boba"),"boba again as usual 奶茶太好喝了"),["boba"])
+        for msg in ("which did i pick coffee or boba?", "who passes better Messi or Ronaldo?",
+                    "coffee or tea?", "my pick is coffee", "what about boba?"):
+            self.assertIsNone(live.personal_choice(turn(msg)))
+        self.assertIsNone(live.personal_choice(turn("boba or coffee",dispute=True)))
+        self.reply(turn("i prefer coffee over boba",turn=1),"black or with milk?")
+        self.assertEqual(self.reply(turn("what did i pick?",turn=2,heardTurn=1,heardCount=1),"coffee"),["coffee"])
+
     def test_dispute_and_quotes(self):
         data=turn("i was finishing the last pc",dispute=True,
                   nearby=[dict(speaker="p1",text="you left me"),dict(speaker="game",text="https://example.org")])
@@ -287,7 +301,7 @@ class DialogueTest(unittest.TestCase):
                 try:
                     url=f'http://127.0.0.1:{live.PORT}/health'
                     with live.http.open(url,timeout=3) as response:
-                        self.assertEqual(json.load(response),dict(service="ROC",release="5.1",protocol=2,scoped=True))
+                        self.assertEqual(json.load(response),dict(service="ROC",release="5.2",protocol=2,scoped=True))
                     for headers in ({"Origin":"https://example.invalid"},{"Host":"other"}):
                         with self.assertRaises(HTTPError) as error:
                             live.http.open(Request(url,headers=headers),timeout=3)

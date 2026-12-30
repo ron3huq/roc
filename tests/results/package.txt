@@ -1,13 +1,13 @@
-................Generated (delivery unconfirmed) 0.00s | qwen2.5:3b | 1
+.................Generated (delivery unconfirmed) 0.00s | qwen2.5:3b | 1
 .........Ollama TimeoutError | retry enabled
 Ollama TimeoutError | retry enabled
 Switching to the smaller installed model
 Generated (delivery unconfirmed) 0.00s | qwen2.5:3b | 1 | compact
 .......Generated (delivery unconfirmed) 0.00s | identity | 1
-.....
+.........
 ----------------------------------------------------------------------
-Ran 37 tests in 1.620s
+Ran 42 tests in 1.783s
 
 OK
-Compiled 33 KLOC into 1237 KB bytecode (read 0.00s, parse 0.02s, compile 0.07s)
+Compiled 33 KLOC into 1250 KB bytecode (read 0.00s, parse 0.04s, compile 0.13s)
 Verified 17 files in ROC_AI_60s.zip

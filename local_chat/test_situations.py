@@ -107,5 +107,35 @@ class Cases(unittest.TestCase):
             finally:
                 server.shutdown()
 
+class DialogueQuality(unittest.TestCase):
+    def test_echoes(self):
+        for q,raw in (('u so bad lol','lol u so bad'),('stop copy me','stop copy | me'),
+                      ('hey / ill report u',"i'll report you"),('idk','idk'),
+                      ('why u say that','why you say that?'),('đừng nhại mình','ĐỪNG NHẠI MÌNH')):
+            self.assertTrue(live.parrots(live.format_reply(raw,[],False),data(q)),q)
+            answers=iter([raw,'my bad'])
+            self.assertEqual(live.Room().reply(data(q),model=lambda *a,**kw:next(answers)),['my bad'])
+        for q,answer in [('hey','hey'),('coffee or boba','boba'),('Ronaldo or Messi','Ronaldo')]:
+            self.assertFalse(live.parrots([answer],data(q)))
+    def test_noise_is_not_memory(self):
+        room=live.Room()
+        q=data('stop copying me')
+        self.assertEqual(room.reply(q,model=lambda *a,**kw:'stop copying me'),[])
+        self.assertFalse(room.pending)
+        self.assertTrue(live.parrots(['your turn now'],data('ok',nearby=[dict(speaker='speaker',text='your turn now')])))
+    def test_unsupported_claims(self):
+        for out in ["you're the one who keeps dying in the lobby","you just died","check the east corridor",
+                    "just got out of the rubble still breathing","last seen in sector 7","fine report me",
+                    "i didn't join the round","i'm not copying you","lol u so bad"]:
+            self.assertTrue(sit.conflict([out],data("stop copying me")),out)
+    def test_status(self):
+        for status,answer in [(dict(hacking=True),"hacking a PC"),(dict(captured=True),"stuck in a pod"),
+                    (dict(role='beast',chasing=True),"chasing you"),(dict(crossing=True),"trying to get out"),
+                    (dict(role='lobby'),"waiting for the next round")]:
+            self.assertEqual(live.Room().reply(data("what are u doing",**status)),[answer])
+        self.assertEqual(live.Room().reply(data("find pc fast",guiding=True)),["follow me"])
+        self.assertEqual(live.Room().reply(data("find pc fast")),["want me to lead?"])
+
+
 if __name__=="__main__":
     unittest.main()

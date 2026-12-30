@@ -134,6 +134,18 @@ def decide(d,history):
         return Plan("correct","CLARIFY",say("which PC?" if "pc" in t else "which one?","cái nào vậy?"))
     if d.get("roleVerified") is False and re.search(r"\b(?:beast|survivor|escaped?|get out|save|rescue|hack(?:ing)?|role|pod|gate|exit|door|pcs?|computers?|máy|thoát|cứu)\b",t):
         return Plan("unverified","DECLINE",say("not sure yet","mình chưa rõ"),"unknown")
+    if not d.get("action") and not d.get("dispute") and re.fullmatch(
+            r"(?:wyd|what (?:are )?(?:u|you) (?:doing|doin)|(?:bạn |cậu )?đang làm gì)(?: rn| now| thế| vậy)?",t):
+        if d.get("roleVerified") is False:
+            return Plan("status","DECLINE",say("not sure yet","chưa rõ"),"unknown")
+        if d["role"]=="lobby":
+            return Plan("status","REPLY",say("waiting for the next round","đợi ván sau"),"role")
+        for key,en,vn in (("captured","stuck in a pod","đang bị nhốt"),("ragdoll","i'm down","bị hạ rồi"),
+                          ("crossing","trying to get out","đang tìm cách thoát"),("guiding","showing you the PC","đang dẫn bạn tới máy"),
+                          ("hacking","hacking a PC","đang hack máy"),("chasing","chasing you","đang đuổi bạn"),
+                          ("following","following you","đang theo bạn")):
+            if d.get(key) and (key!="hacking" or d["role"]=="survivor") and (key!="chasing" or d["role"]=="beast"):
+                return Plan("status","REPLY",say(en,vn),key)
     if re.fullmatch(r"(?:did (?:you|u) (?:finish|complete|hack)|have you finished) (?:that |the |a )?(?:pc|computer)",t):
         event=next((x for x in d.get("events",[]) if x["kind"]=="pc" and x["source"]=="contact"),None)
         activity=d.get("activity","")
@@ -157,6 +169,10 @@ def decide(d,history):
         return Plan("attribution","REPLY","can't tell for sure","unknown")
     if re.search(r"\b(?:you|u) (?:camped|were camping|camping) me\b",t):
         return Plan("accusation","CLARIFY","when was that?")
+    if not d.get("action") and re.fullmatch(r"(?:can (?:you|u) )?(?:find|locate|look for) (?:me |us )?(?:the |a )?(?:last )?(?:pc|computer)(?: fast| quick| quickly| pls| please| asap| now)*",t):
+        if d.get("guiding"):
+            return Plan("guide","ACKNOWLEDGE",say("follow me","đi theo mình"),"guiding")
+        return Plan("guide","CLARIFY",say("want me to lead?","muốn mình dẫn đi không?"))
     if re.search(r"\b(?:where|wheres|where's).*\b(?:pcs?|computers?)\b|(?:máy|pc).*ở đâu",t):
         return Plan("location","REPLY",say("not sure where it is","chưa rõ máy ở đâu"),"unknown")
     if re.search(r"\b(?:how many|bao nhiêu|còn mấy)\b.*\b(?:pcs?|computers?|máy)\b",t):
@@ -231,6 +247,18 @@ def conflict(lines,d):
         return "motion"
     if re.search(r"\b(?:im|i am) (?:still )?(?:hacking|the beast|a survivor)\b",s) and d.get("roleVerified") is False:
         return "role"
+    if re.search(r"\b(?:just |barely )?got out of (?:the |a )?\w+",s) or re.search(r"\b(?:you|u|we|i|youre the one who) (?:keep |keeps |just |already |were |are )*(?:died|dying|lost|got caught|got hit|got frozen|got captured|didnt join|got out of)\b",s):
+        return "unverified"
+    if re.search(r"\b(?:report (?:me|you|u)|go ahead and report|i hate (?:you|u)|ghost in the machine)\b",s):
+        return "escalation"
+    if re.search(r"\b(?:you|u) (?:are |r )?(?:so )?(?:bad|trash|stupid|dumb|terrible)\b",s):
+        return "insult"
+    if re.search(r"\b(?:stop (?:copy|copying|repeating)|why .*copying)\b",clean(d["text"])) and re.search(r"\b(?:not|never|didnt|dont) (?:copy|copying|repeating)\b",s):
+        return "dismissal"
+    if re.search(r"\b(?:last seen|scanning|searching|checking|check|try|head to|go to|im in|im at|in|at|near) (?:in |the )?(?:(?:east|west|north|south|left|right|old) )?(?:zone|sector|corridor|hallway|generator|lab|room|stairs|library|rubble)\b",s):
+        return "location"
+    if re.search(r"\b(?:im |i am |just )?(?:patrolling|scanning|looking for|hunting|running to|walking to|heading to)\b",s):
+        return "motion"
     for pattern,key in CLAIMS:
         if re.search(pattern,s) and not (d.get(key)=="open" if key=="gate" else key!="unverified" and d.get(key) is True):
             return key
