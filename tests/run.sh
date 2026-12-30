@@ -4,6 +4,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 luau-compile --null v5
+luau-compile --null v5_classic
 casefile=$(mktemp --suffix=.luau)
 trap 'rm -f "$casefile"' EXIT
 cat tests/roblox_mock.luau v5 tests/v5_cases.luau > "$casefile"
@@ -36,6 +37,7 @@ python3 -B tests/regression51.py
 python3 -B tests/regression52.py
 python3 -B tests/regression53.py
 python3 -B tests/regression54.py
+python3 -B tests/regression55.py
 python3 -B tests/nav_bench.py
 python3 -B tests/policy_eval.py
 python3 -B tests/bridge.py

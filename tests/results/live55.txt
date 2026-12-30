@@ -1,0 +1,29 @@
+Live 5.4 baseline dfbe991
+AISLE	0	96	0	0.000
+CONTROLS	0
+NEWROOM	0	5
+RETURNS	0	2
+GATE	0	4
+WALK	0	72	0	0	0.00
+Live 5.5
+AISLE	96	96	0	0.175
+CONTROLS	10
+NEWROOM	5	5
+RETURNS	2	2
+GATE	4	4
+CROSSING	10
+WALK	72	72	0	0	3.72
+Same PC interaction, hold, exit and pod confirmation bodies
+Classic shared scenarios 38
+Classic REARM 96 96 24 8 8 0
+Classic WALK 96 96
+Classic WORSHIP 96 NECK 69 RENDER OK
+Classic HELP 22
+Classic DELIVERY OK
+v5_classic LOOKOUT 6
+v5 LOOKOUT 6
+v5_classic PC input replay
+REPLAY	26	26	26
+v5 PC input replay
+REPLAY	26	26	26
+Both extracted clients passed the HTTP stub scope and receipt tests.

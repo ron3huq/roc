@@ -666,6 +666,7 @@ do
         return "arrived"
     end
     task.wait=coroutine.yield
+    -- BEGIN Live follow dispatch
     for _,case in ipairs({{false,false,false,"route"},{true,false,false,"route"},{false,true,true,"guard"},{false,false,true,"route"}}) do
         blocked,down,match,result=case[1],case[2],case[3],nil
         local co=coroutine.create(Follow.Main)
@@ -795,6 +796,7 @@ do
     FH.True=function(t,f)return down and t==p and f==FH.RAG end
     a.Position=vec(0,0,0)
     print("follow dispatch ok")
+    -- END Live follow dispatch
     -- H uses the existing offered action. A pod by itself is not authority.
     do
     local oldMap,oldPods,oldInfo,oldSelected=GetCurrentMap,AR.Pods,AR.PodInfo,FH.SelectedTrigger
@@ -1005,6 +1007,7 @@ do
         a.CFrame,a.Position,b.Position,hum.MoveDirection=facing,oldPos,other,move
         print("Beast last visible point, floor, obstacles, landing, carry and Runner ok")
     end
+    -- BEGIN Live path and pace
     do
         local oldOs,oldLanes,oldMotion,oldFly=os,FH.LiveLanes,FH.Motion,FH.JumpFlight
         local prevA,prevB,prevSize=a.Position,b.Position,a.Size
@@ -1177,6 +1180,7 @@ do
         Workspace.Raycast,FH.SupportRays=old,params
         print("moving leader pace, approach speed, rotated keyboard inset and solid desk ok")
     end
+    -- END Live path and pace
     -- Simulate an in-range Beast command. Never issue actual mouse input.
     local swings=0
     local oldSay, oldBeast, oldClick, oldAim = CB.Say,FH.AmBeast,Cmd.Click,Cmd.AimBind

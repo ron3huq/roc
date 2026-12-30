@@ -348,7 +348,7 @@ class DialogueTest(unittest.TestCase):
                 try:
                     url=f'http://127.0.0.1:{live.PORT}/health'
                     with live.http.open(url,timeout=3) as response:
-                        self.assertEqual(json.load(response),dict(service="ROC",release="5.4",protocol=2,scoped=True))
+                        self.assertEqual(json.load(response),dict(service="ROC",release="5.5",protocol=2,scoped=True))
                     for headers in ({"Origin":"https://example.invalid"},{"Host":"other"}):
                         with self.assertRaises(HTTPError) as error:
                             live.http.open(Request(url,headers=headers),timeout=3)

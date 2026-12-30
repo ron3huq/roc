@@ -1,4 +1,5 @@
-Compiled 34 KLOC into 1276 KB bytecode (read 0.00s, parse 0.08s, compile 0.13s)
+Compiled 34 KLOC into 1282 KB bytecode (read 0.00s, parse 0.04s, compile 0.09s)
+Compiled 33 KLOC into 1226 KB bytecode (read 0.00s, parse 0.03s, compile 0.07s)
 command addressee, deduplication and cancellation ok
 group context, session isolation, addressing and late followups ok
 watchdog, stale transport result, automatic recovery and slow delivery ok
@@ -52,7 +53,7 @@ offline replay parser, positions, geometry, timeline and truncated final line ok
 12 simulated hours, 144 matches, 259206 individual observations, ring wrap, pause and reload ok
 EXIT	28	28	reverse	0	steps	6869
 ADDRESS	16	16	falseDirect	0
-TRANSITIONS	1500	cpu ms	20.1	ring	64
+TRANSITIONS	1500	cpu ms	22.3	ring	64
 door chain ok
 normal doors 7 modes ok
 full computer rejected, occupied closest slot skipped
@@ -115,10 +116,26 @@ NECK	69
 RENDER OK
 HELP	22
 SERVER OK
+AISLE	96	96	0	0.175
+CONTROLS	10
+NEWROOM	5	5
+RETURNS	2	2
+GATE	4	4
+CROSSING	10
+WALK	72	72	0	0	3.72
+Same PC interaction, hold, exit and pod confirmation bodies
+Classic shared scenarios 38
+Classic REARM 96 96 24 8 8 0
+Classic WALK 96 96
+Classic WORSHIP 96 NECK 69 RENDER OK
+Classic HELP 22
+Classic DELIVERY OK
+v5_classic LOOKOUT 6
+v5 LOOKOUT 6
 v5
-SEGMENT	0	4100	4100	rays	16400	us/call p50	13.4	p95	34.04
-SEGMENT	-9	0	4100	rays	4100	us/call p50	5.42	p95	18.23
-SEGMENT	9	4100	4100	rays	16400	us/call p50	11.66	p95	22.66
+SEGMENT	0	4100	4100	rays	16400	us/call p50	14.01	p95	22.24
+SEGMENT	-9	0	4100	rays	4100	us/call p50	5.93	p95	14.26
+SEGMENT	9	4100	4100	rays	16400	us/call p50	13.41	p95	38.2
 situations 30 / 30 decisions 30 labels 16 macro-F1 1.0
 bounded 1000 64 32 (158592, 160743)
 bounded 2000 64 32 (270532, 275560)
@@ -126,7 +143,7 @@ bounded 3000 64 32 (270784, 275924)
 Generated (delivery unconfirmed) 0.03s | qwen2.5:3b | 1
 boba
 Luau -> HTTP -> stub -> Luau / wrong scope and role switches rejected
-Generated (delivery unconfirmed) 0.05s | qwen2.5:3b | 1
+Generated (delivery unconfirmed) 0.02s | qwen2.5:3b | 1
 yeah this one
 Luau -> HTTP -> stub -> Luau / wrong scope and role switches rejected
 ................Chat 0.00s | idle | 1
@@ -144,6 +161,6 @@ Generated (delivery unconfirmed) 0.00s | qwen2.5:3b | 1 | compact
 .......Generated (delivery unconfirmed) 0.00s | identity | 1
 .........
 ----------------------------------------------------------------------
-Ran 118 tests in 2.410s
+Ran 118 tests in 2.990s
 
 OK

@@ -1,4 +1,4 @@
--- ROC v5 | v5org gameplay base | Live 5.4 | R6 neck sampling and Worship
+-- ROC v5 | v5org gameplay base | Live 5.5 | route recovery and Beast patrol
 -- Standalone Linux Luau validates compilation; Roblox functional behavior needs in-game testing.
 -- Tab: Hacks / Emotes / TP. P: UI lock. C: emote rate on Emotes, walk speed elsewhere.
 -- Auto-accepting friend requests has no supported public Roblox client API here.
@@ -9558,10 +9558,13 @@ function Follow.RescueRouteReturns(g, wps)
     local dir = Follow.RescueDoorDir(g)
     local across = Vector3.new(-dir.Z, 0, dir.X)
     local halfWidth = g.Width and g.Width * 0.5 or 3
+    -- The path can contain a waypoint exactly on the plane of an open door.
+    local startedAcross = false
     for i = 2, #wps do
         local a, b = wps[i - 1].Position, wps[i].Position
         local da, db = dir:Dot(Flat(a - g.Center)), dir:Dot(Flat(b - g.Center))
-        if da > 0 and db < 0 then
+        if da > 0 then startedAcross = true end
+        if startedAcross and da >= 0 and db < 0 then
             local point = a + (b - a) * (da / (da - db))
             if
                 math.abs(across:Dot(Flat(point - g.Center))) <= halfWidth + 1
@@ -9896,6 +9899,8 @@ function Follow.PassDoor(token, g, abort, holdSecs, rescueGoal, rescueState)
     local crossedRoot = RootNow()
     if rescueGoal and rescueState and crossedRoot then
         Follow.RescueDoorCrossed(rescueState, rescueGoal, g, entryPos, crossedRoot.Position)
+    elseif rescueState and rescueState.walkGoal and crossedRoot==entryRoot then
+        rescueState.lastPortal={door=d,root=entryRoot,epoch=generation,at=os.clock(),goal=rescueState.walkGoal}
     end
     return true
 end
@@ -10909,7 +10914,14 @@ function Follow.PlanDoor(token, rp, goal, abort, choose, rescueGoal, rescueState
     cancelled = true
     return ready and result or nil
 end
-function Follow.EscapeRoom(token, rp, abort, goal, maxDist, rescueGoal, rescueState)
+-- A speculative room exit is not a destination. Remember it only for this
+-- walk, never veto a verified route back out or a changed objective.
+function Follow.RecentPortal(state,door,goal,now)
+    local last=state and state.lastPortal
+    return last and last.door==door and last.root==RootNow() and last.epoch==FH.Flow.epoch
+        and now-last.at<4 and goal and (last.goal-goal).Magnitude<5
+end
+function Follow.EscapeRoom(token, rp, abort, goal, maxDist, rescueGoal, rescueState, excluded)
     local now = os.clock()
     local lim = maxDist or 60
     if rescueGoal and rescueState then
@@ -10935,7 +10947,7 @@ function Follow.EscapeRoom(token, rp, abort, goal, maxDist, rescueGoal, rescueSt
     for _, d in ipairs(Doors) do
         if IsInWorld(d) and not (DoorFail[d] and DoorFail[d] > now) and FH.DoorInfo(d) then
             local g = FH.DoorGeom(d, rp)
-            if g and FH.DoorOnFloor(g, rp) then
+            if g and FH.DoorOnFloor(g, rp) and not (excluded and excluded[d]) and not Follow.RecentPortal(rescueState,d,goal,now) then
                 local approach = g.NearPos
                 if rescueGoal then
                     if FH.DoorBlocked(g) then approach = FH.RescueDoorStand(g, rp) end
@@ -10965,7 +10977,7 @@ function Follow.EscapeRoom(token, rp, abort, goal, maxDist, rescueGoal, rescueSt
         end
         if reach then
             DoorTries[g.Door] = (DoorTries[g.Door] or 0) + 1
-            if Follow.PassDoor(token, g, abort, nil, rescueGoal) then return true end
+            if Follow.PassDoor(token, g, abort, nil, rescueGoal, rescueState) then return true end
         end
     end
     return false
@@ -11022,7 +11034,7 @@ function Follow.FindDoorRoute(
         end
     end
     table.sort(cands, function(a, b) return a.s < b.s end)
-    local pick, fallback, bestCost, fallbackCost, fallbackRank, steering
+    local pick, fallback, bestCost, fallbackCost, fallbackRank, steering, excluded
     for i = 1, math.min(doors and 12 or 4, #cands) do
         if not valid() then return nil end
         if pick and os.clock() - now >= (doors and (costLimit and 0.2 or 0.35) or 2) then break end
@@ -11040,7 +11052,8 @@ function Follow.FindDoorRoute(
         end
         if not valid() then return nil end
         if w1 or directNear then
-            if steer and not steering and not doors then
+            local recent = not doors and Follow.RecentPortal(rescueState,g.Door,goal,now)
+            if steer and not steering and not doors and not recent and FH.DoorBlocked(g) then
                 steer(approach)
                 steering = true
             end
@@ -11077,7 +11090,16 @@ function Follow.FindDoorRoute(
             end
             if path then path:Destroy() end
             local completeKind = doors and w2 and Follow.RescueDoorKind(doors, g, true, rp)
-            if doors and w2 and Follow.RescueRouteReturns(g, w2) then completeKind = nil end
+            -- Discard the entire candidate, including its speculative
+            -- fallback. A route that recrosses this portal proved it useless.
+            if w2 and g.Center and Follow.RescueRouteReturns(g,w2) then
+                if not doors then
+                    excluded=excluded or {}
+                    excluded[g.Door]=true
+                    continue
+                end
+                completeKind = nil
+            end
             if w2 and (not doors or completeKind ~= nil) then
                 local total = (l1 or 0) + l2 + 8
                 local cost = FH.RouteCost(w1, l1 or 0, rescueGoal ~= nil)
@@ -11098,7 +11120,7 @@ function Follow.FindDoorRoute(
                     end
                     if offer then offer(g) end
                 end
-            elseif not limitLen and not costLimit then
+            elseif not recent and not limitLen and not costLimit then
                 if rescueGoal then
                     -- A second closed door can hide the rest of the route. Open
                     -- a reachable room exit first, penalizing doors already used.
@@ -11137,7 +11159,7 @@ function Follow.FindDoorRoute(
     pick = pick or fallback
     if not pick then
         if limitLen or costLimit then return nil end
-        return { escape = true }
+        return { escape = true, excluded = excluded }
     end
     if not valid() then return nil end
     if steer and not doors then steer(pick.approach) end
@@ -11171,7 +11193,7 @@ function Follow.DoorRoute(token, rp, goal, abort, limitLen, rescueGoal, rescueSt
     if not g then return false end
     if g.escape then
         if rescueGoal and rescueState then return false end
-        return Follow.EscapeRoom(token, rp, abort, goal, 60, rescueGoal)
+        return Follow.EscapeRoom(token, rp, abort, goal, 60, rescueGoal, rescueState, g.excluded)
     end
     local state = Follow.RescueDoorState(rescueState, rescueGoal)
     if state then
@@ -11601,6 +11623,46 @@ function Follow.CanSteer(tok,h,r)
         and not FH.True(LocalPlayer,FH.RAG) and not FH.True(LocalPlayer,FH.CAP)
 end
 
+-- Detect a repeated *directed* leg. An out-and-back from a dead end
+-- crosses the same positions in the opposite direction and is legal.
+-- Use distance samples so a slow frame or a high FPS cannot fill the buffer.
+function Follow.RepeatedLeg(s,rp,goal,feet,now)
+    local history=s.steps
+    if not history or math.abs(feet-s.level)>1.4 or (goal-s.dest).Magnitude>5 then
+        s.steps,s.level,s.dest,s.length={{p=rp,at=now,d=0}},feet,goal,0
+        s.loopCount,s.loopAt=0,nil
+        return
+    end
+    local previous=history[#history]
+    local step=Flat(rp-previous.p)
+    if step.Magnitude<1.45 then return end
+    local dir=step.Unit
+    s.length+=step.Magnitude
+    local echo
+    if not s.point and now>=(s.loopAt or -10)+.8 then
+        for i=#history-1,2,-1 do
+            local old=history[i]
+            if now-old.at>4 then break end
+            if s.length-old.d>=8 and old.dir:Dot(dir)>.76 then
+                local offset=Flat(rp-old.p)
+                if offset.Magnitude<2.25 and math.abs(offset.X*dir.Z-offset.Z*dir.X)<1.15
+                    and (rp-goal).Magnitude>=(old.p-goal).Magnitude-1.35 then
+                    echo=dir
+                    break
+                end
+            end
+        end
+    end
+    if #history>=32 then table.remove(history,1) end
+    if echo then
+        table.clear(history)
+        s.loopCount=now-(s.loopAt or -10)<5 and s.loopCount+1 or 1
+        s.loopAt=now
+    end
+    history[#history+1]={p=rp,at=now,d=s.length,dir=dir}
+    return echo
+end
+
 -- Watch physical travel independently of planner jobs, MoveTo rewrites and
 -- rapid goal changes. Remember where we walked in, not where a ray pointed.
 function Follow.Pocket(tok,h,r,goal,feet,now,threat)
@@ -11617,6 +11679,10 @@ function Follow.Pocket(tok,h,r,goal,feet,now,threat)
     if threat and (not threat.pos or threat.free or threat.afk or math.abs(threat.pos.Y-rp.Y)>Follow.MaxDY+1.5) then
         threat=nil
     end
+    -- An evasion aim moves with our own position, even when we are
+    -- repeating a leg. Track this stretch relative to its entry instead.
+    local fleeing=type(tok)=="table" and tok.owner=="evade" and threat and threat.danger
+    local repeatDir=Follow.RepeatedLeg(s,rp,fleeing and (s.dest or goal) or goal,feet,now)
     if Flat(rp-s.trail[#s.trail]).Magnitude>=1.8 then
         if #s.trail>=8 then table.remove(s.trail,1) end
         table.insert(s.trail,rp)
@@ -11645,7 +11711,8 @@ function Follow.Pocket(tok,h,r,goal,feet,now,threat)
         -- full observation interval before checking the opposite side.
         s.point,s.nextAt,s.at=nil,now,now-.31
     end
-    if now<s.nextAt or now-s.at<(threat and threat.danger and .18 or .29) and now-s.since<1.45 then return end
+    if not repeatDir and (now<s.nextAt or now-s.at<(threat and threat.danger and .18 or .29)
+        and now-s.since<1.45) then return end
     s.nextAt=now+.22
     local wanted=Flat(goal-rp)
     if wanted.Magnitude<.5 then wanted=Flat(r.CFrame.LookVector) end
@@ -11656,9 +11723,16 @@ function Follow.Pocket(tok,h,r,goal,feet,now,threat)
         local v=Flat(s.trail[i]-rp)
         if v.Magnitude>2.2 and v.Magnitude<6 and math.abs(s.trail[i].Y-rp.Y)<2.9 then back=v.Unit break end
     end
-    local side=Vector3.new(-wanted.Z,0,wanted.X)
-    local dirs={side,-side,(side-wanted).Unit,(-side-wanted).Unit,-wanted,(wanted+side).Unit,(wanted-side).Unit}
-    if back then table.insert(dirs,1,back) end
+    local axis=repeatDir or wanted
+    local side=Vector3.new(-axis.Z,0,axis.X)
+    local dirs={side,-side,(side-axis).Unit,(-side-axis).Unit,-axis,(axis+side).Unit,(axis-side).Unit}
+    if repeatDir then
+        -- Reject one direction only. The way out may still use the
+        -- opposite half of this corridor. Invalidate the old planner ticket.
+        FH.RejectLane(tok,h,rp+repeatDir*3,3.2)
+        FH.Trace("walk","repeated-leg")
+        if s.loopCount>=3 then return nil,false,true end
+    elseif back then table.insert(dirs,1,back) end
     local best,score,heading
     local bias=threat and threat.pos and Flat(rp-threat.pos)
     for i,dir in ipairs(dirs) do
@@ -11666,7 +11740,10 @@ function Follow.Pocket(tok,h,r,goal,feet,now,threat)
         for _,bad in ipairs(s.failed) do if bad:Dot(dir)>.78 then penalty+=16 end end
         if #s.failed>=3 and penalty>0 then continue end
         local value=dir:Dot(wanted)*1.8-penalty
-        if back and i==1 then value+=now-s.since>1 and 7 or 2 end
+        if repeatDir then
+            value-=math.abs(dir:Dot(repeatDir))*6
+            if s.branch and dir:Dot(s.branch)>.8 then value-=9 end
+        elseif back and i==1 then value+=now-s.since>1 and 7 or 2 end
         if bias and bias.Magnitude>.1 then value+=dir:Dot(bias.Unit)*5 end
         if score and value+5.5<=score then continue end
         for _,dist in ipairs({5.5,2.4}) do
@@ -11679,7 +11756,11 @@ function Follow.Pocket(tok,h,r,goal,feet,now,threat)
     end
     if best then
         local m=FH.Motion
-        if m.token==tok and m.aim and Flat(m.aim-rp).Magnitude>1 then FH.RejectLane(tok,h,m.aim,1.6) end
+        if repeatDir then
+            s.branch=heading
+        elseif m.token==tok and m.aim and Flat(m.aim-rp).Magnitude>1 then
+            FH.RejectLane(tok,h,m.aim,1.6)
+        end
         if FH.MoveWatch and FH.MoveWatch.token==tok then FH.MoveWatch=nil end
         s.point,s.dir,s.at,s.anchor=best,heading,now,rp
         s.untilAt=now+Flat(best-rp).Magnitude/math.max(7,h.WalkSpeed)+.15
@@ -11687,6 +11768,7 @@ function Follow.Pocket(tok,h,r,goal,feet,now,threat)
         FH.Trace("walk","leave-pocket")
         return best,true
     end
+    if repeatDir then return nil,true end
     if #s.failed>=3 or now-s.since>1.7 then return nil,false,true end
 end
 
@@ -12553,6 +12635,7 @@ function Follow.WalkTo(token, getGoal, stopDist, abort, opts)
         local hum = GetHumanoid()
         local root = RootNow()
         local goal = getGoal()
+        if physicalRoute and not opts.rescueJuke then pendingSteer.walkGoal=goal end
 
         if not (hum and root and goal) or hum.Health <= 0 or Fly.Active then
             task.wait(0.15)
@@ -13059,7 +13142,8 @@ function Follow.WalkTo(token, getGoal, stopDist, abort, opts)
                             local lf = FH.Feet(liveHum, liveRoot)
                             FH.NearDoorTried = FH.NearDoorTried or setmetatable({}, { __mode = "k" })
                             for _, d in ipairs(Doors) do
-                                if IsInWorld(d) and not (FH.NearDoorTried[d] and os.clock() < FH.NearDoorTried[d]) then
+                                if IsInWorld(d) and not Follow.RecentPortal(pendingSteer,d,goal,now)
+                                    and not (FH.NearDoorTried[d] and os.clock() < FH.NearDoorTried[d]) then
                                     local g = FH.DoorGeom(d, lp)
                                     if g and FH.DoorOnFloor(g, lp, lf) and FH.DoorBlocked(g) then
                                         local dd = Flat(g.Center - lp).Magnitude
@@ -17928,6 +18012,17 @@ function AH.Eval()
     if not ok then error(value, 0) end
     return value
 end
+-- A crossing runner can be looking down a corridor rather than at
+-- us. Require actual convergence, plausible velocities and clear sight.
+function AH.CrossingRisk(delta,mine,theirs)
+    local a,b=Flat(mine),Flat(theirs)
+    if a.Magnitude<5 or a.Magnitude>32 or b.Magnitude<3 or b.Magnitude>36 then return false end
+    local rel=Flat(delta)
+    local rate=a-b
+    if rate.Magnitude<7 or rel:Dot(rate)>=0 then return false end
+    local t=math.clamp(-rel:Dot(rate)/rate:Dot(rate),0,.78)
+    return t>.08 and (rel+rate*t).Magnitude<math.min(8,rel.Magnitude-2)
+end
 function AH.EvalRaw()
     local now = os.clock()
     if FH.True(LocalPlayer, FH.RAG) then
@@ -18057,6 +18152,10 @@ function AH.EvalRaw()
                         -- Coming straight at us within 24 studs: threat (seen over
                         -- a prop too - two eye heights).
                         if not vis and sameFloor and d <= 24 and coming and seen() then vis = true end
+                        if not vis and sameFloor and d<=AH.ThreatRange(27)
+                            and AH.CrossingRisk(toMeV,mr.AssemblyLinearVelocity,bvel) and seen() then
+                            vis=true
+                        end
                         -- We are walking into a Beast that faces us (96 samples:
                         -- farm/rescue heading straight into it within 25 studs).
                         local myIn = Flat(mr.AssemblyLinearVelocity):Dot(-toMeU)
@@ -19040,7 +19139,7 @@ function AH.OpenDoorAim(rp, bp, feetY, state, forward, danger, velocity)
         local centered = math.abs(side:Dot(Flat(rp - g.Center))) <= math.max(0.25, halfWidth - radius)
         if
             not lane.crossing
-            and (Flat(lane.entry - rp).Magnitude <= 1.8 or centered and g.Dir:Dot(Flat(rp - g.Center)) >= -0.5)
+            and (Flat(lane.entry - rp).Magnitude <= 1.8 or centered and g.Dir:Dot(Flat(rp - lane.entry)) >= 0)
         then
             lane.crossing = true
             state.checkAt = 0
@@ -19055,6 +19154,12 @@ function AH.OpenDoorAim(rp, bp, feetY, state, forward, danger, velocity)
         return lane.crossing and lane.point or lane.entry
     end
     local lane = state.lane
+    if lane and lane.crossing and lane.door.Dir:Dot(Flat(lane.point-rp))<=1.5 then
+        -- Never steer back to the threshold after a long physics frame.
+        state.lastDoor,state.cleared=lane.door.Door,now
+        state.lane,state.nextAt=nil,now
+        lane=nil
+    end
     if lane and now < (state.untilAt or 0) and Flat(lane.point - rp).Magnitude > 1.5 then
         local point = target(lane)
         if now >= (state.checkAt or 0) then
@@ -19085,7 +19190,10 @@ function AH.OpenDoorAim(rp, bp, feetY, state, forward, danger, velocity)
                     entry = Vector3.new(entry.X, rp.Y, entry.Z)
                     across = Vector3.new(across.X, rp.Y, across.Z)
                     local after = Flat(across - bp).Magnitude
-                    if after >= away.Magnitude - 0.5 then
+                    local travel=Flat(across-rp)
+                    if travel.Magnitude>.5 and travel.Unit:Dot(forward)>-.25
+                        and not (door==state.lastDoor and now-(state.cleared or 0)<2)
+                        and after >= away.Magnitude - 0.5 then
                         candidates[#candidates + 1] = {
                             door = g,
                             entry = entry,
@@ -19101,9 +19209,17 @@ function AH.OpenDoorAim(rp, bp, feetY, state, forward, danger, velocity)
     for i = 1, math.min(2, #candidates) do
         lane = candidates[i]
         local point = target(lane)
-        if safe(rp, point) and (lane.crossing or safe(lane.entry, lane.point)) then
-            local hum = GetHumanoid()
-            local speed = hum and math.max(hum.WalkSpeed, 1) or 16
+        local hum = GetHumanoid()
+        local speed = hum and math.max(hum.WalkSpeed, 1) or 16
+        -- The second leg starts later. A clear opening now can still
+        -- be an interception by the time we reach its near side.
+        if not lane.crossing and velocity then
+            local delay=math.min(.55,Flat(point-rp).Magnitude/speed)
+            local predicted=bp+Flat(velocity)*delay
+            if AH.Separation(point,lane.point,predicted,velocity,speed)<minClosest-.75 then continue end
+        end
+        if safe(rp, point) and (lane.crossing or safe(lane.entry, lane.point))
+            and (lane.crossing or AH.OpenAt(lane.point,lane.door.Dir,feetY,now)>0) then
             local length = Flat(point - rp).Magnitude + (lane.crossing and 0 or Flat(lane.point - lane.entry).Magnitude)
             state.lane, state.untilAt, state.checkAt = lane, now + math.clamp(length / speed + 0.5, 0.8, 2), now + 0.12
             state.nextAt = state.untilAt + 0.2
@@ -27561,6 +27677,18 @@ function Cmd.sweep(q,root,now,tok)
     end
     return best
 end
+-- Count desks passed in the aisle, even on the way to another room.
+-- A cold desk wins over a repeat, but a blocked desk cannot stall a sweep.
+function Cmd.checkDesk(q,root,comp,slots,now)
+    for _,slot in ipairs(slots) do
+        if slot.Parent and Cmd.inspected(root,slot.Position) then
+            q.visited[comp],q.blocked[comp]=now,nil
+            if q.misses then q.misses[comp]=nil end
+            return true
+        end
+    end
+    return false
+end
 function Cmd.patrolGoal(q,root,now)
     local best,point,score,deskRemaining
     local velocity=Flat(root.AssemblyLinearVelocity)
@@ -27586,28 +27714,36 @@ function Cmd.patrolGoal(q,root,now)
         end
         if not score or cost<score then best,point,score=object,pos,cost end
     end
+    local desks,oldest={},math.huge
     for _,comp in ipairs(Computers) do
         if IsRealComputer(comp,q.map) and not FH.Done(comp) then
             deskRemaining=true
             local slots=FH.CompTriggers(comp)
-            -- Arriving at either side covers this whole machine. Never
-            -- double back around a desk just to visit its other chair.
-            for _,trig in ipairs(slots) do
-                if trig.Parent and Cmd.inspected(root,trig.Position) then
-                    q.visited[comp]=now
-                    break
+            if not Cmd.checkDesk(q,root,comp,slots,now) and (q.blocked[comp] or 0)<=now then
+                for _,slot in ipairs(slots) do
+                    if slot.Parent and (slot.Position-root.Position).Magnitude>=5 then
+                        desks[#desks+1]={comp,slots}
+                        oldest=math.min(oldest,q.visited[comp] or -math.huge)
+                        break
+                    end
                 end
-            end
-            for _,trig in ipairs(slots) do
-                if trig.Parent then consider(comp,trig.Position,0,trig) end
             end
         end
     end
-    -- In the last room, keep moving through a different opening rather
-    -- than circling the same desk or walking back to the exit immediately.
-    if (not best or score and score>40) and #Doors>0 and (deskRemaining or #ExitDoors==0 or q.noGate) then
+    for _,entry in ipairs(desks) do
+        local comp,slots=entry[1],entry[2]
+        -- After the first circuit, allow nearby rooms checked at roughly
+        -- the same time to compete on walking cost instead of a rigid order.
+        if (q.visited[comp] or -math.huge)>oldest+24 then continue end
+        local penalty=q.misses and (q.misses[comp] or 0)*26 or 0
+        for _,slot in ipairs(slots) do
+            if slot.Parent then consider(comp,slot.Position,penalty,slot) end
+        end
+    end
+    -- WalkTo can open doors on the way. Do not replace its final objective
+    -- with an intermediate portal and restart selection in that doorway.
+    if not best and #Doors>0 and (deskRemaining or #ExitDoors==0 or q.noGate) then
         local first=q.doorCursor or 1
-        local destination=point
         for offset=0,math.min(#Doors,16)-1 do
             local door=Doors[(first+offset-1)%#Doors+1]
             if not door.Parent or not door:IsDescendantOf(q.map) or table.find(ExitDoors,door) then continue end
@@ -27619,12 +27755,8 @@ function Cmd.patrolGoal(q,root,now)
             local ground=Workspace:Raycast(Vector3.new(beyond.X,feet+2,beyond.Z),Vector3.new(0,-4,0),rayParams)
             if ground and ground.Normal.Y>0.65 and math.abs(ground.Position.Y-feet)<1.25 then
                 local watch=Vector3.new(beyond.X,root.Position.Y,beyond.Z)
-                local connects=not destination or Flat(destination-watch).Magnitude+5<Flat(destination-root.Position).Magnitude
-                if connects and not FH.VentBetween(g.Center,watch) then
-                    -- Include the remaining trip when comparing a doorway
-                    -- to a PC. Never trade a clear direct route for a stop.
-                    local extra=destination and (Flat(destination-watch).Magnitude+1) or 6
-                    consider(door,watch,extra)
+                if not FH.VentBetween(g.Center,watch) then
+                    consider(door,watch,6)
                 end
             end
         end
@@ -27668,8 +27800,13 @@ function Cmd.patrol(q,id,root)
     local scan,intercept=now+.07,false
     local anchor,checked,failed=root.Position,now,false
     local desk=best and table.find(Computers,best)~=nil
+    local nextDesk,seenDesk=now+.23,false
+    local steps={}
+    local startGap=(root.Position-point).Magnitude
+    local nearest,progressAt=startGap,now
     local function reached()
         if roaming then return Flat(point-root.Position).Magnitude<=1.1 end
+        if desk and seenDesk then return true end
         return Cmd.inspected(root,point) and (desk or Flat(point-root.Position).Magnitude<=4.5)
     end
     local function stop()
@@ -27684,17 +27821,35 @@ function Cmd.patrol(q,id,root)
                 return true
             end
             if reached() or desk and FH.Done(best) then return true end
-            -- A circle inside one doorway is not patrol progress.
-            if (root.Position-anchor).Magnitude>7 or Follow.Held or Follow.KeyDown or FH.IsWorking(tok) then
-                anchor,checked=root.Position,t
-            elseif t-checked>2.1 then
-                failed=true
-                return true
+            if t>=nextDesk and not roaming and q.visited then
+                nextDesk=t+.28
+                for _,comp in ipairs(Computers) do
+                    if comp.Parent and IsRealComputer(comp,q.map) and not FH.Done(comp)
+                        and Cmd.checkDesk(q,root,comp,FH.CompTriggers(comp),t) and comp==best then
+                        seenDesk=true
+                        return true
+                    end
+                end
+            end
+            if Follow.Held or Follow.KeyDown or FH.IsWorking(tok) or Follow.DoorTraversal then
+                anchor,checked,progressAt=root.Position,t,t
+                steps.steps=nil
+            else
+                local gap=(root.Position-point).Magnitude
+                if gap<nearest-2 then nearest,progressAt=gap,t end
+                if (root.Position-anchor).Magnitude>4 then anchor,checked=root.Position,t end
+                -- A detour may temporarily increase the distance. Only give up
+                -- on a repeated leg, not a wide bend or the initial retreat.
+                local repeated=Follow.RepeatedLeg(steps,root.Position,point,root.Position.Y,t)
+                if t-checked>1.5 or repeated and t-progressAt>1.45 then
+                    failed=true
+                    return true
+                end
             end
         end
         return false
     end
-    local distance=(root.Position-point).Magnitude
+    local distance=startGap
     local speed=math.max(GetHumanoid().WalkSpeed,8)
     local budget=roaming and .8 or math.clamp(distance*1.65/speed+2,4,22)
     local arrival=roaming and 1 or 4
@@ -27708,8 +27863,12 @@ function Cmd.patrol(q,id,root)
     if roaming or not best.Parent then return end
     if reached() then
         q.visited[best],q.blocked[best]=os.clock(),nil
+        if q.misses then q.misses[best]=nil end
     elseif failed or result~="abort" then
-        q.blocked[best]=os.clock()+((failed or result=="nopath") and 5 or 2)
+        q.misses=q.misses or {}
+        local misses=math.min((q.misses[best] or 0)+1,4)
+        q.misses[best]=misses
+        q.blocked[best]=os.clock()+((failed or result=="nopath") and 5 or 2)+(misses-1)*4
         FH.Trace("patrol","reroute")
     end
     if os.clock()-now<0.08 then q.readyAt=os.clock()+0.08 end
