@@ -55,33 +55,26 @@ local function run()
         end
     end
     print("TURNS",good,total,bad)
-    if not Follow.Pocket then return end
     FH.ReleaseMotion(token,false)
     local goal=vec(15,3,0)
+    local recovery={}
     local function probe()
-        return Follow.Pocket(token,hum,a,goal,0,now)
+        return Follow.recoverStep(token,hum,a,goal,0,now,recovery)
     end
-    -- The only way out initially points left. A streamed change blocks it.
-    FH.ForwardLane=function(_,_,_,pt) return pt.Z>2 end
-    Follow.PocketState=nil
-    assert(not probe())
+    -- A streamed obstacle invalidates the first side lane.
+    FH.ForwardLane=function(_,_,_,pt)return pt.Z>2 end
     now+=.4
     assert(probe().Z>2)
     now+=.04
     FH.ForwardLane=function(_,_,_,pt)return pt.Z< -2 end
-    local alt=probe()
-    assert(alt and alt.Z< -2)
-    -- A single apparently clear lane never moves the root. Abandon it
-    -- rather than issuing the same useless order indefinitely.
-    Follow.PocketState=nil
-    assert(not probe())
-    for _=1,3 do
-        now+=.4
-        assert(probe().Z< -2)
-    end
-    now+=.4
+    local point,changed=probe()
+    assert(point and changed and point.Z< -2)
+    now+=.6
+    local alternate=probe()
+    assert(alternate and (alternate-point).Magnitude>2,"failed step immediately reissued")
+    now+=.6
     local _,_,enclosed=probe()
-    assert(enclosed)
+    assert(enclosed,"endless blocked retreat")
     for _,why in ipairs({"input","door","typing","air","work","ragdoll","exit"}) do
         now+=.42
         Ctl.On=why=="input" and yes or none
@@ -110,6 +103,7 @@ local function run()
         assert(Follow.LowStep(token,hum,a,vec(7,3,0),0)==(case=="step"),case)
     end
     print("SUPPORT",7)
+    if not Cmd.patrolGoal then return end
     -- Prefer the unvisited end of a nearly symmetric pair of rooms.
     local map=node({Parent=Workspace})
     local left,right=node({Parent=map}),node({Parent=map})

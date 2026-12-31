@@ -67,18 +67,21 @@ local function handoff()
     assert(not Cmd.observe(chase,a,b,now+.5) and chase.corner.X==14)
     visible=true
     assert(Cmd.observe(chase,a,b,now+.7) and not chase.corner)
-    Cmd.patrolGoal=function()return comp,vec(25,3,0)end
-    Cmd.MotionFor=function()return tok end
-    Cmd.beastPick=function()return p end
-    Cmd.beastEligible=yes
-    Follow.WalkTo=function(_,_,_,stop)
-        now+=.11
-        assert(stop())
-        return "abort"
+    -- Classic uses Cmd.lookout. patrol55 covers its patrol-to-chase handoff.
+    if Cmd.patrol then
+        Cmd.patrolGoal=function()return comp,vec(25,3,0)end
+        Cmd.MotionFor=function()return tok end
+        Cmd.beastPick=function()return p end
+        Cmd.beastEligible=yes
+        Follow.WalkTo=function(_,_,_,stop)
+            now+=.11
+            assert(stop())
+            return "abort"
+        end
+        assert(Cmd.patrol({},3,a)==p)
+        visible=false
+        assert(not Cmd.patrol({},3,a))
     end
-    assert(Cmd.patrol({},3,a)==p)
-    visible=false
-    assert(not Cmd.patrol({},3,a))
     -- React to a wall appearing during an unstick. Never walk back to
     -- a passed aim nor continue to call Move for the whole recovery timer.
     FH.Seg=function()return 0 end

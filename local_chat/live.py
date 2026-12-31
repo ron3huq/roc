@@ -886,7 +886,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path!="/health" or not self.local_request():
             return self.send_error(403)
-        return self.respond(200,dict(service="ROC",release="5.5",protocol=2,scoped=True))
+        return self.respond(200,dict(service="ROC",release="5.6",protocol=2,scoped=True))
 
     def do_POST(self):
         global MODEL
@@ -990,7 +990,7 @@ def warm_model():
     probe=prompt(dict(role='lobby',text='hi'),[],False)
     for index,name in enumerate(choices):
         MODEL=name
-        print(f"ROC live 5.5 | Warming up {name}",flush=True)
+        print(f"ROC Classic 5.6 | Warming up {name}",flush=True)
         try:
             generate(probe,True)
             started=time.monotonic()
@@ -1014,7 +1014,7 @@ def main():
     except OSError as exc:
         if exc.errno not in (48,98,10048):
             raise
-        print("Port 18765 is in use. Close the older ROC window before starting Live 5.5.",flush=True)
+        print("Port 18765 is in use. Close the older ROC window before starting Classic 5.6.",flush=True)
         return
     with listener as server:
         while True:

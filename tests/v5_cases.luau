@@ -515,6 +515,7 @@ do
             __sub=function(a,b) return vec(a.X-b.X,a.Y-b.Y,a.Z-b.Z) end,
             __unm=function(a) return vec(-a.X,-a.Y,-a.Z) end,
             __mul=function(a,b) return vec(a.X*b,a.Y*b,a.Z*b) end,
+            __div=function(a,b) return vec(a.X/b,a.Y/b,a.Z/b) end,
         })
     end
     Vector3.new=vec
@@ -587,34 +588,17 @@ do
         HideTP.GetSpots,ExitDoors,LocalPlayer.Character,tpIndex,hideIndex=oldSpots,oldDoors,oldC,oldIndex,oldHide
         assert(CB.gestureCue("hi Tango")=="wave" and CB.gestureCue("gg")=="cheer")
         assert(not CB.gestureCue("you left me") and not CB.gestureCue("did we win?"))
-        do
-            local speak,match,motion,oldCtl,oldTarget=CB.CanSpeak,FH.MatchOn,FH.MotionActive,Ctl.On,Follow.Target
-            local oldH,oldR,oldMath,oldTrue=GetHumanoid,RootNow,math,FH.True
-            local poses={}
-            CB.CanSpeak,FH.MatchOn,FH.MotionActive,Ctl.On,Follow.Target=yes,none,none,none,nil
-            local actor={Health=100,MoveDirection=vec(0,0,0),PlayEmote=function(_,name)table.insert(poses,name)end}
-            GetHumanoid,RootNow,FH.True=function()return actor end,function()return a end,none
-            math=setmetatable({random=function(n)return n==4 and 1 or 80 end},{__index=oldMath})
-            local item={player=p,text="hey",tok=CB.Token,mode="normal",at=os.clock()}
-            CB.gesture(item)
-            CB.gesture(item)
-            assert(#poses==1 and poses[1]=="wave","one native wave")
-            CB.nextGesture=nil
-            item.text="gg"
-            FH.MatchOn=yes
-            CB.gesture(item)
-            FH.MatchOn=none
-            actor.MoveDirection=vec(1,0,0)
-            CB.gesture(item)
-            assert(#poses==1,"no emote in match or moving")
-            actor.MoveDirection=vec(0,0,0)
-            CB.gesture(item)
-            assert(poses[2]=="cheer")
-            CB.nextGesture=nil
-            GetHumanoid,RootNow,math,FH.True=oldH,oldR,oldMath,oldTrue
-            CB.CanSpeak,FH.MatchOn,FH.MotionActive,Ctl.On,Follow.Target=speak,match,motion,oldCtl,oldTarget
-            print("native lobby emotes, cooldown and movement suppression ok")
+        assert(not CB.gesture and not FH.Emote and not Follow.greetTurn)
+        local allowed={["help"]=true,["help me"]=true,["help me pls"]=true,["help pls"]=true,
+            ["pls help"]=true,["save me"]=true,["save me pls"]=true,["pls save me"]=true}
+        for _=1,300 do
+            local line=CB.podLine(p)
+            assert(allowed[(line:gsub("^Alex ",""))],line)
+            assert(line~=CB.lastPodLine)
+            CB.lastPodLine=line
         end
+        CB.lastPodLine=nil
+        print("no automatic poses and save/help only ok")
     end
     do
         local beast,oldToggle,wait,original=FH.AmBeast,toggleInvisibility,RunService.Heartbeat.Wait,a.CFrame
@@ -666,15 +650,6 @@ do
         return "arrived"
     end
     task.wait=coroutine.yield
-    -- BEGIN Live follow dispatch
-    for _,case in ipairs({{false,false,false,"route"},{true,false,false,"route"},{false,true,true,"guard"},{false,false,true,"route"}}) do
-        blocked,down,match,result=case[1],case[2],case[3],nil
-        local co=coroutine.create(Follow.Main)
-        local ok,err=coroutine.resume(co,Follow.Token,p)
-        assert(ok,tostring(err))
-        assert(result==case[4],case[4])
-        coroutine.close(co)
-    end
     do
         local plane,vel,orig,walk=Follow.GoalOnFloor,b.AssemblyLinearVelocity,b.Position,Follow.WalkTo
         local prevCF=b.CFrame
@@ -696,107 +671,34 @@ do
         Follow.GoalOnFloor=yes
         b.Position=vec(14,8,0)
         assert(Follow.lead(state,a,b,true,1.68)==b.Position,"stairs")
-        b.Position=vec(4.7,0,0)
-        b.AssemblyLinearVelocity=vec(13,0,0)
-        local legs=0
-        Follow.WalkTo=function()legs+=1 return "arrived" end
-        local runner=coroutine.create(Follow.Main)
-        for _,distance in ipairs({4.7,5.5,5.3,5.8,5.6,5.9,5.4,6.0}) do
-            b.Position=vec(distance,0,0)
-            assert(coroutine.resume(runner,Follow.Token,p))
-            assert(legs==0,"twitching near leader")
+        local chase=Follow.Chase
+        Follow.Chase=function() error("old Chase invoked") end
+        for _,case in ipairs({"straight","blocked","upstairs","evade","rescue","despawn"}) do
+            b.Position=vec(30,case=="upstairs" and 12 or 0,0)
+            blocked,down,match=case=="blocked",false,false
+            local called=0
+            Follow.WalkTo=function(t,get,stop,abort,opts)
+                assert(not abort() and get()==b.Position and stop()==Follow.Distance)
+                assert(opts.windows and opts.followPlayer and opts.stopAtEnd==false)
+                called+=1
+                if case=="rescue" then AR.BusyFlag=true
+                elseif case=="evade" then AH.BusyFlag=true
+                elseif case=="despawn" then b.Parent=nil
+                else return "arrived" end
+                assert(abort())
+                return "abort"
+            end
+            local co=coroutine.create(Follow.Main)
+            local ok,err=coroutine.resume(co,Follow.Token,p)
+            assert(ok,tostring(err))
+            coroutine.close(co)
+            b.Parent,AH.BusyFlag,AR.BusyFlag=p,false,false
+            assert(called==1,case)
         end
-        b.Position=vec(8,0,0)
-        for _=1,3 do if legs==0 then assert(coroutine.resume(runner)) end end
-        assert(legs==1,"resume moving with leader")
-        coroutine.close(runner)
         Follow.GoalOnFloor,b.AssemblyLinearVelocity,b.Position,Follow.WalkTo=plane,vel,orig,walk
-        b.CFrame=prevCF
-        print("lead bounds, wall, ledge, turn, stair and Follow hysteresis ok")
+        b.CFrame,Follow.Chase=prevCF,chase
+        print("Classic follow dispatch, lost leader and safety handoff ok")
     end
-    -- Only use reachable stair samples, never the point directly overhead.
-    local landing=vec(8,3,0)
-    local stamp=os.clock()
-    Follow.trailRoot=b
-    Follow.trail={{pos=landing,at=stamp},{pos=vec(8,12,0),at=stamp+0.01}}
-    assert(Follow.trailGoal(a,b,stamp-1).pos==landing)
-    assert(not Follow.trailGoal(a,b,stamp))
-    local oldWalk=Follow.WalkTo
-    local routed
-    Follow.WalkTo=function(t,goal,stop,abort,opts)
-        assert(opts.followPlayer and opts.windows and not abort())
-        routed=goal()
-        return "arrived"
-    end
-    b.Position=vec(0,12,0)
-    local stairs=coroutine.create(Follow.Main)
-    assert(coroutine.resume(stairs,Follow.Token,p))
-    assert(routed==landing)
-    coroutine.close(stairs)
-    Follow.trail={}
-    b.Position=vec(14,0,0)
-    local captured=false
-    FH.True=function(t,f)return t==p and ((not captured and f==FH.RAG) or (captured and f==FH.CAP)) end
-    local cancelled
-    Follow.WalkTo=function(t,goal,stop,abort)
-        assert(not abort() and goal()~=b.Position)
-        captured=true
-        cancelled=abort()
-        return "abort"
-    end
-    local guard=coroutine.create(Follow.Main)
-    assert(coroutine.resume(guard,Follow.Token,p))
-    assert(cancelled,"guard must yield to pod rescue")
-    coroutine.close(guard)
-    Follow.WalkTo=oldWalk
-    FH.True=function()return false end
-    -- Follow a stopped target from directly in front, then break pose on typing.
-    local oldClock=os
-    local now=oldClock.clock()
-    os={clock=function()return now end}
-    local forward=vec(-1,0,0)
-    forward.Dot=function()return 1 end
-    b.CFrame=node({LookVector=forward})
-    a.Position=vec(9.4,0,0)
-    a.AssemblyLinearVelocity=vec(0,0,0)
-    a.CFrame=node({LookVector=vec(1,0,0)})
-    local turn
-    a.CFrame.Lerp=function(cf,goal,amount) turn=amount return cf end
-    assert(not Follow.greetTurn(a,vec(-1,0,0),0.016))
-    assert(turn>0 and turn<0.02)
-    local co=coroutine.create(Follow.Main)
-    for i=1,8 do
-        assert(coroutine.resume(co,Follow.Token,p))
-        if Hub.followTilt then break end
-        now+=1
-    end
-    assert(Hub.followTilt==Follow.Token,"stationary tilt")
-    FH.True=function(t,f)return t==p and f==FH.HACK_TYPING end
-    assert(coroutine.resume(co))
-    assert(not Hub.followTilt,"typing cancels tilt")
-    coroutine.close(co)
-    FH.True=function() return false end
-    co=coroutine.create(Follow.Main)
-    assert(coroutine.resume(co,Follow.Token,p))
-    now+=12
-    for i=1,5 do
-        assert(coroutine.resume(co))
-        assert(not Hub.followTilt,"no endless tilt for AFK target")
-    end
-    result=nil
-    b.Position=vec(40,0,0)
-    for i=1,4 do
-        assert(coroutine.resume(co))
-        if result then break end
-    end
-    assert(result=="route","resume after AFK")
-    b.Position=vec(14,0,0)
-    coroutine.close(co)
-    os=oldClock
-    FH.True=function(t,f)return down and t==p and f==FH.RAG end
-    a.Position=vec(0,0,0)
-    print("follow dispatch ok")
-    -- END Live follow dispatch
     -- H uses the existing offered action. A pod by itself is not authority.
     do
     local oldMap,oldPods,oldInfo,oldSelected=GetCurrentMap,AR.Pods,AR.PodInfo,FH.SelectedTrigger
@@ -1007,7 +909,7 @@ do
         a.CFrame,a.Position,b.Position,hum.MoveDirection=facing,oldPos,other,move
         print("Beast last visible point, floor, obstacles, landing, carry and Runner ok")
     end
-    -- BEGIN Live path and pace
+    -- Shared narrow corridor and pursuit fixtures
     do
         local oldOs,oldLanes,oldMotion,oldFly=os,FH.LiveLanes,FH.Motion,FH.JumpFlight
         local prevA,prevB,prevSize=a.Position,b.Position,a.Size
@@ -1025,21 +927,6 @@ do
         assert(not FH.LaneRejected(a.Position,vec(0,3,10),0) and not FH.LaneRejected(a.Position,vec(-5,3,0),0))
         clock=1.1
         assert(not FH.LaneRejected(a.Position,b.Position,0))
-        do
-            local prevSpeed,prevVelocity=hum.WalkSpeed,b.AssemblyLinearVelocity
-            local mock,origin=FH.Motion,b.Position
-            hum.WalkSpeed=16
-            b.Position,b.AssemblyLinearVelocity=vec(4.7,3,0),vec(8,0,0)
-            FH.Motion={token=tok}
-            FH.TraversalLane=yes
-            FH.Move=function(_,_,point) FH.Motion.aim=point return true end
-            assert(Follow.matchPace(tok,hum,a,b))
-            assert(math.abs(FH.Motion.pace.fraction-0.5)<0.001)
-            FH.TraversalLane=none
-            assert(not Follow.matchPace(tok,hum,a,b),"matched pace across a gap")
-            hum.WalkSpeed,b.AssemblyLinearVelocity=prevSpeed,prevVelocity
-            FH.Motion,b.Position=mock,origin
-        end
         local steps,blockedAt,runnerChecks=0,nil,0
         local chase={}
         FH.TraversalLane=function(_,_,_,point) return not blockedAt or point.X<blockedAt end
@@ -1122,26 +1009,6 @@ do
         a.AssemblyLinearVelocity=vel
         Follow.GoalGround,FH.Seg,Follow.RouteProfile,Follow.CrossingPlan,Follow.OwnedLaneClear,FH.TryJump=
             ground,seg,route,cross,check,jump
-        do
-            local oldA,oldB,oldReal,oldSlots,oldDone,oldDesk=Computers,ExitDoors,IsRealComputer,FH.CompTriggers,FH.Done,FH.KeyboardLane
-            local map,back,front,here=node(),node(),node(),node()
-            local q={map=map,visited={}}
-            local function chair(comp,x)
-                return {Parent=comp,Position=vec(x,3,0)}
-            end
-            local chairs={[back]={chair(back,-17)},[front]={chair(front,19)},[here]={chair(here,2),chair(here,7)}}
-            Computers,ExitDoors,IsRealComputer,FH.Done,FH.KeyboardLane={here,back,front},{},yes,none,yes
-            FH.CompTriggers=function(comp)return chairs[comp] end
-            a.Position,a.AssemblyLinearVelocity=vec(0,3,0),vec(16,0,0)
-            assert(Cmd.patrolGoal(q,a,clock)==front and q.visited[here],"turning around a desk")
-            assert(FH.RejectLane(tok,hum,vec(8,3,0)))
-            assert(Cmd.patrolGoal(q,a,clock)==back,"blocked patrol")
-            q.visited[back]=clock
-            assert(Cmd.patrolGoal(q,a,clock)==front,"patrol revisited previous machine")
-            a.AssemblyLinearVelocity=vel
-            Computers,ExitDoors,IsRealComputer,FH.CompTriggers,FH.Done,FH.KeyboardLane=oldA,oldB,oldReal,oldSlots,oldDone,oldDesk
-            print("patrol momentum, blocked hall and alternate side of visited PC ok")
-        end
         os,FH.LiveLanes,FH.Motion,FH.JumpFlight=oldOs,oldLanes,oldMotion,oldFly
         a.Position,b.Position,a.Size=prevA,prevB,prevSize
         hum.RootPart,hum.Sit,hum.FloorMaterial=prevRoot,prevSit,prevFloor
@@ -1149,19 +1016,7 @@ do
         print("Beast 80 continuous pursuit ticks, obstacle, invisible stop, alternate lane and expiry ok")
     end
     do
-        -- Integrate leader and follower at irregular frame intervals.
-        local gap,low,high=4.7,10,0
-        for i=1,250 do
-            local speed=i<80 and 16 or i<150 and 6 or 13
-            local dt=i%3==0 and 0.09 or 0.05
-            local pace=Follow.paceFraction(gap,speed,16)
-            assert(pace and pace>0 and pace<=1,"pace stopped or sped up")
-            gap+=(speed-16*pace)*dt
-            low,high=math.min(low,gap),math.max(high,gap)
-        end
-        assert(low>=4.6 and high<=4.8 and not Follow.paceFraction(3,-5,16))
-        assert(not Follow.paceFraction(4.7,0,16) and not Follow.paceFraction(11,16,16))
-        assert(Follow.paceFraction(7,9,16)>Follow.paceFraction(4,9,16))
+        -- Frame-level speed control is exercised by movement56.luau.
         local old=Workspace.Raycast
         local params=FH.SupportRays
         FH.SupportRays={}
@@ -1178,9 +1033,8 @@ do
         Workspace.Raycast=none
         assert(FH.KeyboardLane(comp,trig,pos,point))
         Workspace.Raycast,FH.SupportRays=old,params
-        print("moving leader pace, approach speed, rotated keyboard inset and solid desk ok")
+        print("rotated keyboard inset and solid desk ok")
     end
-    -- END Live path and pace
     -- Simulate an in-range Beast command. Never issue actual mouse input.
     local swings=0
     local oldSay, oldBeast, oldClick, oldAim = CB.Say,FH.AmBeast,Cmd.Click,Cmd.AimBind

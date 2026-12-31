@@ -1,13 +1,13 @@
-# ROC v5 · Live 5.5
+# ROC Classic 5.6
 
-Bản thử nghiệm cho NPC và mô phỏng được phép, nối tiếp Live 5.4. Gói gồm `v5_classic.lua` (bản 1) và `v5.lua` (bản 2), dịch vụ hội thoại cục bộ, các trọng số phân loại và bài kiểm tra. Recorder, AutoHop, Ollama, Qwen và công cụ ADB không nằm trong gói. Báo cáo nằm trong `REPORT.md` của ZIP và `LIVE55.md` ở gốc mã nguồn.
+Bản thử nghiệm cho NPC và mô phỏng được phép. Classic là bản duy nhất trong gói. Nạp `v5.lua` trong ZIP hoặc `v5` trên nhánh `classic56`. Cả hai có cùng nội dung. Gói gồm dịch vụ hội thoại cục bộ và bộ kiểm tra. Recorder, AutoHop, Ollama, Qwen và ADB không nằm trong gói. Xem `REPORT.md` trong ZIP hoặc `CLASSIC56.md` trong mã nguồn.
 
 ## Cập nhật trên Windows
 
 1. Đóng cửa sổ AI cũ bằng Ctrl+C. Giải nén cả ZIP. Giữ thư mục `platform-tools` và tệp `mumu_port.txt` nếu đã có. Bản mới dùng `live.py`, chạy từ `Start_AI.bat`.
 2. Cần [Python](https://www.python.org/downloads/windows/) 3.9 trở lên và [Ollama](https://ollama.com/download/windows). Nếu chưa có model, mở CMD và chạy `ollama pull qwen2.5:3b`. Nếu đã cài Qwen3 4B Instruct 2507 hoặc Qwen3 4B, launcher thử các bản đó trước. Có thể đặt `set ROC_MODEL=qwen2.5:3b` trong CMD rồi chạy `Start_AI.bat` cùng cửa sổ.
 3. Với MuMu, bật ADB nội bộ cho giả lập của bạn. Đặt [platform-tools](https://developer.android.com/tools/releases/platform-tools) cạnh `Start_AI.bat`. Mặc định cổng ADB là 16384. Nếu cổng khác, chép `mumu_port.example.txt` thành `mumu_port.txt` và sửa số trong tệp. Chỉ chấp nhận kết nối với thiết bị của bạn.
-4. Mở `Start_AI.bat`, chờ thấy `ROC live 5.5` và `Ready`. Giữ cửa sổ mở. Khi dùng MuMu, chờ thêm `port ready`. Chỉ nạp một tệp, `v5_classic.lua` hoặc `v5.lua`. Tránh chạy hai bản cùng lúc.
+4. Mở `Start_AI.bat`, chờ thấy `ROC Classic 5.6` và `Ready`. Giữ cửa sổ mở. Khi dùng MuMu, chờ thêm `port ready`. Nạp `v5.lua` một lần.
 5. Có thể mở `Try_AI.bat` để thử chat ngoài game. Gõ `Alex: hello` hoặc `Blair: yo`, dùng `/screen` để thử 16 lượt dựa trên ảnh, `/check` để thử chuỗi hội thoại dài hơn hoặc `/memory` để thử trí nhớ khi hai người đổi chủ đề và đính chính. Gõ `/bye` để thoát. Bài thử từ khóa chỉ kiểm tra một phần nội dung. Hãy đọc cả câu trả lời.
 
 ## Nhiều cửa sổ MuMu
@@ -28,7 +28,7 @@ Nếu chạy nhiều giả lập của bạn, nhập đúng cổng ADB nội b�
 
 Dòng `Generated` trong cửa sổ lệnh chỉ chứng minh dịch vụ đã xử lý yêu cầu. Số cuối là số dòng trả về. Khi báo lỗi chỉ cần cho biết trạng thái ở nút 5, mốc thời gian và phiên bản. Không gửi lịch sử chat riêng tư.
 
-## Tính năng từ Live 5
+## Hội thoại và điều khiển
 
 - Cài đồng bộ cả script lẫn dịch vụ. Protocol 2 nay kiểm tra thêm tài khoản, phiên, vòng chơi, kênh, lượt và người nhận. Dịch vụ cũ sẽ bị từ chối.
 - Phím 5 bật tắt AI. Chỉ nhận tin công khai có trạng thái thành công trong RBXGeneral. Các kênh riêng, đội, kênh tự đặt và API cũ đều bị bỏ qua. Dịch vụ nói rõ mình tự động khi được hỏi. Không dùng ở nơi không cho phép bot.
@@ -36,8 +36,11 @@ Dòng `Generated` trong cửa sổ lệnh chỉ chứng minh dịch vụ đã x�
 - Điểm chọn PC dựa vào bàn phím trống, tầng và vật cản. Đường mới trả về được kiểm tra lại với mục tiêu hiện tại. Khi đi tuần cuối trận, Beast chọn vị trí quan sát bên trong.
 - Trong Try_AI, gõ `/situations` để thử nhanh danh tính, hỏi về tự động hóa và yêu cầu cứu trong sảnh. Tên thử mặc định Nova có thể đổi bằng biến `ROC_TEST_NAME`. Trong game dùng tên tài khoản đang chạy. Có thể chọn model đã cài bằng `ROC_MODEL`.
 
-## Hành vi kế thừa
+## Thay đổi trong Classic 5.6
 
+- **AutoHide** dự đoán đường cắt ở góc tường, kiểm tra vật cản và nhả phím hack khi cần né. AutoFollow bật cả AutoHide và AutoHelp khi chọn người hoặc nhận lệnh `follow me`.
+- **Beast** bắt đầu vung ở 6,5 studs nếu đường thoáng. Tầm trúng do game quyết định. Sau mỗi lần hạ đối thủ, 40% trường hợp thử buộc ngay khi đủ gần, 60% chờ 0,28–0,66 giây rồi kiểm tra lại.
+- **Chat** chỉ tự gọi cứu bằng `save` hoặc `help`, có thể kèm tên và `pls`. Nhân vật không tự làm emote khi chờ hoặc trả lời. Ở sảnh, nhân vật có thể quay ngắn một lần khi đang rảnh.
 - **Beast** kiểm tra riêng tầm nhìn và khoảng trống để chạy. Đường thoáng thì bám theo đoạn ngắn đã kiểm tra. Lúc đợi tính đường vòng, nhân vật thử đi dọc tường để qua góc hẹp và tạm tránh hướng vừa bị kẹt. Khi tuần tra, các bàn phím của cùng một PC được tính là một điểm đến.
 - **AutoFarm** kiểm tra cả mặt bàn và chỗ trống. Khi đã vào đúng bàn phím, tiến độ được đọc ngay trong lượt quan sát. Nếu tín hiệu bấm chỉ xuất hiện lúc bắt đầu, nhân vật có thể tiếp tục khi vẫn ở đúng chỗ, thanh tiến độ còn tăng và không có người khác dùng máy. Khi có người cùng hack, script kiểm tra tín hiệu riêng của mình. Nguy hiểm, cứu đồng đội và điều khiển tay vẫn có thể ngắt thao tác.
 - **AutoFollow** điều chỉnh mức di chuyển theo vận tốc của người dẫn trên đoạn đường ngắn, bằng phẳng và thông thoáng. Nếu mất tín hiệu bàn phím trong thoáng chốc, nhân vật chờ xác nhận trước khi rời máy.
@@ -62,11 +65,11 @@ Dòng `Generated` trong cửa sổ lệnh chỉ chứng minh dịch vụ đã x�
 
 ## Chat và xử lý lỗi
 
-Nếu đang dùng dịch vụ Live 5.3, bạn chỉ cần nạp lại `v5.lua` để cập nhật emote và phím H. Giao thức hội thoại giữ nguyên.
+Dịch vụ AI 5.5 vẫn dùng được với `v5.lua` mới qua giao thức 2. Tên `live.py` chỉ tệp chạy dịch vụ chat cục bộ.
 
 - Dịch vụ xử lý từng lượt và giữ tối đa 6 yêu cầu chờ. Tin mới cùng người được ưu tiên. Khi cuộc trò chuyện đổi hướng, các câu trả lời cũ có thể bị hủy. Khi Roblox gửi quá chậm, hàng đợi được mở lại sau 10 giây. Tin đó không được gửi lại tự động để tránh trùng.
 - Dịch vụ cho Ollama tối đa 15 giây sinh câu, tính cả lần sửa câu. Nếu chờ lâu hoặc có lỗi, chữ `compact` xuất hiện khi dịch vụ tạm rút ngắn ngữ cảnh trong 90 giây. Nếu hai lượt liên tiếp quá hạn và máy có sẵn `qwen2.5:3b`, dịch vụ chuyển sang model nhỏ cho đến lúc khởi động lại. Đặt `ROC_MODEL` để tắt chuyển tự động trong phiên.
-- Nếu Ollama dừng, mở lại Ollama. Khi Ollama sẵn sàng, dịch vụ có thể xử lý lượt tiếp theo. Nếu cửa sổ Live 5.5 đã đóng thì mở lại `Start_AI.bat`. Chế độ ngủ, tắt máy, hết bộ nhớ hoặc mất kết nối giả lập đều có thể ngắt phiên.
+- Nếu Ollama dừng, mở lại Ollama. Khi Ollama sẵn sàng, dịch vụ có thể xử lý lượt tiếp theo. Nếu cửa sổ Classic 5.6 đã đóng thì mở lại `Start_AI.bat`. Chế độ ngủ, tắt máy, hết bộ nhớ hoặc mất kết nối giả lập đều có thể ngắt phiên.
 
 
 Phần hội thoại tự do do Qwen sinh. Các câu có đủ dữ kiện như tên tài khoản, trạng thái cửa và số máy dùng dữ liệu đã kiểm tra. LLM không có quyền thực thi lệnh. Một phản hồi chỉ vào bộ nhớ sau khi có xác nhận gửi thành công. Roblox chỉ bảo đảm chuyển tin người dùng tự nhập và gửi. Khi bị từ chối, script không chuyển kênh hoặc tìm cách vượt bộ lọc.

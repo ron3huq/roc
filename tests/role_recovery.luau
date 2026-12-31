@@ -67,6 +67,8 @@ local function recovery()
     FH.PodContactReady=yes
     assert(not AR.ThreatPreempts(),"ignored safe pod")
     print("rescue handoff 3/3")
+    -- Classic uses Cmd.lookout, exercised by patrol55.luau.
+    if not Cmd.patrolGoal then return end
     local comp,door=node({Parent=map}),node({Parent=map})
     Computers,Doors,ExitDoors={comp},{door},{}
     IsRealComputer,FH.Done,FH.KeyboardLane,FH.ApproachClear=yes,none,yes,yes

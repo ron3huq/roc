@@ -108,10 +108,10 @@ with tempfile.TemporaryDirectory() as tmp:
         with zipfile.ZipFile(here.parent/'ROC_AI_60s.zip') as z:
             z.extractall(tmp)
         sys.path.insert(0,tmp)
-        script=Path(tmp)/("v5_classic.lua" if "--classic" in sys.argv else "v5.lua")
+        script=Path(tmp)/"v5.lua"
     else:
         sys.path.insert(0,str(here.parent/"local_chat"))
-        script=here.parent/("v5_classic" if "--classic" in sys.argv else "v5")
+        script=here.parent/"v5"
     import live,launcher
     assert launcher.server is live
     wire=json.loads(run(script).split("WIRE\t")[1].splitlines()[0])
