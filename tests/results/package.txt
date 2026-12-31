@@ -6,15 +6,15 @@ Generated (delivery unconfirmed) 0.00s | qwen2.5:3b | 1 | compact
 .......Generated (delivery unconfirmed) 0.00s | identity | 1
 .........
 ----------------------------------------------------------------------
-Ran 45 tests in 1.226s
+Ran 45 tests in 1.779s
 
 OK
-Compiled 34 KLOC into 1268 KB bytecode (read 0.00s, parse 0.03s, compile 0.11s)
+Compiled 34 KLOC into 1278 KB bytecode (read 0.00s, parse 0.04s, compile 0.16s)
 Compiled 0 KLOC into 2 KB bytecode (read 0.00s, parse 0.00s, compile 0.00s)
 Verified 18 files in ROC_AI_60s.zip
-Generated (delivery unconfirmed) 0.03s | qwen2.5:3b | 1
+Generated (delivery unconfirmed) 0.05s | qwen2.5:3b | 1
 boba
 Luau -> HTTP -> stub -> Luau / wrong scope and role switches rejected
-Generated (delivery unconfirmed) 0.02s | qwen2.5:3b | 1
+Generated (delivery unconfirmed) 0.03s | qwen2.5:3b | 1
 yeah this one
 Luau -> HTTP -> stub -> Luau / wrong scope and role switches rejected

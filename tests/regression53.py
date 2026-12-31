@@ -15,9 +15,9 @@ if not baseline:
 out=run("continuity53")
 print(out,flush=True)
 if not baseline:
-    assert out.split()=="TURNS 32 32 0 SUPPORT 7".split()
-    # The full control path in regression54 now tests both animation phases
-    # and all head sources without requiring legacy arm masks.
+    assert out.split()=="TURNS 32 32 0 SUPPORT 7 PATROL 6".split()
+    # The full control path in regression56 tests both independent clips
+    # and the V17 poses on the actual character Animator stub.
 
 # Deliberately include faster pursuers. Report catches as well as passes.
 s=(here/'chase52.luau').read_text()

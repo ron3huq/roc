@@ -34,3 +34,16 @@ with tempfile.TemporaryDirectory() as tmp:
     assert {row["reason"] for row in read("review.csv")}=={"marker","stall","invalid JSON line","check oscillation"}
     assert {row["group"] for row in read("zones.csv")}=={"follow","peer"}
     print("log analysis, same-session continuity, ring wrap, separated roles, bad lines and sudden changes ok")
+
+    def sample(t,x,air=0):
+        return [t,8,x,0,8,0,0,1,0,1,0,air,1]
+    write(d,2,194,3,[dict(k="cadence",t=3.02,d=[sample(3,1),sample(3.01,0)])])
+    write(d,3,195,3.02,[
+        dict(k="cadence",t=3.08,d=[sample(3.0183,1),sample(3.03,-1),sample(3.04,1,1),sample(3.05,-1)]),
+        dict(k="round",t=3.09,d={"map":"Airport"}),
+        dict(k="cadence",t=3.2,d=[sample(3.10,1),sample(3.12,0),sample(3.45,1)])])
+    assert analyze(d)==(4,6)
+    issues=read("review.csv")
+    assert [i["reason"] for i in issues[4:]]==["brief input gap","input reversed"]
+    assert issues[4]["detail"].startswith("8 ms")
+    print("cadence across parts, 8 ms interruption, reversal, takeoff and round boundaries ok")

@@ -67,7 +67,7 @@ local function recovery()
     FH.PodContactReady=yes
     assert(not AR.ThreatPreempts(),"ignored safe pod")
     print("rescue handoff 3/3")
-    -- Classic uses Cmd.lookout, exercised by patrol55.luau.
+    -- The version with patrol history also runs this inspection test.
     if not Cmd.patrolGoal then return end
     local comp,door=node({Parent=map}),node({Parent=map})
     Computers,Doors,ExitDoors={comp},{door},{}
@@ -91,7 +91,7 @@ local function recovery()
         assert(not abort())
         return "timeout"
     end
-    Cmd.patrol(q,id,a)
+    Cmd.lookout(q,id,a)
     assert(not q.visited[comp] and q.blocked[comp]>now,"timeout recorded as visit")
     assert(Cmd.patrolGoal(q,a,now)==door)
     now+=6
@@ -101,7 +101,7 @@ local function recovery()
         assert(abort(),"walked into desk")
         return "abort"
     end
-    Cmd.patrol(q,id,a)
+    Cmd.lookout(q,id,a)
     assert(q.visited[comp]==now)
     FH.ApproachClear=none
     assert(not Cmd.inspected(a,chair.Position))

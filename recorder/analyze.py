@@ -46,6 +46,7 @@ def analyze(folder):
     prev, recent = {}, defaultdict(deque)
     previous = None
     mode = "lobby"
+    last_input = zero_since = None
     for session, serial, path, header in parts:
         mapname = header.get("map") or "Lobby"
         group = (session, header.get("round"))
@@ -55,6 +56,7 @@ def analyze(folder):
             prev.clear()
             recent.clear()
             mode = header.get("mode","lobby")
+            last_input = zero_since = None
         previous = (group,serial)
         def issue(reason, who="me", p=(), detail=""):
             issues.append([path.name, serial, number, round(t-header["t"],2), round(t,2),
@@ -66,6 +68,33 @@ def analyze(folder):
             k, t, d = row["k"], row["t"], row.get("d")
             if k == "frame":
                 mode = d.get("mode",mode)
+            elif k == "round" and isinstance(d,dict):
+                mapname = d.get("map") or "Lobby"
+                last_input = zero_since = None
+                prev.clear()
+                recent.clear()
+            elif k == "cadence" and isinstance(d,list):
+                for item in d:
+                    if not isinstance(item,list) or len(item)<13 or not all(
+                        isinstance(v,(int,float)) and math.isfinite(v) for v in item[:13]
+                    ):
+                        issue("bad cadence")
+                        continue
+                    clock,dt,x,z,vx,vy,vz,fx,fz,ax,az,air,change = item[:13]
+                    if last_input and 0<clock-last_input[0]<.16 and not air:
+                        _,px,pz=last_input
+                        if x*px+z*pz < -.5:
+                            issue("input reversed",detail=f"{clock:.4f}s")
+                        if math.hypot(x,z)<.05 and math.hypot(px,pz)>.3:
+                            zero_since=clock
+                        elif zero_since is not None and math.hypot(x,z)>.3:
+                            delay=clock-zero_since
+                            if 0<delay<.22:
+                                issue("brief input gap",detail=f"{delay*1000:.0f} ms at {zero_since:.4f}s")
+                            zero_since=None
+                    else:
+                        zero_since=None
+                    last_input=None if air else (clock,x,z)
             elif k == "decision" and d.get("k") in ("exit","hack","escalator","walk"):
                 if any(word in str(d.get("v")) for word in ("blocked","reject","fail","retry","unconfirmed","lost","shut","loop-replan","no-progress","out-of-reach")):
                     issue(d["k"], detail=d["v"])

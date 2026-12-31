@@ -1,6 +1,6 @@
-# ROC Classic 5.6
+# ROC Classic 5.7
 
-Bản thử nghiệm cho NPC và mô phỏng được phép. Classic là bản duy nhất trong gói. Nạp `v5.lua` trong ZIP hoặc `v5` trên nhánh `classic56`. Cả hai có cùng nội dung. Gói gồm dịch vụ hội thoại cục bộ và bộ kiểm tra. Recorder, AutoHop, Ollama, Qwen và ADB không nằm trong gói. Xem `REPORT.md` trong ZIP hoặc `CLASSIC56.md` trong mã nguồn.
+Bản thử nghiệm cho NPC và mô phỏng được phép. Classic là bản duy nhất trong gói. Nạp `v5.lua` trong ZIP hoặc `v5` trên nhánh `classic57`. Cả hai có cùng nội dung. Gói gồm dịch vụ hội thoại cục bộ và bộ kiểm tra. Recorder, AutoHop, Ollama, Qwen và ADB không nằm trong gói. Xem `REPORT.md` trong ZIP hoặc `CLASSIC57.md` trong mã nguồn.
 
 ## Cập nhật trên Windows
 
@@ -36,6 +36,13 @@ Dòng `Generated` trong cửa sổ lệnh chỉ chứng minh dịch vụ đã x�
 - Điểm chọn PC dựa vào bàn phím trống, tầng và vật cản. Đường mới trả về được kiểm tra lại với mục tiêu hiện tại. Khi đi tuần cuối trận, Beast chọn vị trí quan sát bên trong.
 - Trong Try_AI, gõ `/situations` để thử nhanh danh tính, hỏi về tự động hóa và yêu cầu cứu trong sảnh. Tên thử mặc định Nova có thể đổi bằng biến `ROC_TEST_NAME`. Trong game dùng tên tài khoản đang chạy. Có thể chọn model đã cài bằng `ROC_MODEL`.
 
+## Thay đổi trong Classic 5.7
+
+- Dịch vụ chat vẫn hiển thị phiên bản 5.6. Client 5.7 dùng cùng giao thức 2.
+- Head dùng Animator của nhân vật. Hai nút Worship tách riêng trong Moves.
+- AutoFollow tạm chuyển sang AutoFarm khi người dẫn ngã. Sau khi họ đứng vững, bộ điều khiển tiếp tục theo đúng người đó. AutoFollow và Beast giữ hướng đáp khi qua cửa sổ.
+- Beast ưu tiên khu vực chưa kiểm tra, hạn chế quay ngược qua cửa và cập nhật tầm nhìn khi di chuyển. Hai bản ghi so sánh có trong gói riêng ROC_Classic_Recorders.zip.
+
 ## Thay đổi trong Classic 5.6
 
 - **AutoHide** dự đoán đường cắt ở góc tường, kiểm tra vật cản và nhả phím hack khi cần né. AutoFollow bật cả AutoHide và AutoHelp khi chọn người hoặc nhận lệnh `follow me`.
@@ -60,8 +67,8 @@ Dòng `Generated` trong cửa sổ lệnh chỉ chứng minh dịch vụ đã x�
 - Khi làm Beast, **Q** dành cho Runner. Tự tăng tốc cần đường thoáng, đang chạy cùng hướng, không cần nhảy và đủ khoảng cách. **Y** lần đầu mỗi trận Beast dùng locker ngẫu nhiên rồi trở lại chức năng cũ.
 - Bảng đầu gồm Tilt Head, Typing, Head Sway, Head Sorry và Head Shake. Bảng 4 giữ Cancel, Overwhelmed, Freezing Hands, NoHead và Pray.
 - Đã thêm 22 emote đầu từ V17 cho R6. Head Stretch giữ tay ở giây 2,15. Hai emote Robot giữ chuyển động thân gốc, Head Robot 2 phát ở tốc độ 0,8. Các động tác đầu còn lại dùng lớp khóa thân và tay chân của V17.
-- Trong Moves, **Worship** chạy Worship 2 rồi nối ngay sang Worship cũ. Tắt giữa chừng sẽ hủy đoạn sau. Bật lại để xem từ đầu. I beg U, NoHead và Head Robot 1 giữ tư thế cuối tới khi tắt.
-- Trong Music, **Head Scratch** là tên mới của Guitar, vẫn phối GloveHold với Cough. Weapons → Effects → Music nằm ngay trước Main Emote. Có 15 bảng đầu đủ 75 ô rồi đến Main Emote ở bảng 16. Tổng cộng 21 bảng, mỗi bảng 5 ô. Wave vẫn ở Expressions.
+- Trong Moves, **Worship** ở ô 4 và **Worship 2** ở ô 5 thay Taunt. Mỗi nút phát một động tác độc lập. I beg U, NoHead và Head Robot 1 giữ tư thế cuối tới khi tắt.
+- Trong Head Style, **Head Scratch** là tên mới của Guitar, vẫn phối GloveHold với Cough. Weapons → Effects → Music nằm ngay trước Main Emote. Có 15 bảng đầu đủ 75 ô rồi đến Main Emote ở bảng 16. Tổng cộng 21 bảng, mỗi bảng 5 ô. Wave vẫn ở Expressions.
 
 ## Chat và xử lý lỗi
 

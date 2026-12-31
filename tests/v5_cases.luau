@@ -457,7 +457,8 @@ do
                 assert(not heads[entry.id] and (index==1 or index>=5 and index<=8))
                 heads[entry.id]=entry
                 assert(entry.layers[1].id==entry.id and entry.speed==(entry.id==466761832 and 0.8 or 1))
-                assert(#entry.layers==1,"no live body mask on Head")
+                assert(#entry.layers==((entry.id==466761832 or entry.id==466755434) and 1
+                    or entry.id==85721204 and 2 or 3),"V17 mask count")
             end
         end
     end
@@ -471,21 +472,16 @@ do
     end
     assert(not next(heads))
     for _,id in ipairs({398077299,398078743,78674033,79155095,79155055,94331086,128853357,
-        30235165,87684948,420461070,182463144,93642075,125764500,247748354,45504977,122342062,56146409,56153856}) do
+        30235165,87684948,420461070,182463144,93642075,125764500,247748354,45504977,122342062,74901237}) do
         assert(not ids[id])
     end
     for _,id in ipairs({45832220,52155014,101862746,68339848,68433924,90814669,243663079,
         299246734,45733005,96619712,170720901,1029272316,1149315807,2954124238}) do assert(ids[id]) end
-    local worship=Hub.groups[12][4]
-    assert(worship.name=="Worship" and worship.once and worship.sequence)
-    assert(worship.layers[1].id==56146409 and worship.layers[2].id==56153856)
-    local st={tracks={{Length=1},{Length=0}},preparing=true,at=os.clock()}
-    Hub.beginPrepared(worship,st)
-    assert(st.preparing and not st.phase,"wait for both assets")
-    st.disposed=true
-    st.tracks[2].Length=1
-    Hub.beginPrepared(worship,st)
-    assert(not st.phase,"cancelled while loading")
+    local moves=Hub.groups[12]
+    assert(moves.name=="Moves" and moves[4].name=="Worship" and moves[4].id==56153856)
+    assert(moves[5].name=="Worship 2" and moves[5].id==56146409)
+    for i=4,5 do assert(moves[i].once and not moves[i].layers and not moves[i].sequence) end
+    assert(Hub.groups[7][4].name=="Head Taunt" and Hub.groups[7][4].id==94332152)
     local tr={Length=0,TimePosition=0,Speed=1,IsPlaying=true,AdjustSpeed=function(t,n)t.Speed=n end}
     local state={}
     Hub.holdEnd(state,tr,false)
@@ -499,7 +495,7 @@ do
     assert(not state.frozen)
     Hub.holdEnd(state,tr,true)
     assert(state.frozen and tr.Speed==0 and tr.TimePosition>1.98)
-    print("21 five-slot tabs, all 22 V17 head clips, Worship preparation/cancel, Head Scratch and end poses ok")
+    print("21 five-slot tabs, all 22 V17 head clips, independent Worship buttons, Head Scratch and end poses ok")
 end
 print("tabs spider ok")
 key("Zero") assert(Follow.AutoFarm and AH.Active and AR.Active)

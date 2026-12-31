@@ -1,6 +1,7 @@
 """Classic-specific movement and input tests. No Roblox instance or network."""
 from run_transitions import here, harness
 for name,expected in {
+    "emotes57":"CHARACTER 69 POSES 60 WORSHIP 16",
     "movement56":"PACE 4050 0 HANDOFF 24 LOBBY 1",
     "beast56":"VAULT 13 SWING 8 ROPE 400 600 CANCEL 5 SIGHT 1",
     "hide56":"CORNERS 10 PC RELEASE 1",
