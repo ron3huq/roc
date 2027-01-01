@@ -1,4 +1,4 @@
--- ROC Classic 5.7 | Character emotes and continuous pursuit
+-- ROC Classic 5.8 | Independent Beast controller and continuous steering
 -- Standalone client. Local chat service protocol 2.
 -- Standalone Linux Luau validates compilation; Roblox functional behavior needs in-game testing.
 -- Tab: Hacks / Emotes / TP. P: UI lock. C: emote rate on Emotes, walk speed elsewhere.
@@ -3797,6 +3797,46 @@ function Follow.ObserveRescueJump(token, hum, root, goal)
     control.attempt = { origin = root.Position, aim = goal, dir = delta.Unit, portal = portal,
         obstacle = hit and hit.Instance, at = os.clock(), progressAt = os.clock(), anchor = root.Position }
 end
+-- A temporary gap in the planner isn't a request to brake. Keep a short
+-- proved approach, then commit to one side of a blocked lane. Holds,
+-- doors, precision contacts and jumps keep their own stopping rules.
+function FH.RouteBridge(token,hum,root,point,intent,rejected)
+    local m=FH.Motion
+    if not root or not FH.TraversalOwned(token) or not Follow.CanSteer(token,hum,root)
+        or Follow.RescueControlled(token,hum,root) or FH.ExitTraversal
+        or (type(token)=="table" and (token.carrying or token.owner=="evade" and AH.State=="flee"))
+        or (m.token==token and m.precision) then return end
+    local rp,now=root.Position,os.clock()
+    local target=intent or point
+    local remain=Flat(target-rp)
+    if remain.Magnitude<(rejected and 1.4 or 4) then return end
+    local state=FH.Bridge
+    if not state or state.token~=token or state.epoch~=FH.Flow.epoch or state.root~=root
+        or now-state.at>.45 or (target-state.goal).Magnitude>12 then
+        state={token=token,epoch=FH.Flow.epoch,root=root,goal=target,since=now,side={}}
+        FH.Bridge=state
+    end
+    state.at=now
+    local feet=FH.Feet(hum,root)
+    local threat=AH.Last and AH.Last.danger and not FH.AmBeast() and AH.Last.pos
+    local s=state.side
+    if s.point then
+        local kept=Follow.Bypass(token,hum,root,s,nil,target,feet,now,threat)
+        if kept then return kept end
+    end
+    if not rejected then
+        local v=Flat(root.AssemblyLinearVelocity)
+        if now-state.since<.24 and v.Magnitude>4 and v.Unit:Dot(remain.Unit)>.22 then
+            local to=rp+v.Unit*math.min(2.5,remain.Magnitude-1.5)
+            if (not threat or Flat(to-threat).Magnitude>=Flat(rp-threat).Magnitude)
+                and Follow.CoastClear(token,hum,root,to,feet) then return to end
+        end
+        if now-state.since<.12 or not FH.LaneRejected(rp,target,feet) then return end
+    end
+    local side=Follow.Bypass(token,hum,root,s,point or target,target,feet,now,threat)
+    if side then FH.Trace("walk","sidestep") end
+    return side
+end
 function FH.Move(token, hum, goal, force, intentGoal, precision)
     if not (hum and goal) or hum.Health <= 0 or Ctl.On() or Fly.Active or not FH.MotionAvailable(token) then
         if FH.MoveWatch and FH.MoveWatch.token == token then FH.MoveWatch = nil end
@@ -3853,7 +3893,13 @@ function FH.Move(token, hum, goal, force, intentGoal, precision)
     end
     -- A rejection has to stop the write for every owner. Otherwise the
     -- next MoveTo immediately undoes the cancellation and drives into the wall.
-    if rejected(goal) then
+    local blocked=rejected(goal)
+    if not force and not precision and not fixed and root and (blocked or
+        intentGoal and Flat(goal-root.Position).Magnitude<.5) then
+        local alt=FH.RouteBridge(token,hum,root,blocked and goal or intentGoal,intentGoal,blocked)
+        if alt then goal,blocked=alt,false end
+    end
+    if blocked then
         if FH.Diag then FH.Diag("move","into-rejected-lane") end
         local prev=FH.Motion
         if prev.token==token and prev.aim and Flat(prev.aim-root.Position).Magnitude>0.4 then
@@ -3871,6 +3917,7 @@ function FH.Move(token, hum, goal, force, intentGoal, precision)
         m.token, m.hum, m.priority = token, hum, FH.MotionPriority(token)
         m.epoch = FH.Flow.epoch
         m.aim, m.sentAim, m.sentAt = nil, nil, 0
+        m.drivenAt,m.airLock,m.airDir=nil,nil,nil
     end
     m.untilAt = now + 0.35
     local nativeFlight = FH.JumpFlight
@@ -3903,7 +3950,13 @@ function FH.Move(token, hum, goal, force, intentGoal, precision)
     end
     if force or not m.sentAim or (goal - m.sentAim).Magnitude >= 0.7 or now - m.sentAt >= 0.45 then
         m.sentAim, m.sentAt = goal, now
-        hum:MoveTo(goal)
+        -- Do not reset MoveDirection with a competing MoveTo between two
+        -- steering frames. Preserve native takeoff and explicit stops.
+        if not m.drivenAt or now-m.drivenAt>.105 or not root or FH.JumpFlight
+            or hum.FloorMaterial==Enum.Material.Air or Flat(goal-root.Position).Magnitude<.5
+            or Follow.Held or AR.Held or TR.Held or FH.IsWorking(token) then
+            hum:MoveTo(goal)
+        end
     end
     if
         FH.TryJump
@@ -3952,6 +4005,7 @@ function FH.CarryMotion(token, hum, root, seconds)
     return true
 end
 function FH.ReleaseMotion(token, stop)
+    if FH.Bridge and FH.Bridge.token==token then FH.Bridge=nil end
     if FH.ContactApproach and FH.ContactApproach.token == token then FH.ContactApproach = nil end
     if Follow.RescueControl and Follow.RescueControl.token == token then Follow.RescueControl = nil end
     if FH.ExitTraversal and FH.ExitTraversal.token == token then FH.ExitTraversal = nil end
@@ -4045,6 +4099,7 @@ function FH.ResetMatch()
     FH.BoundsCache = nil
     FH.DoneSet = setmetatable({}, { __mode = "k" })
     table.clear(FH.ExitBase)
+    FH.ExitEntries=nil
 end
 function FH.Done(comp)
     if FH.DoneSet[comp] then return true end
@@ -5101,6 +5156,42 @@ function FH.ExitOpen()
     FH.ExitOpenCache = { map = map, at = now, value = value }
     return value
 end
+-- Open gates may lose all of their levers. Remember only a position,
+-- never reuse an interaction object after it has been removed by the game.
+function FH.RememberEntry(door,center,triggers)
+    if not center or not triggers then return end
+    local score,best
+    for _,v in ipairs(triggers) do
+        if v.Parent and v:IsDescendantOf(door) then
+            local d=Flat(v.Position-center).Magnitude
+            local cost=d+(v:FindFirstChild("Event") and 0 or 25)
+            if d>=1 and d<=18 and math.abs(v.Position.Y-center.Y)<8 and (not score or cost<score) then
+                score,best=cost,v.Position
+            end
+        end
+    end
+    if best then
+        FH.ExitEntries=FH.ExitEntries or setmetatable({},{__mode="k"})
+        FH.ExitEntries[door]={map=GetCurrentMap(),center=center,point=best}
+    end
+end
+function FH.OpenEntry(door,center,origin,area)
+    local known=FH.ExitEntries and FH.ExitEntries[door]
+    if known and known.map==GetCurrentMap() and (known.center-center).Magnitude<1 then return known.point end
+    -- Joined late or streamed in after opening. The short horizontal
+    -- axis of the escape volume is normally the doorway normal.
+    local side=Flat(origin-center)
+    if side.Magnitude<.5 then side=Vector3.new(0,0,1) end
+    local out=side.Unit
+    if area and area.CFrame and area.Size then
+        local size=area.Size
+        local axis=Flat(size.X<size.Z and area.CFrame.RightVector or area.CFrame.LookVector)
+        if axis.Magnitude>.8 and math.abs(size.X-size.Z)>1 and math.abs(out:Dot(axis))>.24 then
+            out=out:Dot(axis)<0 and -axis.Unit or axis.Unit
+        end
+    end
+    return center+out*9
+end
 function FH.ExitOpenRaw()
     if not FH.MatchOn() then
         FH.Endgame = { on = false }
@@ -5108,6 +5199,18 @@ function FH.ExitOpenRaw()
     end
     local info = FH.GameInfo()
     local confirmed = FH.Endgame
+    if not confirmed.on or confirmed.map~=GetCurrentMap() then
+        local t=os.clock()
+        if t>=(FH.nextEntrySample or 0) then
+            FH.nextEntrySample=t+1
+            local liveMap=GetCurrentMap()
+            for _,door in ipairs(ExitDoors) do
+                if liveMap and IsInWorld(door) and door:IsA("Model") and door:IsDescendantOf(liveMap) then
+                    FH.RememberEntry(door,FH.ExitArea(door),FH.Triggers(door))
+                end
+            end
+        end
+    end
     if confirmed.on and confirmed.map == GetCurrentMap()
         and (info.exitBlocked or info.computersLeft and info.computersLeft > 0) then
         -- Conflicting/stale UI cannot revoke a confirmed unlock while a gate
@@ -5921,6 +6024,7 @@ function FH.GroundMoveStep(dt)
         FH.ClimbHang = nil
     end
     if motion.turn then Follow.RollTurn(motion,hum,root,dt) end
+    motion.drivenAt=os.clock()
     if motion.precision then
         local dirP = Flat(motion.aim - root.Position)
         if dirP.Magnitude > 0.5 then
@@ -6531,8 +6635,32 @@ RunService:BindToRenderStep("NovaJumpMove", Enum.RenderPriority.Input.Value + 1,
     if not ok then
         FH.JumpFlight = nil
         FH.StallIntent = nil
+        FH.Trace("motion","render-error")
     end
 end)
+-- Some mobile controllers write neutral input after the input render step.
+-- Repair only an owned, nonzero grounded leg immediately before physics.
+-- Never cache input across release, interaction, jump or character changes.
+function FH.CheckDrive(dt)
+    local m=FH.Motion
+    local h=m.hum
+    if unloaded or not h or not m.token or not m.aim or not m.drivenAt or not m.untilAt
+        or FH.JumpFlight or m.replanToken or h.FloorMaterial==Enum.Material.Air then return end
+    local now=os.clock()
+    if now>=m.untilAt or now-m.drivenAt>.1 or h.MoveDirection.Magnitude>.04 then return end
+    local r=h.RootPart
+    if not r or Flat(m.aim-r.Position).Magnitude<.65 or not FH.MotionActive() then return end
+    FH.GroundMoveStep(dt)
+end
+if RunService.PreSimulation then
+    TrackConnection(RunService.PreSimulation:Connect(function(dt)
+        local ok=pcall(FH.CheckDrive,dt)
+        if not ok and os.clock()>=(FH.driveWarnAt or 0) then
+            FH.driveWarnAt=os.clock()+1
+            FH.Trace("motion","physics-error")
+        end
+    end))
+end
 function FH.ReleaseSpace(pulse)
     pulse = pulse or FH.SpacePulse
     if not pulse or FH.SpacePulse ~= pulse then return false end
@@ -13514,8 +13642,10 @@ function Follow.WalkTo(token, getGoal, stopDist, abort, opts)
             end
             -- A breaker walk ends when its point is reached (it used to stand
             -- there until its timer ran out: a standing beat every time).
-            if breaker and now < breaker.untilAt and Flat(breaker.aim - rp).Magnitude > 1.5 then
-                FH.Move(token, hum, breaker.aim)
+            if breaker and now < breaker.untilAt and Flat(breaker.aim - rp).Magnitude > 1.5
+                and not FH.LaneRejected(rp,breaker.aim,feetY)
+                and not FH.VentBetween(rp,breaker.aim,6) then
+                FH.Move(token, hum, breaker.aim,false,goal)
                 task.wait(0.03)
                 continue
             end
@@ -13556,7 +13686,7 @@ function Follow.WalkTo(token, getGoal, stopDist, abort, opts)
                         local hit = Workspace:Raycast(Vector3.new(rp.X, feetY + 2, rp.Z), v.Unit * 6, rayParams)
                         local floorAhead = Workspace:Raycast(Vector3.new(rp.X, feetY + 1, rp.Z) + v.Unit * 3,
                             Vector3.new(0, -4, 0), rayParams)
-                        if not hit and floorAhead then carry = v.Unit end
+                        if not hit and floorAhead and Follow.CoastClear(token,hum,root,rp+v.Unit*6,feetY) then carry = v.Unit end
                     end
                 end
                 if carry then
@@ -13574,10 +13704,21 @@ function Follow.WalkTo(token, getGoal, stopDist, abort, opts)
                     end
                     local since = dir and last.since or now
                     dir = dir or Follow.BreakerDirection(rp, goal, feetY)
-                    breaker = { aim = rp + dir * 10, untilAt = now + 0.9, dir = dir, since = since }
+                    local point=rp+dir*5
                     breakerAt = now
-                    if FH.Diag then FH.Diag("walk", "stall-breaker") end
-                    FH.Move(token, hum, breaker.aim)
+                    if not Follow.CoastClear(token,hum,root,point,feetY) then
+                        pendingSteer.bypass=pendingSteer.bypass or {}
+                        local threat=AH.Last and AH.Last.danger and not FH.AmBeast() and AH.Last.pos
+                        point=Follow.Bypass(token,hum,root,pendingSteer.bypass,point,goal,feetY,now,threat)
+                    end
+                    if point then
+                        breaker={aim=point,untilAt=now+.32,dir=Flat(point-rp).Unit,since=since}
+                        if FH.Diag then FH.Diag("walk", "stall-breaker") end
+                        FH.Move(token,hum,point,false,goal)
+                    else
+                        breaker=nil
+                        FH.Move(token,hum,rp,false,goal)
+                    end
                 else
                     FH.Move(token, hum, rp, false, goal)
                 end
@@ -14179,7 +14320,14 @@ function Follow.WalkTo(token, getGoal, stopDist, abort, opts)
         if not preciseCorner and not flying and hum.FloorMaterial ~= Enum.Material.Air then
             aim = Follow.CenterAim(rp, aim, feetY)
         end
-        FH.Move(token, hum, aim, false, nil, preciseCorner)
+        local sent=FH.Move(token, hum, aim, false, nil, preciseCorner)
+        if not sent and FH.Motion.replanToken==token and not flying then
+            reset()
+            nextPlan=0
+            lastRouteAim,lastRouteW=nil,nil
+            task.wait(.025)
+            continue
+        end
         if mode == "path" or mode == "direct" then
             lastRouteAim, lastRouteAimAt = aim, now
             if mode == "path" and wps then
@@ -15412,7 +15560,7 @@ function FH.ExitTraverse(token, state, stopped)
     -- volume centre line is not walkable even though the exit is open.
     local lanes=FH.ExitLanes and state.door and FH.ExitLanes[state.door]
     local lane=lanes and state.stand and lanes[state.stand]
-    local entry=state.stand and state.stand.Position or root.Position
+    local entry=state.stand and state.stand.Position or state.openEntry or root.Position
     entry=Vector3.new(entry.X,base.Y,entry.Z)
     local prior=state.resume
     local inward=Flat(base-entry)
@@ -15627,7 +15775,8 @@ function FH.ExitPriority()
                     stand, distance = trigger.Position, d
                 end
             end
-            if center and stand and (FH.ExitDoorOpen(door, center, triggers) or not FH.ExitThreat(center, stand, root.Position, door)) then return true end
+            if center and (FH.ExitDoorOpen(door, center, triggers)
+                or stand and not FH.ExitThreat(center, stand, root.Position, door)) then return true end
         end
     end
     return false
@@ -16343,9 +16492,12 @@ function FH.ExitRoute(token, state, abort)
                     -- open gate whose panels we may misread), beats opening
                     -- another one ourselves (user report: walked off to the
                     -- other exit while the team waited at an open one).
+                    FH.RememberEntry(door,center,triggers)
+                    if not stand and open then stand=FH.OpenEntry(door,center,root.Position,area) end
                     local signal = not open and FH.ExitTeamSignal(door, center, triggers) or nil
                     local rank = distance + (open and 0 or signal == "opening" and 300 or signal == "waiting" and 600
                         or 10000) - FH.ExitTeamPull(center, stand, root.Position, door)
+                    if failed and open then rank+=450 end
                     local danger = stand and (FH.ExitThreat(center, stand, root.Position, door)
                         or not open and FH.BeastNearPoint(center, 35, 14)
                         or not open and FH.BeastOnTheWay(root.Position, center))
@@ -16360,6 +16512,7 @@ function FH.ExitRoute(token, state, abort)
         state.door, state.center, state.triggers = best, chosenCenter, chosenTriggers
         state.areaSize, state.area = chosenSize, chosenArea
         state.stand, state.waitPos, state.escaping, state.loiter = nil, nil, nil, {}
+        state.openEntry=nil
         -- Keep a selected exit while approaching/opening it. A short repick
         -- timer otherwise sends an interrupted approach back toward a new one.
         state.repickAt = nil
@@ -16378,7 +16531,7 @@ function FH.ExitRoute(token, state, abort)
             if other ~= door and IsInWorld(other) and other:IsDescendantOf(map) then
                 local c = FH.ExitArea(other)
                 local trigs = c and other:IsA("Model") and FH.Triggers(other) or {}
-                if c and #trigs > 0 and (c - root.Position).Magnitude < mine * 0.7
+                if c and (state.fail[other] or 0)<=now and (c - root.Position).Magnitude < mine * 0.7
                     and FH.ExitDoorOpen(other, c, trigs) and not FH.BeastOnTheWay(root.Position, c) then
                     if FH.Diag then FH.Diag("exit", "nearer-open-gate") end
                     state.nearSwitchAt = now
@@ -16396,12 +16549,21 @@ function FH.ExitRoute(token, state, abort)
             state.waitPos=nil
         end
         state.stand=FH.ExitLever(state,root.Position,os.clock())
-        if not state.stand then
+        if state.stand then
+            FH.RememberEntry(door,center,{state.stand})
+            state.openEntry=nil
+        elseif FH.ExitDoorOpen(door,center,state.triggers) then
+            if not state.openEntry then
+                state.openEntry=FH.OpenEntry(door,center,root.Position,state.area)
+                FH.Trace("exit","open-without-lever")
+            end
+        else
             state.fail[door],state.door=os.clock()+1,nil
             return "retry"
         end
     end
-    local outward = state.stand and Flat(state.stand.Position - center) or Flat(root.Position - center)
+    local entry=state.stand and state.stand.Position or state.openEntry
+    local outward = Flat(entry - center)
     if outward.Magnitude < 0.5 then outward = Flat(root.Position - center) end
     if outward.Magnitude < 0.5 then outward = Vector3.new(0, 0, 1) end
     outward = outward.Unit
@@ -16429,13 +16591,13 @@ function FH.ExitRoute(token, state, abort)
     local directEscape = open and (committing or ready or FH.ExitDanger() or chased)
     state.escaping = directEscape or nil
     state.waiting = open and not directEscape or nil
-    local goal = (directEscape or not open) and state.stand and state.stand.Position or state.waitPos
+    if not open and not state.stand then state.door=nil return "retry" end
+    local goal = (directEscape or not open) and entry or state.waitPos
     -- Already between the trigger and the escape volume: cross from here
     -- instead of walking back out to the trigger after a short traversal.
     local inDoorway = directEscape
-        and state.stand ~= nil
-        and math.abs(state.stand.Position.Y - root.Position.Y) <= Follow.MaxDY
-        and Flat(center - root.Position).Magnitude <= math.min(Flat(center - state.stand.Position).Magnitude + 1, 16)
+        and math.abs(entry.Y - root.Position.Y) <= Follow.MaxDY
+        and Flat(center - root.Position).Magnitude <= math.min(Flat(center - entry).Magnitude + 1, 16)
         and FH.ApproachClear(root.Position, Vector3.new(center.X, root.Position.Y, center.Z), state.area)
     if
         not inDoorway
@@ -16532,6 +16694,7 @@ function FH.ExitRoute(token, state, abort)
         end
     end
     if not open then
+        if not state.stand then state.door=nil return "retry" end
         if FH.Diag then FH.Diag("exit", "still-closed-after-opening") end
         state.attempts=state.attempts or {}
         local misses=(state.attempts[door] or 0)+1
@@ -21574,7 +21737,7 @@ local MG = {
 local Cmd = { Token = 0, LastAt = 0, HitRange = 6.5 } -- input threshold only
 -- Explicit player commands temporarily own movement; enabled features resume afterwards.
 function FH.Prio()
-    return CB.Active and Cmd.ActiveId ~= nil and Cmd.ActiveId == Cmd.Token
+    return Cmd.ActiveId ~= nil and Cmd.ActiveId == Cmd.Token and (CB.Active or Cmd.autoId==Cmd.Token)
         or AR.Request ~= nil and AR.Request.userRequested == true
         or os.clock() < (FH.PrioUntil or 0)
 end
@@ -25555,7 +25718,9 @@ function Cmd.FeatureActive()
         or false
 end
 function Cmd.CanAct(id)
-    return not unloaded and CB.Active and Cmd.Token == id and Cmd.ActiveId == id and not Ctl.On() and not Fly.Active
+    local auto=Cmd.autoId==id and Follow.AutoFarm and not Follow.Target and FH.AmBeast()
+    return not unloaded and id~=nil and (CB.Active or auto) and Cmd.Token == id and Cmd.ActiveId == id
+        and not Ctl.On() and not Fly.Active
 end
 function Cmd.restoreJump(token)
     if not token or not token.jumpHum then return end
@@ -25624,6 +25789,7 @@ function Cmd.Cleanup(id)
         Cmd.MotionToken = nil
     end
     Cmd.ReleaseInput(id)
+    if Cmd.autoId==id then Cmd.autoId=nil end
     if Cmd.ActiveId == id then Cmd.ActiveId = nil end
 end
 CB.arrivalLines={
@@ -26355,7 +26521,10 @@ function Cmd.Hit(speaker, text, id, hint, capture, silent, auto)
                 and not FH.True(target,FH.CAP) and (capture or not FH.True(target,FH.RAG))
         end)
     end
-    if not auto then Cmd.lastHit=nil end
+    if not auto then Cmd.lastHit=nil else
+        FH.Phase("beast.chase")
+        FH.Trace("beast","visible-intercept")
+    end
     local hitDone=false
     local actor=LocalPlayer.Character
     local nextCheck,absent=0,nil
@@ -26395,7 +26564,9 @@ function Cmd.Hit(speaker, text, id, hint, capture, silent, auto)
         local r=other and other.Character and other.Character:FindFirstChild("HumanoidRootPart")
         if r and (r.Position-me.Position).Magnitude+6<gap and FH.ApproachClear(me.Position,r.Position)
             or now-advanced>6.5 and now-stepAt>1.35 then
-            auto.cool[target]=now+4
+            auto.cool[target]=now+1.2
+            auto.blockedChase=auto.blockedChase or {}
+            auto.blockedChase[target]=auto.cool[target]
             return true
         end
         return false
@@ -26408,13 +26579,14 @@ function Cmd.Hit(speaker, text, id, hint, capture, silent, auto)
             task.wait(0.15)
         elseif auto and chase.phase=="chase" and not Cmd.observe(chase,me,tr,os.clock()) then
             local corner=chase.corner or chase.lastPoint
-            if not corner or os.clock()-chase.lastSeen>2.6 or (me.Position-corner).Magnitude<2.5 then
-                auto.cool[target]=os.clock()+2.5
+            if not corner or os.clock()-chase.lastSeen>2.6 or (me.Position-corner).Magnitude<2.5
+                or Cmd.beastPick(auto,me,os.clock(),target) then
+                auto.cool[target]=os.clock()+.15
                 break
             end
             Follow.WalkTo(tok,function() return corner end,2,function()
                 return not tok.ok() or RootNow()~=me or troot()~=tr or os.clock()-chase.lastSeen>2.6
-                    or Cmd.observe(chase,me,tr,os.clock())
+                    or Cmd.observe(chase,me,tr,os.clock()) or Cmd.beastPick(auto,me,os.clock(),target)~=nil
             end,{maxTime=.7,windows=true,stopAtEnd=false})
             if not chase.seen then task.wait() end
         elseif FH.True(target,FH.RAG) or (chase.capture and chase.phase~="chase" and Cmd.linked(target)) then
@@ -26486,7 +26658,9 @@ function Cmd.Hit(speaker, text, id, hint, capture, silent, auto)
                 if not stopNear() and RootNow()==me then
                     stalls=(me.Position-origin).Magnitude<1 and stalls+1 or 0
                     if auto and stalls>=2 and misses>=2 then
-                        auto.cool[target]=os.clock()+9
+                        auto.cool[target]=os.clock()+1.5
+                        auto.blockedChase=auto.blockedChase or {}
+                        auto.blockedChase[target]=auto.cool[target]
                         break
                     end
                     if stalls>=2 and GetHumanoid() and goal() then
@@ -27587,7 +27761,7 @@ end
 -- which follows someone ELSE playing Beast.
 function CB.resetRound() Cmd.round=nil end
 function Cmd.beastRound()
-    local map=CB.Active and CB.Mode=="normal" and FH.AmBeast() and GetCurrentMap()
+    local map=(Follow.AutoFarm or CB.Active and CB.Mode=="normal") and FH.AmBeast() and GetCurrentMap()
     if not map or not LocalPlayer.Character or not FH.MatchOn() then
         Cmd.round=nil
         return
@@ -27597,10 +27771,14 @@ function Cmd.beastRound()
     if not FH.InMatchPlayer(LocalPlayer) then return end
     local q=Cmd.round
     local now=os.clock()
-    if not q or q.session~=CB.Token or q.actor~=LocalPlayer.Character or q.map~=map then
-        q={session=CB.Token,actor=LocalPlayer.Character,map=map,mode="normal",cool={},readyAt=now+0.65}
+    if not q or q.actor~=LocalPlayer.Character or q.map~=map or q.roundStart~=FH.MatchSince then
+        q={session=CB.Token,roundStart=FH.MatchSince,actor=LocalPlayer.Character,map=map,mode="normal",cool={},readyAt=now}
+        if FH.Diag then FH.Diag("beast","ready") end
         Cmd.round=q
     end
+    -- Chat sessions can restart without starting a new game. Keep any
+    -- agreed free round, but dismiss questions that can no longer be answered.
+    if q.session~=CB.Token then q.session,q.asker,q.guideAsk=CB.Token,nil,nil end
     if q.asker and (now>=q.untilAt or q.asker.Parent~=Players or not FH.InMatchPlayer(q.asker)
         or FH.True(q.asker,FH.ESC)) then q.asker,q.guideAsk=nil,nil end
     return q
@@ -27707,7 +27885,15 @@ function Cmd.visible(root,r,tracking)
     if delta.Magnitude>(tracking and 82 or 68) or math.abs(delta.Y)>16 then return false end
     if planar.Magnitude>(tracking and 9 or 6) then
         local facing=Flat(root.CFrame.LookVector)
-        if facing.Magnitude>0.1 and facing.Unit:Dot(planar.Unit)<(tracking and -0.38 or 0.06) then return false end
+        if facing.Magnitude>0.1 and facing.Unit:Dot(planar.Unit)<(tracking and -0.38 or 0.06) then
+            -- In third person the camera can be looking past a doorway
+            -- while the avatar still faces the previous waypoint.
+            local camera=Workspace.CurrentCamera
+            local view=camera and camera.CFrame
+            local look=view and typeof(view.LookVector)=="Vector3" and Flat(view.LookVector)
+            if not look or look.Magnitude<.2 or typeof(view.Position)~="Vector3"
+                or (view.Position-root.Position).Magnitude>28 or look.Unit:Dot(planar.Unit)<.53 then return false end
+        end
     end
     -- A shoulder brushing a frame need not hide a visible opponent.
     -- A real wall (including a vent) always blocks sight. Test at eye
@@ -27725,7 +27911,7 @@ function Cmd.observe(chase,root,r,now)
     if not chase.auto then return true end
     if now>=(chase.scanAt or 0) then
         chase.scanAt=now+0.05
-        chase.seen=Cmd.visible(root,r,chase.lastSeen~=nil)
+        chase.seen=Cmd.visible(root,r,chase.lastSeen~=nil or type(chase.auto)=="table" and chase.auto.focus==chase.target)
         if chase.seen then
             chase.lastSeen,chase.lastPoint=now,r.Position
             chase.predicted,chase.corner=nil,nil
@@ -27748,9 +27934,15 @@ end
 function Cmd.beastPick(q,root,now,except)
     local best,score
     for _,p in ipairs(Players:GetPlayers()) do
-        if p~=except and (q.cool[p] or 0)<=now and Cmd.beastEligible(p) then
+        if p~=except and Cmd.beastEligible(p) then
             local r=p.Character and p.Character:FindFirstChild("HumanoidRootPart")
-            if r and Cmd.visible(root,r,false) then
+            local tracking=q.focus==p and now<(q.focusUntil or 0)
+            if r and Cmd.visible(root,r,tracking) then
+                -- A previous blocked path does not invalidate a fresh clear
+                -- near encounter. Never retry the same blocked line on sight.
+                if (q.cool[p] or 0)>now and (not q.blockedChase or q.blockedChase[p]~=q.cool[p]
+                    or (r.Position-root.Position).Magnitude>18
+                    or not FH.ApproachClear(root.Position,r.Position)) then continue end
                 local delta=r.Position-root.Position
                 local cost=delta.Magnitude+math.abs(delta.Y)*2.4
                 if not FH.ApproachClear(root.Position,r.Position) then cost+=23 end
@@ -27844,16 +28036,21 @@ function Cmd.sweep(q,root,now,tok)
     local across=Vector3.new(-f.Z,0,f.X)
     local best,cost
     local feet=FH.Feet(h,root)
-    for _,deg in ipairs({0,45,-45,90,-90,135,-135,180}) do
-        local t=math.rad(deg)
-        local dir=f*math.cos(t)+across*math.sin(t)
-        local point=rp+dir*5.8
-        local score=Cmd.returnCost(q,point,now)-f:Dot(dir)*3
-        if (not cost or score<cost) and Follow.CoastClear(tok,h,root,point,feet) then
-            best,cost=point,score
+    -- A narrow L may have no safe 5.8-stud ray at all. Take one
+    -- supported short leg into the turn, then examine the new sightline.
+    for _,length in ipairs({5.8,2.4}) do
+        for _,deg in ipairs({0,45,-45,90,-90,135,-135,180}) do
+            local t=math.rad(deg)
+            local dir=f*math.cos(t)+across*math.sin(t)
+            local point=rp+dir*length
+            local score=Cmd.returnCost(q,point,now)-f:Dot(dir)*3
+            if q.failedDir and now<q.failedUntil and dir:Dot(q.failedDir)>.65 then score+=35 end
+            if (not cost or score<cost) and Follow.CoastClear(tok,h,root,point,feet) then
+                best,cost=point,score
+            end
         end
+        if best then return best end
     end
-    return best
 end
 -- Count desks passed in the aisle, even on the way to another room.
 -- A cold desk wins over a repeat, but a blocked desk cannot stall a sweep.
@@ -27946,7 +28143,19 @@ function Cmd.patrolGoal(q,root,now)
             if door.Parent and door:IsDescendantOf(q.map) then
                 local center=FH.ExitArea(door)
                 if center then
-                    for _,lever in ipairs(FH.Triggers(door)) do
+                    local levers=FH.Triggers(door)
+                    local known=FH.ExitEntries and FH.ExitEntries[door]
+                    if #levers==0 and known and known.map==q.map and (known.center-center).Magnitude<1 then
+                        local inside=Flat(known.point-center)
+                        if inside.Magnitude>1 then
+                            local watch=known.point+inside.Unit*10
+                            if FH.ApproachClear(known.point,watch) and not FH.VentBetween(known.point,watch) then
+                                consider(door,watch,0)
+                            end
+                        end
+                    end
+                    for _,lever in ipairs(levers) do
+                        if not lever.Parent then continue end
                         local inside=Flat(lever.Position-center)
                         if inside.Magnitude>1 then
                             local watch=lever.Position+inside.Unit*10
@@ -27973,7 +28182,14 @@ function Cmd.lookout(q,id,root)
     local roaming=not point
     if roaming then
         point=Cmd.sweep(q,root,now,tok)
-        if not point then q.readyAt=now+.12 return end
+        if not point then
+            q.readyAt=now+.12
+            if now>=(q.reportAt or 0) then
+                FH.Trace("beast","no-supported-route")
+                q.reportAt=now+1
+            end
+            return
+        end
     end
     local scan,intercept=now+.04,false
     local anchor,checked,failed=root.Position,now,false
@@ -27981,6 +28197,7 @@ function Cmd.lookout(q,id,root)
     local nextDesk,seenDesk=now+.23,false
     local steps={}
     q.patrolPoint=point
+    q.lastPatrol=now
     if DG.Active then DG.Event("patrol",{goal=DG.Vec(point),kind=desk and "desk" or roaming and "sweep" or "passage"}) end
     local startGap=(root.Position-point).Magnitude
     local nearest,progressAt=startGap,now
@@ -27997,7 +28214,7 @@ function Cmd.lookout(q,id,root)
             Cmd.visitArea(q,root.Position,t)
             local enemy=Cmd.beastPick(q,root,os.clock())
             if enemy then
-                q.focus,q.focusUntil,intercept=enemy,os.clock()+1.2,enemy
+                q.focus,q.focusUntil,intercept=enemy,t+1.2,enemy
                 return true
             end
             if reached() or desk and FH.Done(best) then return true end
@@ -28021,7 +28238,7 @@ function Cmd.lookout(q,id,root)
                 -- A detour may temporarily increase the distance. Only give up
                 -- on a repeated leg, not a wide bend or the initial retreat.
                 local repeated=Follow.RepeatedLeg(steps,root.Position,point,root.Position.Y,t)
-                if t-checked>1.5 or repeated and t-progressAt>1.45 then
+                if t-checked>1.2 or repeated and t-progressAt>1.25 then
                     failed=true
                     return true
                 end
@@ -28038,10 +28255,17 @@ function Cmd.lookout(q,id,root)
     if not tok.ok() or RootNow()~=root then return end
     if intercept then
         local r=intercept.Character and intercept.Character:FindFirstChild("HumanoidRootPart")
-        if r and Cmd.beastEligible(intercept) and Cmd.visible(root,r,false) then return intercept end
+        if r and Cmd.beastEligible(intercept) and Cmd.visible(root,r,true) then return intercept end
         return
     end
-    if roaming or not best.Parent then return end
+    if roaming then
+        local delta=Flat(point-root.Position)
+        if delta.Magnitude>1.2 and delta.Magnitude>startGap-.6 then
+            q.failedDir,q.failedUntil=delta.Unit,os.clock()+2
+        end
+        return
+    end
+    if not best.Parent then return end
     if reached() then
         q.visited[best],q.blocked[best]=os.clock(),nil
         if q.misses then q.misses[best]=nil end
@@ -28056,8 +28280,21 @@ function Cmd.lookout(q,id,root)
 end
 function Cmd.beastStep()
     local q=Cmd.beastRound()
-    if not q or q.asker or Cmd.ActiveId or Ctl.On() or Fly.Active or AH.Down() or MG.Active or not RootNow()
-        or not Cmd.beastLive(q,q.mode) or os.clock()<(q.errorUntil or 0) then return end
+    if not q then return end
+    -- A forgotten activity from an old command must not own the new round.
+    if Cmd.ActiveId and Cmd.ActiveId~=Cmd.Token then
+        if Cmd.autoId==Cmd.ActiveId then Cmd.autoId=nil end
+        Cmd.ActiveId=nil
+    end
+    local hold=q.asker and "answer" or Cmd.ActiveId and "command" or Ctl.On() and "manual"
+        or Fly.Active and "fly" or AH.Down() and "down" or not RootNow() and "spawn"
+        or Follow.Target and "follow" or Follow.Picking and "selecting"
+        or not Cmd.beastLive(q,q.mode) and "inactive" or os.clock()<(q.errorUntil or 0) and "retry"
+    if hold~=q.hold then
+        q.hold=hold
+        FH.Trace("beast",hold or "resume")
+    end
+    if hold then return end
     local root=RootNow()
     if not root then return end
     FH.RefreshFilter()
@@ -28074,7 +28311,7 @@ function Cmd.beastStep()
     end
     Cmd.Token+=1
     local id=Cmd.Token
-    Cmd.ActiveId=id
+    Cmd.ActiveId,Cmd.autoId=id,id
     local ok,err=pcall(function()
         if free then Cmd.watchHack(q,id) return end
         if not p then p=Cmd.lookout(q,id,root) end
@@ -28085,18 +28322,29 @@ function Cmd.beastStep()
     end)
     Cmd.Cleanup(id)
     if not ok then
-        if p then q.cool[p]=os.clock()+5 end
-        q.errorUntil=os.clock()+1
+        if p then q.cool[p]=os.clock()+.35 end
+        q.errorUntil=os.clock()+.2
+        FH.Trace("beast","action-error")
         warn("[Beast] "..tostring(err))
     end
 end
 task.spawn(function()
     while not unloaded do
-        if CB.Active and CB.Mode=="normal" and (Cmd.round or Follow.AutoFarm) then
+        -- AutoFarm owns automatic pursuit. Chat only supplies commands.
+        if Follow.AutoFarm or Cmd.round then
             local ok,err=pcall(Cmd.beastStep)
-            if not ok then warn("[Beast round] "..tostring(err)) task.wait(1) end
+            if not ok then
+                local id=Cmd.autoId
+                if id and id==Cmd.Token then
+                    pcall(Cmd.Cleanup,id)
+                    if Cmd.ActiveId==id then Cmd.ActiveId,Cmd.autoId=nil,nil end
+                end
+                FH.Trace("beast","poll-error")
+                warn("[Beast round] "..tostring(err))
+                task.wait(.25)
+            end
         end
-        task.wait(Cmd.round and .04 or .16)
+        task.wait(Cmd.round and .035 or .12)
     end
 end)
 
@@ -29550,7 +29798,7 @@ function CB.Toggle()
     CB.probe()
 end
 function CB.Stop()
-    Cmd.round=nil
+    if not Follow.AutoFarm then Cmd.round=nil end
     CB.dispute=nil
     CB.followQuestion=nil
     CB.Active, CB.Silent, CB.Mode = false, false, "off"
@@ -32348,7 +32596,18 @@ function DG.Snapshot(now)
     end
     local ok, state = pcall(function() return hum:GetState().Name end)
     local walk = DG.LastWalk and now - DG.LastWalk.at <= 0.6 and DG.LastWalk or nil
+    local hunt
+    if FH.AmBeast() then
+        local q=Cmd.round
+        hunt={chat=CB.Active==true,farm=Follow.AutoFarm==true,manual=Ctl.On()==true,
+            session=q and q.session==CB.Token,mode=q and q.mode,round=q~=nil,
+            phase=Cmd.chase and Cmd.chase.phase or q and q.hold or q and q.patrolPoint and "patrol"
+                or not Follow.AutoFarm and "disabled" or not q and "await-round" or "select",
+            inside=FH.InMatchPlayer(LocalPlayer)==true,command=Cmd.ActiveId~=nil,auto=Cmd.autoId~=nil,
+            lastPatrol=q and q.lastPatrol and DG.Round(now-q.lastPatrol,2)}
+    end
     return {
+        beastControl=hunt,
         t = DG.Round(now, 2),
         p = DG.Vec(root.Position),
         v = DG.Round(Flat(root.AssemblyLinearVelocity).Magnitude, 2),
@@ -32381,8 +32640,10 @@ function DG.Snapshot(now)
         match = FH.MatchOn(),
         exitOpen = FH.MatchOn() and FH.ExitOpen() or nil,
         exit = (function()
-            local st = AH.ExitState and AH.ExitState.door and AH.ExitState
-                or Follow.ExitState and Follow.ExitState.door and Follow.ExitState
+            if hunt then return nil end
+            local map=GetCurrentMap()
+            local st = AH.ExitState and AH.ExitState.map==map and AH.ExitState.door and AH.ExitState
+                or Follow.ExitState and Follow.ExitState.map==map and Follow.ExitState.door and Follow.ExitState
             if not st then return nil end
             return (st.waiting and "waiting") or (st.escaping and "escaping") or (st.opening and "opening") or "approach"
         end)(),

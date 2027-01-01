@@ -1,6 +1,6 @@
-# ROC Classic 5.7
+# ROC Classic 5.8
 
-Bản thử nghiệm cho NPC và mô phỏng được phép. Classic là bản duy nhất trong gói. Nạp `v5.lua` trong ZIP hoặc `v5` trên nhánh `classic57`. Cả hai có cùng nội dung. Gói gồm dịch vụ hội thoại cục bộ và bộ kiểm tra. Recorder, AutoHop, Ollama, Qwen và ADB không nằm trong gói. Xem `REPORT.md` trong ZIP hoặc `CLASSIC57.md` trong mã nguồn.
+Bản thử nghiệm cho NPC và mô phỏng được phép. Classic là bản duy nhất trong gói. Nạp `v5.lua` trong ZIP hoặc `v5` trên nhánh `classic58`. Cả hai có cùng nội dung. Gói gồm dịch vụ hội thoại cục bộ và bộ kiểm tra. Recorder, AutoHop, Ollama, Qwen và ADB không nằm trong gói. Xem `REPORT.md` trong ZIP hoặc `CLASSIC58.md` trong mã nguồn.
 
 ## Cập nhật trên Windows
 
@@ -35,6 +35,10 @@ Dòng `Generated` trong cửa sổ lệnh chỉ chứng minh dịch vụ đã x�
 - Khi cửa mở, bộ điều khiển theo đường qua cửa và chờ bằng chứng nhân vật đã về sảnh. Lệnh điều khiển tay, bị bắt, đổi nhân vật và đổi vai có thể hủy tác vụ.
 - Điểm chọn PC dựa vào bàn phím trống, tầng và vật cản. Đường mới trả về được kiểm tra lại với mục tiêu hiện tại. Khi đi tuần cuối trận, Beast chọn vị trí quan sát bên trong.
 - Trong Try_AI, gõ `/situations` để thử nhanh danh tính, hỏi về tự động hóa và yêu cầu cứu trong sảnh. Tên thử mặc định Nova có thể đổi bằng biến `ROC_TEST_NAME`. Trong game dùng tên tài khoản đang chạy. Có thể chọn model đã cài bằng `ROC_MODEL`.
+
+## Thay đổi trong Classic 5.8
+
+Phím 5 điều khiển chat. Khi AutoFarm bật, Beast có thể tiếp tục chơi dù chat tắt. Muốn tự chơi, tắt cả tự động và chat. Bản 5.8 giảm xung đột giữa các lệnh chạy, kiểm tra bước ngắn ở góc hẹp và tiếp tục tới cửa đã mở khi cần gạt biến mất. Dịch vụ chat vẫn ở phiên bản 5.6.
 
 ## Thay đổi trong Classic 5.7
 

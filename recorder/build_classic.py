@@ -1,4 +1,4 @@
-"""Build two independently runnable recorders from pinned Classic and the current client."""
+"""Build independently runnable recorders from pinned Classic and the current client."""
 from pathlib import Path
 import hashlib
 import subprocess
@@ -11,7 +11,8 @@ def clients():
     original = subprocess.check_output(["git","show", version + ":v5"], cwd=root).decode()
     if hashlib.sha256(original.encode()).hexdigest() != "dba3fe5432617dc63657f4f6c250a332a55937e8768aed5b27e13bd409179043":
         raise RuntimeError("unexpected Classic baseline")
-    current = (root / "v5").read_text()
+    # Preserve both comparison builds even while v5 advances.
+    current = subprocess.check_output(["git","show","a6146e39db8afa1773fa3daae605e9e8635a2c1f:v5"],cwd=root).decode()
     def part(code,start,end):
         i=code.index(start)
         return code[i:code.index(end,i)]
@@ -22,7 +23,8 @@ def clients():
     ]:
         old=old.replace(part(original,start,end),part(current,start,end),1)
     old=old.replace("-- ROC Classic 5.6 |", "-- ROC Classic 5.6 + Head |",1)
-    return {"5.6":old,"5.7":current}
+    assert (root/"classic56").read_text()==old
+    return {"5.6":old,"5.7":current,"5.8":(root / "v5").read_text()}
 
 def instrument(client,build):
     anchor="    unloaded = true\n    Hub.cancelHelp()"

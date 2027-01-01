@@ -1,0 +1,15 @@
+{
+  "airport_repeated_rejections": 77,
+  "auto_frames": 13447,
+  "auto_neutral": 3284,
+  "auto_parts": 39,
+  "auto_under26ms": 2765,
+  "mansion_beast": 1807,
+  "mansion_idle_seconds": 263.75,
+  "mansion_search": 1807,
+  "manual_frames": 3167,
+  "manual_neutral": 6,
+  "manual_parts": 10,
+  "plant_idle_samples": 240,
+  "rows": 80919
+}

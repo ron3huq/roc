@@ -1,11 +1,12 @@
-# Hai bản ghi Classic
+# Các bản ghi Classic
 
-Mỗi phiên chỉ nạp **một** script. Cả hai có đủ client, Head V17, Tilt Head và hai nút Worship độc lập ở Moves. Muốn so sánh cùng một đường đi, thử cùng vai, cùng bản đồ và cùng thao tác.
+Mỗi phiên chỉ nạp **một** script. Mỗi tệp có đủ client, Head V17, Tilt Head và hai nút Worship độc lập ở Moves. Muốn so sánh cùng một đường đi, thử cùng vai, cùng bản đồ và cùng thao tác.
 
 | Script | Di chuyển | Thư mục bên trong Workspace của Delta |
 | --- | --- | --- |
 | classic56_record.lua | Classic 94076b1 giữ nguyên điều khiển di chuyển | ROC_Classic56_auto hoặc ROC_Classic56_manual |
 | classic57_record.lua | Classic 5.7 có thay đổi theo người và săn đuổi | ROC_Classic57_auto hoặc ROC_Classic57_manual |
+| classic58_record.lua | Classic 5.8 tách điều khiển Beast khỏi chat, cập nhật di chuyển và cửa thoát | ROC_Classic58_auto hoặc ROC_Classic58_manual |
 
 **REC** xuất hiện khi ghi tự động. Kiểm tra số KB tăng và mục errors trên bảng. Dùng thanh tiêu đề để kéo, bấm dấu trừ để thu nhỏ. Script lưu cục bộ, không tự gửi nhật ký và không tự đổi server.
 
@@ -23,3 +24,5 @@ Các tệp chỉ mô tả hình học đã quan sát quanh người chơi. Chún
 Trong trận, cadence lấy mẫu khoảng 30 lần mỗi giây khi tốc độ khung hình cho phép. Khi hướng di chuyển về 0, bắt đầu lại hoặc đảo mạnh, bộ ghi giữ thêm mẫu ở khung đó. Mỗi hàng lưu thời gian, khoảng cách giữa hai khung tính bằng ms, hướng đi XZ, vận tốc XYZ, hướng mặt XZ, hướng tới đích XZ, cờ trên không và cờ đổi hướng.
 
 Trong review.csv, brief input gap đánh dấu lần mất hướng di chuyển dưới 220 ms rồi có lại. input reversed đánh dấu đổi hướng đột ngột. Đối chiếu thời điểm trong detail với vận tốc và trạng thái lúc đó vì người chơi có thể chủ động dừng hoặc quay đầu. movement.csv tổng hợp theo người và vai. zones.csv gom theo khu vực trên bản đồ.
+
+Ở bản 5.8, xem thêm trường nav.beastControl trong dòng frame để biết trạng thái chat, AutoFarm, điều khiển tay, vai trong trận và tác vụ Beast. Trường hunt.phase chỉ mô tả giai đoạn chung. Khi nhân vật đứng yên, hãy xem thêm nav.owner và nav.motionActive.
